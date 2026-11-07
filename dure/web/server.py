@@ -308,6 +308,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
                    "brain_actions_enabled": ai.brain_actions_enabled, "shadow": op.shadow_score()},
             "phones": rt.gateway.status(),
             "loop_error": getattr(loop, "last_error", None),
+            "briefing": db.flag("briefing"),
             "outbox": db.val("SELECT COUNT(*) FROM messages WHERE direction='out' AND status IN ('queued','retry')"),
             "checklist": [
                 {"item": "Sell phone paired and connected", "done": bool(rt.gateway.status().get("sell", {}).get("connected"))},
@@ -521,6 +522,14 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
         db.set_flag("rain_forecast", body.on, m.nows())
         audit(s["username"], "rain_flag", {"on": body.on})
         return {"ok": True}
+
+    @app.post("/api/briefing")
+    def make_briefing(s=Depends(session)):
+        if not rt.brain_llm.available:
+            raise HTTPException(400, "load an operator brain model on the AI page first")
+        import threading
+        threading.Thread(target=op.write_briefing, args=(rt.brain_llm,), daemon=True).start()
+        return {"started": True}
 
     @app.post("/api/alerts/seen")
     def alerts_seen(s=Depends(session)):

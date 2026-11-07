@@ -80,3 +80,27 @@ class Brain:
             params = {"lots": [str(x).upper() for x in p.get("lots") or []]} if ACTIONS[p["action"]]["params"] else {}
             props.append({"action": p["action"], "params": params, "reason": str(p.get("reason", ""))[:300]})
         return props
+
+
+SUMMARY_SCHEMA = {
+    "type": "object",
+    "properties": {"summary": {"type": "string", "maxLength": 700}},
+    "required": ["summary"],
+}
+
+SUMMARY_SYSTEM = (
+    "You write a short morning briefing for the field officer who runs Dure, a weekly soybean market by SMS "
+    "in Zambia. Use only the facts in the JSON. In 3 to 5 plain sentences: where the week stands, what needs "
+    "attention today (approvals waiting, lots at risk, missing reference price, unpaid farmers, alerts), and one "
+    "practical tip. Do not invent numbers. Do not give orders about money. Answer with JSON only."
+)
+
+
+def briefing(llm, facts: dict) -> str | None:
+    """Text only: the briefing has no power over the market."""
+    if not (llm and llm.available):
+        return None
+    out = llm.json(SUMMARY_SYSTEM, "FACTS: " + json.dumps(facts, separators=(",", ":")), SUMMARY_SCHEMA, max_tokens=260)
+    if not isinstance(out, dict) or not isinstance(out.get("summary"), str):
+        return None
+    return " ".join(out["summary"].split())[:700]

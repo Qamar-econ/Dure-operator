@@ -28,6 +28,7 @@ class Runtime:
     reader_llm: LocalLLM
     brain_llm: LocalLLM
     lock: threading.Lock = field(default_factory=threading.Lock)
+    _briefing_day: str = ""
 
     def step(self) -> None:
         """One pass: read phones, advance deadlines, make decisions, send texts.
@@ -43,6 +44,14 @@ class Runtime:
         with self.lock:
             self.operator.tick(brain_props)
             self.market.pump_outbox()
+        # Once a day from 06:00 the brain (if loaded) writes the operator's briefing. Text only, and in
+        # its own thread so a slow model never delays SMS handling.
+        now = self.market.now
+        today = now.strftime("%Y-%m-%d")
+        if self.brain_llm.available and now.hour >= 6 and self._briefing_day != today and \
+                (self.db.flag("briefing") or {}).get("at", "")[:10] != today:
+            self._briefing_day = today
+            threading.Thread(target=self.operator.write_briefing, args=(self.brain_llm,), daemon=True).start()
 
     @property
     def simulated(self) -> bool:

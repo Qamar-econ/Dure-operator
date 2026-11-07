@@ -484,3 +484,20 @@ def test_dispute_retest_corrects_pay_and_reverses_penalty():
     assert db.one("SELECT status FROM disputes")["status"] == "resolved"
     assert db.one("SELECT amount FROM settlements WHERE lot_id=?", (l["id"],))["amount"] >= before
     assert "no re-test" in m.retest(l["code"], 10, 0, 0)        # one re-test per approved dispute
+
+
+def test_briefing_is_text_only_and_sees_no_sms():
+    seen = {}
+    def reply(user):
+        seen["facts"] = user
+        return {"summary": "Week W46 is in intake. 3 lots offered. Enter the reference price today."}
+    s = Simulator(seed=7)
+    s.run_until(datetime(2026, 11, 10, 9, 0))
+    before = s.rt.db.val("SELECT COUNT(*) FROM decisions")
+    text = s.rt.operator.write_briefing(FakeLLM(reply))
+    assert text.startswith("Week W46")
+    assert s.rt.db.flag("briefing")["text"] == text
+    assert s.rt.db.val("SELECT COUNT(*) FROM decisions") == before          # no actions taken
+    names = [p["name"] for p in s.rt.db.q("SELECT name FROM participants")]
+    assert not any(n in seen["facts"] for n in names)                       # no personal data sent to the model
+    assert "bags" not in seen["facts"]                                      # no SMS text either
