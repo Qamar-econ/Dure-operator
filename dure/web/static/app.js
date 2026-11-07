@@ -252,7 +252,11 @@ const VIEW_FN = {
         { h: "Paid", num: 1, f: r => kw(r.paid_total) }, { h: "Owed", num: 1, f: r => kw(r.owed_total) },
         { h: "Said NO", num: 1, f: r => r.said_no }, { h: "Rejected", num: 1, f: r => r.rejected }, { h: "No-shows", num: 1, f: r => r.no_shows },
         { h: "Trucks", num: 1, f: r => kw(r.truck_cost) },
-      ], rows, "No weeks yet."))];
+        { h: "Bidders", num: 1, f: r => r.bidders },
+        { h: "Top buyer share", num: 1, f: r => r.top_buyer_share === null ? "-" : chip(pct(r.top_buyer_share), r.top_buyer_share > 0.7 ? "warn" : "plain") },
+      ], rows, "No weeks yet.")),
+      card("Reading the competition columns",
+        el("p", { class: "muted" }, "Bidders is how many buyers placed at least one bid. Top buyer share is the part of all awarded kilograms that the largest buyer won. A share above 70% week after week means one processor still dominates; invite more buyers before trusting the price signal."))];
   },
 
   async trucks() {

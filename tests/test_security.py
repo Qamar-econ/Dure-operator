@@ -407,6 +407,7 @@ def test_manual_truck_and_weekly_report(tmp_path):
     s.run_until(datetime(2026, 11, 15, 12, 0))
     rep = c.get("/api/report").json()[0]
     assert rep["sold_kg"] > 0 and rep["avg_price"] and rep["reference_price"] == 9.0
+    assert rep["bidders"] >= 1 and 0 < rep["top_buyer_share"] <= 1
 
 
 def test_password_change_ends_other_sessions_and_only_admin_adds_users(tmp_path):

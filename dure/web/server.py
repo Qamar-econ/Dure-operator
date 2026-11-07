@@ -486,6 +486,12 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
                                    "WHERE e.kind='no_show' AND l.week_id=?", (w["id"],)),
                 "truck_cost": db.val("SELECT COALESCE(SUM(price),0) FROM truck_jobs WHERE week_id=? AND status IN "
                                      "('accepted','delivered')", (w["id"],)),
+                # competition: how many buyers bid, and how much of the awarded kg the largest buyer took
+                "bidders": db.val("SELECT COUNT(DISTINCT b.buyer_id) FROM bids b JOIN auctions a ON a.id=b.auction_id "
+                                  "WHERE a.week_id=?", (w["id"],)),
+                "top_buyer_share": (lambda rows: round(max(rows) / sum(rows), 3) if rows and sum(rows) else None)(
+                    [r["kg"] for r in db.q("SELECT SUM(al.kg) kg FROM allocations al JOIN auctions a ON a.id=al.auction_id "
+                                           "WHERE a.week_id=? AND al.dropped=0 GROUP BY al.buyer_id", (w["id"],))]),
             })
         return out
 
