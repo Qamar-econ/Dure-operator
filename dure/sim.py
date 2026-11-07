@@ -55,7 +55,7 @@ class Simulator:
             self.people.append(Person(pid, phone, "farmer", rng=r, traits={
                 "sells": r.random() < 0.9, "bags": r.choice([2, 3, 4, 6, 8, 10, 12, 20]),
                 "dry": r.random() < 0.8, "honest": r.random() < 0.9, "ask": r.choice([None, 8.5, 9.0, 9.5, 10.5]),
-                "answers": r.random() < 0.93, "shows_up": r.random() < 0.95, "style": r.randint(0, 4)}))
+                "answers": r.random() < 0.93, "shows_up": r.random() < 0.95, "style": r.randint(0, 6)}))
         for i in range(buyers):
             phone = f"+26096{2000000 + i:07d}"
             pid = self.m.add_participant("buyer", f"Processor {chr(65 + i)}", phone)
@@ -90,7 +90,9 @@ class Simulator:
                 f"hi i want to sell {kg}kg soybean, {dry}, {('want ' + str(ask) + ' per kg') if ask else 'best price'}",
                 f"SELL {bags} bags {dry}{price}",
                 f"{kg} kg soya beans {dry}{(' asking K' + str(ask)) if ask else ''}",
-                f"soybeans {bags} bags{price}"][t["style"]]
+                f"soybeans {bags} bags{price}",
+                "Good morning, the soya harvest is ready, can Dure buy it?",
+                f"Muli shani. My beans are {dry} now and I would like to sell them through Dure"][t["style"]]
 
     def react(self, p: Person, text: str) -> None:
         r, t, now = p.rng, p.traits, self.clock.now()

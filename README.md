@@ -108,5 +108,5 @@ python tools/eval_brain.py --model <gguf> --sha256 <hash>
 ## Not built yet
 
 - Photo grading model (photos are not processed; grades come from the intake check).
-- Backfill auction after quality rejections (rejected lots are reported; buyers get reduced kg).
+- Backfill after quality rejections at intake (backfill after farmer NO votes is built).
 - Code signing for the Windows installer and the Android app.

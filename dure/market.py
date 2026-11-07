@@ -879,11 +879,60 @@ class Market:
             n += 1
         return n
 
+    def start_backfill(self, au: dict) -> bool:
+        """Offer kilograms that farmers declined to unsold lots in the same book, at the same price.
+
+        The price is never higher than the clearing price, so voting NO to wait for a backfill
+        never pays (the strategic-NO problem in the original design)."""
+        result = json.loads(au["result"])
+        meta = result["_pricing"]
+        offered = False
+        for book in meta["books"]:
+            allocs = self.db.q("SELECT * FROM allocations WHERE auction_id=? AND book=? AND confirmed=1 AND dropped=0",
+                               (au["id"], book))
+            if not allocs:
+                continue
+            awarded = sum(a["kg"] for a in allocs)
+            yes_kg = sum(l["kg"] for l in self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='yes'", (au["id"],))
+                         if self.book_of(l) == book)
+            gap = awarded - yes_kg
+            if gap <= 0:
+                continue
+            cands = [l for l in self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='unsold' ORDER BY risk DESC, id",
+                                          (au["id"],)) if self.book_of(l) == book]
+            for l in cands:
+                if gap <= 0:
+                    break
+                if l["kg"] > gap * 1.05:
+                    continue
+                price = meta["books"][book]["price"]
+                if book == "blended":
+                    price = round(price * meta["weights"][l["prelim_grade"]] / meta["books"][book]["wavg"], 2)
+                self.db.x("UPDATE lots SET status='priced', offered_price=?, updated_at=? WHERE id=?", (price, self.nows(), l["id"]))
+                self.send_to(l["farmer_id"], f"Good news: a buyer can now take {l['code']} at {money(price)}/kg. "
+                                             f"Reply YES within 90 min to sell, or NO to keep it.")
+                gap -= l["kg"]
+                offered = True
+        if offered:
+            meta["vote_close"] = iso(self.now + timedelta(minutes=90))
+            result["_backfill_done"] = True
+            result["_backfill_lots"] = [l["code"] for l in self.db.q(
+                "SELECT code FROM lots WHERE auction_id=? AND status='priced'", (au["id"],))]
+            self.db.set_flag(f"reminded:{meta['vote_close']}", True, self.nows())   # no reminder for this short window
+            self.db.x("UPDATE auctions SET result=? WHERE id=?", (json.dumps(result), au["id"]))
+        return offered
+
     def end_vote(self, au: dict) -> None:
-        """No answer counts as NO; buyers learn the final kilograms; trucks are tendered."""
+        """No answer counts as NO; shortfalls are backfilled once; buyers learn the final kg; trucks are tendered."""
+        backfill = set(json.loads(au["result"]).get("_backfill_lots", []))
         for l in self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='priced'", (au["id"],)):
+            if l["code"] in backfill:      # an unanswered second-chance offer: the lot simply stays listed
+                self.db.x("UPDATE lots SET status='unsold', offered_price=NULL, updated_at=? WHERE id=?", (self.nows(), l["id"]))
+                continue
             self.db.x("UPDATE lots SET status='no', updated_at=? WHERE id=?", (self.nows(), l["id"]))
             self.send_to(l["farmer_id"], f"No answer for {l['code']}, so it was not sold. No penalty.")
+        if not json.loads(au["result"]).get("_backfill_done") and self.start_backfill(au):
+            return   # the vote stays open 90 more minutes for the backfill offers
         for book in {self.book_of(l) for l in self.db.q("SELECT * FROM lots WHERE auction_id=?", (au["id"],))}:
             yes_kg = sum(l["kg"] for l in self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='yes'", (au["id"],))
                          if self.book_of(l) == book)

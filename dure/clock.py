@@ -6,12 +6,18 @@ from datetime import datetime, timedelta
 
 
 class Clock:
+    """Market time in the market's own time zone, whatever the laptop's clock is set to."""
+
+    def __init__(self, tz: str = "Africa/Lusaka"):
+        from zoneinfo import ZoneInfo     # Windows needs the tzdata package (in requirements.txt)
+        self.tz = ZoneInfo(tz)
+
     def now(self) -> datetime:
-        return datetime.now().replace(second=0, microsecond=0)
+        return datetime.now(self.tz).replace(second=0, microsecond=0, tzinfo=None)
 
 
 class SimClock(Clock):
-    def __init__(self, start: datetime):
+    def __init__(self, start: datetime):  # noqa: super().__init__ not needed: simulated time has no zone
         self._t = start.replace(second=0, microsecond=0)
         self._lock = threading.Lock()
 

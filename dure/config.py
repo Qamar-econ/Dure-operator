@@ -86,6 +86,7 @@ class Settings:
     currency: str = "K"                     # Zambian kwacha
     bag_kg: float = 50.0
     timezone_label: str = "CAT"
+    timezone: str = "Africa/Lusaka"        # schedule runs on this zone, not the laptop's
     sell_channel: str = "sell"
     buy_channel: str = "buy"
     schedule: Schedule = field(default_factory=Schedule)

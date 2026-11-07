@@ -84,7 +84,7 @@ def main() -> None:
             gw.connect()
         else:
             gw = OfflineGateway()
-        rt = build(settings, data / "dure.db", Clock(), gw)
+        rt = build(settings, data / "dure.db", Clock(settings.timezone), gw)
         if not phones:
             rt.market.alert("No phones configured. Connect the sell and buy phones to start receiving SMS.", "warn")
         loop = Loop(rt, a.interval)

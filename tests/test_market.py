@@ -378,3 +378,42 @@ def test_dispute_goes_to_a_person():
     s.rt.step()
     ap = s.rt.db.one("SELECT * FROM approvals WHERE action='resolve_dispute'")
     assert ap and ap["status"] == "pending"
+
+
+def test_backfill_fills_declined_kg_at_the_same_price_cap():
+    """A farmer says NO; an unsold lot in the same book fills the gap at the same price, never higher."""
+    st = Settings(); st.guardrails.min_buyers = 1
+    rt, clock, gw = small_market(st)
+    m = rt.market
+    bid = m.add_participant("buyer", "Processor A", "+260961000001")
+    pin = m.issue_pin(bid)
+    m.add_participant("driver", "Driver", "+260951000001", capacity_kg=20000)
+    phones = [f"+26097300{i:04d}" for i in range(4)]
+    for i, ph in enumerate(phones):
+        m.add_participant("farmer", f"F{i}", ph, "Mbabala Market", reputation=40)
+    clock.advance(90); rt.step()
+    say(rt, gw, "+260961000001", "DEMAND 4000 9", "buy")
+    for ph in phones:
+        say(rt, gw, ph, "2000 kg dry"); say(rt, gw, ph, "OK")
+    advance_to(rt, clock, datetime(2026, 11, 11, 18, 15))          # intake closes, auction opens
+    say(rt, gw, "+260961000001", f"BID BLEND 9.0 4000 #{pin}", "buy")
+    advance_to(rt, clock, datetime(2026, 11, 12, 14, 15))          # cleared
+    say(rt, gw, "+260961000001", f"CONFIRM #{pin}", "buy")
+    advance_to(rt, clock, datetime(2026, 11, 12, 15, 30))          # priced, vote open
+    priced = rt.db.q("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.status='priced'")
+    unsold = rt.db.q("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.status='unsold'")
+    assert len(priced) == 2 and len(unsold) == 2
+    price = priced[0]["offered_price"]
+    say(rt, gw, priced[0]["phone"], "NO"); say(rt, gw, priced[1]["phone"], "YES")
+    advance_to(rt, clock, datetime(2026, 11, 12, 20, 15))          # vote closes: backfill offers go out
+    offered = rt.db.q("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.status='priced'")
+    assert len(offered) == 1 and offered[0]["offered_price"] <= price
+    say(rt, gw, offered[0]["phone"], "YES")
+    advance_to(rt, clock, datetime(2026, 11, 12, 22, 0))
+    au = rt.db.one("SELECT * FROM auctions")
+    assert au["status"] == "done"
+    yes_kg = rt.db.val("SELECT SUM(kg) FROM lots WHERE status='yes'")
+    assert yes_kg == 4000
+    assert rt.db.val("SELECT SUM(kg) FROM allocations WHERE dropped=0") == 4000   # buyer gets the full award
+    left = [l for l in unsold if l["code"] != offered[0]["code"]][0]
+    assert rt.db.one("SELECT status FROM lots WHERE code=?", (left["code"],))["status"] == "unsold"
