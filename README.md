@@ -54,16 +54,22 @@ come from the intake check (scale, moisture meter, sieve).
 ## Security
 
 - Dashboard: listens on 127.0.0.1 only; host and origin checked (blocks DNS rebinding and
-  cross-site requests); password login (PBKDF2-SHA256, 600k iterations) with lockout; session
-  cookie HttpOnly + SameSite=Strict, token stored only as a hash; CSRF token on every change;
-  strict Content-Security-Policy; all text rendered as text, never HTML; no API docs exposed;
-  every change written to the audit log with the operator's name.
+  cross-site requests); the first account needs a one-time setup code that only the person who
+  started Dure can read; password login (PBKDF2-SHA256, 600k iterations) with per-account
+  lockout and a global cap on failed sign-ins; changing a password ends all other sessions;
+  session cookie HttpOnly + SameSite=Strict, token stored only as a hash; CSRF token on every
+  change; strict Content-Security-Policy; all text rendered as text, never HTML; no API docs.
+- Audit: every change is logged with the operator's name in a hash chain, so editing or deleting
+  any entry is detected; the dashboard shows an audit fingerprint to copy into a paper logbook
+  weekly, which also exposes a full rewrite of the chain.
 - SMS: binding commands from buyers and drivers need a personal 6-digit PIN (`#123456`);
   5 wrong PINs lock the number for 24 h and raise an alert; PINs are removed before storage.
   Inspection results are accepted only on the dashboard. Cash reported by a driver counts only
   after the farmer replies RECEIVED. Per-number rate limits, registration flood limits, no
   replies to unknown numbers on the business line (no SMS reflection), control and bidi
   characters stripped, lengths capped. Pickup and sample codes come from a secure random source.
+  Every NO reply tells the farmer how to take it back before the vote closes, so a spoofed or
+  accidental NO cannot cost a farmer the sale. Raw SMS text is erased after 180 days.
 - AI: the farmer's SMS is passed as quoted data; the reader's answer is schema-constrained and
   every value must be stated in the message; the brain never sees SMS text; every proposal goes
   through the guardrails, which enforce market rules for any proposer. Model files are
@@ -77,9 +83,11 @@ come from the intake check (scale, moisture meter, sieve).
 
 **Remaining risks the software cannot remove:** a stolen, unlocked laptop (turn on BitLocker
 and a Windows password); a stolen phone with its SIM (keep phones in a locked box and set a
-SIM PIN); SMS itself is not encrypted on the mobile network; farmers' YES/NO replies are not
-PIN-protected (a spoofed YES only commits that farmer's own lot, and the pickup code check
-stops a wrong pickup); the installer is not code-signed until a signing certificate is bought.
+SIM PIN); SMS itself is not encrypted on the mobile network; farmers' replies carry no PIN (a
+spoofed YES only commits that farmer's own lot and the pickup code check stops a wrong pickup;
+a spoofed NO can be reversed by the farmer); a local Windows user who keeps failing sign-ins can
+lock the dashboard for 15 minutes; the installer and APK are not code-signed until certificates
+are bought; the operator brain is a small model and stays advisory.
 
 ## Phones (Android relay app)
 
