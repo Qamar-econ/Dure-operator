@@ -258,27 +258,55 @@ class Operator:
             m.db.set_flag("stale_alert_day", m.now.strftime("%Y-%m-%d"), m.nows())
 
     def briefing_facts(self) -> dict:
+        """Exact facts as short sentences, computed here. The model may only rephrase them."""
         m = self.m
         st = self.state()
-        return {k: st[k] for k in ("weekday", "week", "phase", "intake_closed", "offered_kg", "offered_lots",
-                                    "buyers_with_demand", "rain_forecast", "reference_price", "reference_age_days",
-                                    "farmers_waiting_to_vote", "lots_needing_advice")} | {
-            "approvals_waiting": m.db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'"),
-            "unpaid_farmers": m.db.val("SELECT COUNT(*) FROM settlements WHERE status IN ('pending','cash_reported')"),
-            "unpaid_amount": m.db.val("SELECT COALESCE(SUM(amount),0) FROM settlements WHERE status IN ('pending','cash_reported')"),
-            "open_alerts": [a["text"][:120] for a in m.db.q("SELECT text FROM alerts WHERE seen=0 ORDER BY id DESC LIMIT 5")],
-            "trucks_without_driver": m.db.val("SELECT COUNT(*) FROM truck_jobs WHERE status IN ('failed','held')"),
-            # relative times only: small models get calendar arithmetic wrong
-            "hours_until_intake_close": st["hours_until_intake_close"] if not st["intake_closed"] else None,
-            "lots_waiting_for_pickup": m.db.val("SELECT COUNT(*) FROM lots WHERE status='yes'"),
-            "lots_waiting_for_intake_check": m.db.val("SELECT COUNT(*) FROM lots WHERE status='picked'"),
-        }
+        g = m.s.guardrails
+        att, ok = [], []
+        n_ap = m.db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'")
+        if n_ap:
+            att.append(f"{n_ap} decision(s) are waiting for your approval.")
+        if st["reference_price"] is None:
+            att.append("No reference price has been entered.")
+        elif (st["reference_age_days"] or 0) > g.stale_price_days:
+            att.append(f"The reference price is {st['reference_age_days']} days old; enter this week's price.")
+        else:
+            ok.append(f"The reference price is K{st['reference_price']:g} per kg, entered {st['reference_age_days']} day(s) ago.")
+        if st["lots_needing_advice"]:
+            att.append(f"{len(st['lots_needing_advice'])} lot(s) have rising quality risk.")
+        if st["rain_forecast"]:
+            att.append("Rain is forecast: farmers should keep bags covered and off the ground.")
+        if st["phase"] == "intake":
+            if not st["intake_closed"]:
+                ok.append(f"Intake is open for {st['hours_until_intake_close']:.0f} more hours: {st['offered_kg']:,} kg from {st['offered_lots']} lots so far.")
+                if not st["volume_ok"]:
+                    att.append(f"Volume is below the {g.min_auction_kg:,.0f} kg minimum for an auction so far.")
+                if not st["buyers_ok"]:
+                    att.append(f"Only {st['buyers_with_demand']} buyer(s) have declared demand; {g.min_buyers} are needed.")
+        if st["farmers_waiting_to_vote"]:
+            att.append(f"{st['farmers_waiting_to_vote']} farmer(s) have not yet answered YES or NO.")
+        picked = m.db.val("SELECT COUNT(*) FROM lots WHERE status='picked'")
+        waiting = m.db.val("SELECT COUNT(*) FROM lots WHERE status='yes'")
+        if waiting:
+            ok.append(f"{waiting} lot(s) are waiting for pickup.")
+        if picked:
+            att.append(f"{picked} lot(s) have arrived and need the intake check.")
+        unpaid = m.db.q("SELECT amount FROM settlements WHERE status IN ('pending','cash_reported')")
+        if unpaid:
+            att.append(f"{len(unpaid)} farmer payment(s) totalling K{sum(u['amount'] for u in unpaid):,.0f} are not yet paid.")
+        trucks = m.db.val("SELECT COUNT(*) FROM truck_jobs WHERE status IN ('failed','held')")
+        if trucks:
+            att.append(f"{trucks} truck job(s) have no driver; assign one on the Trucks page.")
+        for a in m.db.q("SELECT text FROM alerts WHERE seen=0 AND level='critical' ORDER BY id DESC LIMIT 3"):
+            att.append("Alert: " + a["text"][:140])
+        return {"day": st["weekday"], "week": st["week"], "phase": st["phase"], "attention": att, "fine": ok}
 
     def write_briefing(self, llm) -> str | None:
         from .ai.brain import briefing
-        text = briefing(llm, self.briefing_facts())
+        facts = self.briefing_facts()
+        text = briefing(llm, facts)
         if text:
-            self.m.db.set_flag("briefing", {"at": self.m.nows(), "text": text}, self.m.nows())
+            self.m.db.set_flag("briefing", {"at": self.m.nows(), "text": text, "facts": facts}, self.m.nows())
         return text
 
     def shadow_score(self) -> dict:

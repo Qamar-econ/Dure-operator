@@ -309,6 +309,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
             "phones": rt.gateway.status(),
             "loop_error": getattr(loop, "last_error", None),
             "briefing": db.flag("briefing"),
+            "today": op.briefing_facts(),
             "outbox": db.val("SELECT COUNT(*) FROM messages WHERE direction='out' AND status IN ('queued','retry')"),
             "checklist": [
                 {"item": "Sell phone paired and connected", "done": bool(rt.gateway.status().get("sell", {}).get("connected"))},

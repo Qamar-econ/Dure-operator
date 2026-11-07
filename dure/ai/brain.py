@@ -90,9 +90,10 @@ SUMMARY_SCHEMA = {
 
 SUMMARY_SYSTEM = (
     "You write a short morning briefing for the field officer who runs Dure, a weekly soybean market by SMS "
-    "in Zambia. Use only the facts in the JSON. In 3 to 5 plain sentences: where the week stands, what needs "
-    "attention today (approvals waiting, lots at risk, missing reference price, unpaid farmers, alerts), and one "
-    "practical tip. Do not invent numbers. Do not give orders about money. Answer with JSON only."
+    "in Zambia. The JSON lists facts already checked by the system: 'attention' items need action today, 'fine' "
+    "items are in order. Rewrite them as 2 to 5 plain, friendly sentences, attention items first. Use only these "
+    "facts; do not add, change or contradict any number or claim. If 'attention' is empty, say nothing needs "
+    "action. Answer with JSON only."
 )
 
 

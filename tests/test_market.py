@@ -490,12 +490,14 @@ def test_briefing_is_text_only_and_sees_no_sms():
     seen = {}
     def reply(user):
         seen["facts"] = user
-        return {"summary": "Week W46 is in intake. 3 lots offered. Enter the reference price today."}
+        return {"summary": "Week W46 is in intake. Lots are coming in."}
     s = Simulator(seed=7)
     s.run_until(datetime(2026, 11, 10, 9, 0))
     before = s.rt.db.val("SELECT COUNT(*) FROM decisions")
     text = s.rt.operator.write_briefing(FakeLLM(reply))
     assert text.startswith("Week W46")
+    facts = s.rt.operator.briefing_facts()
+    assert any("rising quality risk" in a for a in facts["attention"]) or facts["fine"]
     assert s.rt.db.flag("briefing")["text"] == text
     assert s.rt.db.val("SELECT COUNT(*) FROM decisions") == before          # no actions taken
     names = [p["name"] for p in s.rt.db.q("SELECT name FROM participants")]
