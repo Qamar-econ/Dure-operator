@@ -84,8 +84,11 @@ function showAuth(setup) {
     try {
       if (setup) {
         if (password !== $("auth-pass2").value) throw new Error("Passwords do not match.");
+        const code = (location.hash.match(/setup=([\w-]+)/) || [])[1] || "";
         await fetch("/api/setup", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username, password }) }).then(async r => { if (!r.ok) throw new Error((await r.json()).detail?.[0]?.msg || "Setup failed"); });
+          body: JSON.stringify({ username, password, code }) }).then(async r => {
+            if (!r.ok) { const d = await r.json(); throw new Error(typeof d.detail === "string" ? d.detail : d.detail?.[0]?.msg || "Setup failed"); } });
+        history.replaceState(null, "", "/");
       }
       const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }) });

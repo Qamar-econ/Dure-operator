@@ -34,8 +34,14 @@ def make(tmp_path, sim=False):
     return rt, TestClient(app, base_url=BASE), s
 
 
+def setup(c, user, pw):
+    from dure.web.server import setup_code
+    code = setup_code(Path(c.app.state.data_dir)) if hasattr(c.app.state, "data_dir") else ""
+    return c.post("/api/setup", json={"username": user, "password": pw, "code": code})
+
+
 def login(c, user="operator", pw="correct horse battery"):
-    c.post("/api/setup", json={"username": user, "password": pw})
+    setup(c, user, pw)
     r = c.post("/api/login", json={"username": user, "password": pw})
     assert r.status_code == 200
     return r.json()["csrf"]
@@ -58,16 +64,16 @@ def test_everything_needs_login(tmp_path):
 
 def test_setup_only_once_and_strong_password(tmp_path):
     rt, c, _ = make(tmp_path)
-    assert c.post("/api/setup", json={"username": "operator1", "password": "short"}).status_code == 422
-    assert c.post("/api/setup", json={"username": "operator1", "password": "a long enough pass"}).status_code == 200
-    assert c.post("/api/setup", json={"username": "attacker", "password": "another long pass"}).status_code == 403
+    assert setup(c, "operator1", "short").status_code == 422
+    assert setup(c, "operator1", "a long enough pass").status_code == 200
+    assert setup(c, "attacker", "another long pass").status_code == 403
     row = rt.db.one("SELECT pw_hash FROM users")
     assert row["pw_hash"].startswith("pbkdf2$600000$") and "long enough" not in row["pw_hash"]
 
 
 def test_login_lockout(tmp_path):
     rt, c, _ = make(tmp_path)
-    c.post("/api/setup", json={"username": "operator1", "password": "a long enough pass"})
+    setup(c, "operator1", "a long enough pass")
     for _ in range(5):
         assert c.post("/api/login", json={"username": "operator1", "password": "wrong guess!!"}).status_code == 401
     # locked now, even with the right password
@@ -76,7 +82,7 @@ def test_login_lockout(tmp_path):
 
 def test_session_cookie_flags(tmp_path):
     rt, c, _ = make(tmp_path)
-    c.post("/api/setup", json={"username": "operator1", "password": "a long enough pass"})
+    setup(c, "operator1", "a long enough pass")
     r = c.post("/api/login", json={"username": "operator1", "password": "a long enough pass"})
     cookie = r.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=strict" in cookie
@@ -421,3 +427,13 @@ def test_password_change_ends_other_sessions_and_only_admin_adds_users(tmp_path)
     oc = o.post("/api/login", json={"username": "officer1", "password": "officer long pass"}).json()["csrf"]
     assert o.post("/api/users", json={"username": "sneaky", "password": "sneaky long pass"},
                   headers={"X-CSRF": oc}).status_code == 403
+
+
+def test_first_setup_needs_the_local_setup_code(tmp_path):
+    rt, c, _ = make(tmp_path)
+    r = c.post("/api/setup", json={"username": "intruder", "password": "intruder long pass", "code": ""})
+    assert r.status_code == 403
+    r = c.post("/api/setup", json={"username": "intruder", "password": "intruder long pass", "code": "guess-guess-guess"})
+    assert r.status_code == 403
+    assert setup(c, "operator1", "the real long pass").status_code == 200
+    assert not (tmp_path / "setup-code.txt").exists()          # used once, then gone

@@ -93,6 +93,9 @@ def main() -> None:
     import uvicorn
     from .web.server import create_app
     app = create_app(rt, data, a.port, loop=loop, sim=sim)
+    if rt.db.val("SELECT COUNT(*) FROM users") == 0:
+        from .web.server import setup_code
+        url += f"#setup={setup_code(data)}"     # fragment: never sent to the server or logged
     config = uvicorn.Config(app, host=HOST, port=a.port, log_level="warning", server_header=False,
                             date_header=False, proxy_headers=False, access_log=False)
     server = uvicorn.Server(config)

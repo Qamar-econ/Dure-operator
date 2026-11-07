@@ -28,6 +28,7 @@ NAME_RE = r"^[\w .,'()\-]{1,60}$"
 class Setup(BaseModel):
     username: str = Field(pattern=r"^[a-zA-Z0-9_.-]{3,32}$")
     password: str = Field(min_length=12, max_length=128)
+    code: str = Field(default="", max_length=100)
 
 
 class Login(BaseModel):
@@ -117,8 +118,19 @@ class AIMode(BaseModel):
     brain_actions_enabled: list[str] = Field(default_factory=list, max_length=10)
 
 
+def setup_code(data_dir: Path) -> str:
+    """One-time code that only the person who started Dure can read (it is in their own data folder)."""
+    from ..security import restrict_file
+    f = data_dir / "setup-code.txt"
+    if not f.exists():
+        f.write_text(new_token(18))
+        restrict_file(f)
+    return f.read_text().strip()
+
+
 def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.data_dir = str(data_dir)
     db, m, op = rt.db, rt.market, rt.operator
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     allowed_origins = {f"http://{h}" for h in allowed_hosts}
@@ -179,11 +191,15 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
 
     @app.post("/api/setup")
     def setup(body: Setup):
+        import hmac
         with db.lock:
             if db.val("SELECT COUNT(*) FROM users"):
                 raise HTTPException(403, "already set up")
+            if not hmac.compare_digest(body.code, setup_code(data_dir)):
+                raise HTTPException(403, "setup code missing or wrong; open Dure from its own window or shortcut")
             db.x("INSERT INTO users(username,pw_hash,role,created_at) VALUES(?,?,?,?)",
                  (body.username, hash_secret(body.password), "admin", iso(real_now())))
+        (data_dir / "setup-code.txt").unlink(missing_ok=True)
         audit(body.username, "setup")
         return {"ok": True}
 
