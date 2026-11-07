@@ -275,7 +275,18 @@ const VIEW_FN = {
       kg: el("input", { type: "number", step: "0.1", min: "0" }), moisture: el("input", { type: "number", step: "0.1", min: "0", max: "40" }),
       foreign: el("input", { type: "number", step: "0.1", min: "0", max: "100" }), splits: el("input", { type: "number", step: "0.1", min: "0", max: "100" }) };
     const out = el("p", { class: "muted" });
-    return card("Intake check",
+    const disputes = (await api("/api/disputes")).filter(d => d.status === "retest_ordered");
+    const rt = { moisture: el("input", { type: "number", step: "0.1", min: "0", max: "40" }),
+      foreign: el("input", { type: "number", step: "0.1", min: "0", max: "100" }), splits: el("input", { type: "number", step: "0.1", min: "0", max: "100" }) };
+    const rlot = el("select", {}, disputes.map(d => el("option", { value: d.code }, `${d.code} - ${d.farmer}`)));
+    const retestCard = disputes.length ? card("Re-test a disputed sample",
+      el("p", { class: "muted" }, "Open the sealed sample and measure it again, ideally by a different person. The re-test decides the grade and pay."),
+      el("form", { class: "form", onsubmit: async (e) => { e.preventDefault();
+        const r = await act(() => api("/api/inspections/retest", { lot: rlot.value, moisture: +rt.moisture.value, foreign: +rt.foreign.value, splits: +rt.splits.value }));
+        if (r) toast(r.message); } },
+        el("label", {}, "Lot", rlot), el("label", {}, "Moisture (%)", rt.moisture), el("label", {}, "Foreign matter (%)", rt.foreign),
+        el("label", {}, "Split beans (%)", rt.splits), el("button", { class: "primary", type: "submit" }, "Record re-test"))) : null;
+    return [retestCard, card("Intake check",
       el("p", { class: "muted" }, "Weigh each lot and measure it with the moisture meter and the sieve. The grade and the farmer's pay follow from these numbers. A sealed sample is kept for disputes."),
       lots.length ? el("form", { class: "form", onsubmit: async (e) => { e.preventDefault();
         const body = { lot: f.lot.value, kg: +f.kg.value, moisture: +f.moisture.value, foreign: +f.foreign.value, splits: +f.splits.value };
@@ -283,7 +294,7 @@ const VIEW_FN = {
         el("label", {}, "Lot", f.lot), el("label", {}, "Weight (kg)", f.kg), el("label", {}, "Moisture (%)", f.moisture),
         el("label", {}, "Foreign matter (%)", f.foreign), el("label", {}, "Split beans (%)", f.splits),
         el("button", { class: "primary", type: "submit" }, "Record")) : el("p", {}, "No lots are waiting for an intake check."),
-      out);
+      out)];
   },
 
   async payments() {

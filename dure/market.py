@@ -246,6 +246,47 @@ class Market:
         self.send_to(f["id"], f"Lot {lot_code} did not match the quality you reported. Warning {strikes}: "
                               f"you can sell again from {until:%d %b}. Good deliveries reduce warnings.")
 
+    def retest(self, code: str, moisture: float, foreign: float, splits: float) -> str:
+        """Second measurement of the sealed sample after an approved dispute. The re-test decides."""
+        l = self.lot(code)
+        d = self.db.one("SELECT * FROM disputes WHERE lot_id=? AND status='retest_ordered' ORDER BY id DESC LIMIT 1",
+                        (l["id"],)) if l else None
+        if not d:
+            return f"{code}: no re-test was ordered."
+        first = self.db.one("SELECT * FROM inspections WHERE lot_id=? ORDER BY id LIMIT 1", (l["id"],))
+        kg = first["weight_kg"]
+        grade = self.grade_of(moisture, foreign, splits)
+        self.db.x("INSERT INTO inspections(lot_id,inspector_id,weight_kg,moisture,foreign_pct,splits_pct,grade,sample_code,"
+                  "buyer_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                  (l["id"], None, kg, moisture, foreign, splits, grade, (first["sample_code"] or "") + "-R",
+                   first["buyer_id"], self.nows()))
+        old_grade = first["grade"]
+        msg = f"{code} re-test: grade {grade or 'rejected'} (first test {old_grade or 'rejected'})."
+        st = self.db.one("SELECT * FROM settlements WHERE lot_id=?", (l["id"],))
+        if grade and (st is None or st["status"] == "pending"):
+            price = self.price_for(l, grade)
+            amount = round(price * kg, 2)
+            self.db.x("INSERT OR REPLACE INTO settlements(id,week_id,lot_id,farmer_id,kg,price,amount,status) "
+                      "VALUES((SELECT id FROM settlements WHERE lot_id=?),?,?,?,?,?,?,'pending')",
+                      (l["id"], l["week_id"], l["id"], l["farmer_id"], kg, price, amount))
+            self.db.x("UPDATE lots SET status='inspected', final_grade=?, final_kg=? WHERE id=?", (grade, kg, l["id"]))
+            msg += f" Pay {money(amount)}."
+        elif grade and st and st["status"] == "paid" and st["price"] < self.price_for(l, grade):
+            extra = round((self.price_for(l, grade) - st["price"]) * kg, 2)
+            self.alert(f"{code}: re-test raised the grade after payment. Pay the farmer {money(extra)} more.", "warn")
+            msg += f" A top-up of {money(extra)} will be paid."
+        # a penalty given for this lot is reversed if the re-test clears the farmer's report
+        cleared = grade is not None and moisture <= self.s.grades.moisture["B"]
+        pen = self.db.one("SELECT * FROM reputation_events WHERE participant_id=? AND kind='quality_mismatch' AND note=?",
+                          (l["farmer_id"], code))
+        if cleared and pen:
+            self.db.x("UPDATE participants SET strikes=MAX(0,strikes-1), suspended_until=NULL WHERE id=?", (l["farmer_id"],))
+            self.rep(l["farmer_id"], "penalty_reversed", 8, code)
+            msg += " Your warning for this lot is removed."
+        self.db.x("UPDATE disputes SET status='resolved' WHERE id=?", (d["id"],))
+        self.send_to(l["farmer_id"], msg)
+        return msg
+
     def recover_strikes(self, farmer_id: int) -> None:
         clean = self.db.val("SELECT COUNT(*) FROM reputation_events WHERE participant_id=? AND kind='fulfilled' "
                             "AND id > COALESCE((SELECT MAX(id) FROM reputation_events WHERE participant_id=? "

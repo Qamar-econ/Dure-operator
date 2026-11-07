@@ -64,6 +64,13 @@ class Inspection(BaseModel):
     splits: float = Field(ge=0, le=100)
 
 
+class Retest(BaseModel):
+    lot: str = Field(pattern=r"^S-\d{4,5}$")
+    moisture: float = Field(ge=0, le=40)
+    foreign: float = Field(ge=0, le=100)
+    splits: float = Field(ge=0, le=100)
+
+
 class Price(BaseModel):
     date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     source: str = Field(min_length=2, max_length=80)
@@ -159,8 +166,9 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
 
     # -------------------------------------------------------------- auth
     def audit(user: str, action: str, detail: dict | str = "") -> None:
+        from datetime import datetime
         db.x("INSERT INTO audit(created_at,username,action,detail) VALUES(?,?,?,?)",
-             (m.nows(), user, action, json.dumps(detail) if isinstance(detail, dict) else detail))
+             (iso(datetime.now()), user, action, json.dumps(detail) if isinstance(detail, dict) else detail))
 
     def real_now():
         from datetime import datetime
@@ -207,6 +215,11 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
     def login(body: Login, response: Response):
         u = db.one("SELECT * FROM users WHERE username=?", (body.username,))
         now = real_now()
+        # across all usernames: stops trying one password against many names
+        recent_fails = db.val("SELECT COUNT(*) FROM audit WHERE action='login_failed' AND created_at>=?",
+                              (iso(now - timedelta(minutes=15)),))
+        if recent_fails >= 20:
+            raise HTTPException(429, "too many failed sign-ins; wait 15 minutes")
         if u and u["locked_until"] and parse(u["locked_until"]) > now:
             raise HTTPException(429, "too many attempts; try again in 15 minutes")
         if not u or not verify_secret(body.password, u["pw_hash"]):
@@ -478,6 +491,17 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
     def inspect(body: Inspection, s=Depends(session), _l=Depends(write_lock)):
         msg = m.inspect(body.lot, body.kg, body.moisture, body.foreign, body.splits, None)
         audit(s["username"], "inspection", body.model_dump())
+        return {"message": msg}
+
+    @app.get("/api/disputes")
+    def disputes(s=Depends(session)):
+        return db.q("SELECT d.*, l.code, p.name farmer FROM disputes d JOIN lots l ON l.id=d.lot_id "
+                    "JOIN participants p ON p.id=l.farmer_id ORDER BY d.id DESC LIMIT 100")
+
+    @app.post("/api/inspections/retest")
+    def retest(body: Retest, s=Depends(session), _l=Depends(write_lock)):
+        msg = m.retest(body.lot, body.moisture, body.foreign, body.splits)
+        audit(s["username"], "retest", body.model_dump())
         return {"message": msg}
 
     @app.post("/api/settlements/{sid}/paid")

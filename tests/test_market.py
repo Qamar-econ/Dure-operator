@@ -462,3 +462,25 @@ def test_late_start_and_offers_after_close_roll_to_next_week():
     w2 = rt.db.one("SELECT * FROM weeks ORDER BY id DESC")
     assert w2["phase"] == "intake"
     assert rt.db.one("SELECT week_id, status FROM lots") == {"week_id": w2["id"], "status": "offered"}
+
+
+def test_dispute_retest_corrects_pay_and_reverses_penalty():
+    s = Simulator(seed=7)
+    s.run_until(datetime(2026, 11, 13, 23, 0), operator=False)
+    db, m = s.rt.db, s.m
+    l = db.one("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.status='inspected' "
+               "AND l.dryness='dry' LIMIT 1")
+    # suppose intake measured it wet and a penalty was applied
+    m.apply_quality_penalty(l["code"])
+    assert m.participant(l["farmer_id"])["strikes"] == 1
+    before = db.one("SELECT amount FROM settlements WHERE lot_id=?", (l["id"],))["amount"]
+    s.gw.inject("sell", l["phone"], f"DISPUTE {l['code']} my beans were dry"); s.rt.step()
+    ap = db.one("SELECT * FROM approvals WHERE action='resolve_dispute'")
+    s.rt.operator.resolve(ap["id"], True)
+    msg = m.retest(l["code"], 10.5, 0.4, 4.0)
+    assert "grade A" in msg or "grade B" in msg
+    f = m.participant(l["farmer_id"])
+    assert f["strikes"] == 0 and f["suspended_until"] is None
+    assert db.one("SELECT status FROM disputes")["status"] == "resolved"
+    assert db.one("SELECT amount FROM settlements WHERE lot_id=?", (l["id"],))["amount"] >= before
+    assert "no re-test" in m.retest(l["code"], 10, 0, 0)        # one re-test per approved dispute

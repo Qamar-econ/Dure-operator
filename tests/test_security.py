@@ -437,3 +437,11 @@ def test_first_setup_needs_the_local_setup_code(tmp_path):
     assert r.status_code == 403
     assert setup(c, "operator1", "the real long pass").status_code == 200
     assert not (tmp_path / "setup-code.txt").exists()          # used once, then gone
+
+
+def test_password_spraying_is_throttled(tmp_path):
+    rt, c, _ = make(tmp_path)
+    setup(c, "operator1", "a long enough pass")
+    for i in range(20):
+        c.post("/api/login", json={"username": f"user{i}", "password": "Summer2026!!"})
+    assert c.post("/api/login", json={"username": "operator1", "password": "a long enough pass"}).status_code == 429
