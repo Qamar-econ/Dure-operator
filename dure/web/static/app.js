@@ -133,7 +133,7 @@ async function render() {
   $("nav").replaceChildren(...VIEWS.map(([k, label]) => el("button", { class: k === VIEW ? "on" : null, onclick: () => { VIEW = k; render(); } },
     label, k === "approvals" && OV.approvals ? el("span", { class: "badge" }, OV.approvals) : null)));
   const v = await VIEW_FN[VIEW]();
-  $("view").replaceChildren(...[v].flat());
+  $("view").replaceChildren(...[v].flat().filter(Boolean));
 }
 
 // ------------------------------------------------------------------ views
@@ -241,18 +241,20 @@ const VIEW_FN = {
   async report() {
     const rows = await api("/api/report");
     const sign = (v) => v === null ? "-" : (v >= 0 ? "+" : "") + Math.round(v * 1000) / 10 + "%";
-    return [card("Weekly report",
+    return [card("Weekly report: sales",
       el("p", { class: "muted" }, "Average price is what farmers were paid per kg after the intake check. Compare it with the reference price entered for that week."),
       table([
         { h: "Week", f: r => r.week }, { h: "Farmers", num: 1, f: r => r.farmers_offering }, { h: "Offered", num: 1, f: r => kg(r.offered_kg) },
         { h: "Sold", num: 1, f: r => kg(r.sold_kg) }, { h: "Avg price", num: 1, f: r => r.avg_price ? kw(r.avg_price) : "-" },
         { h: "Reference", num: 1, f: r => r.reference_price ? kw(r.reference_price) : "-" },
         { h: "vs reference", num: 1, f: r => chip(sign(r.vs_reference), r.vs_reference === null ? "plain" : r.vs_reference >= 0 ? "good" : "warn") },
-        { h: "A / B / C kg", num: 1, f: r => ["A", "B", "C"].map(g => Math.round(r.grades[g].kg).toLocaleString()).join(" / ") },
         { h: "Paid", num: 1, f: r => kw(r.paid_total) }, { h: "Owed", num: 1, f: r => kw(r.owed_total) },
+      ], rows, "No weeks yet.")),
+      card("Weekly report: quality, logistics, competition", table([
+        { h: "Week", f: r => r.week },
+        { h: "Grade A", num: 1, f: r => kg(r.grades.A.kg) }, { h: "Grade B", num: 1, f: r => kg(r.grades.B.kg) }, { h: "Grade C", num: 1, f: r => kg(r.grades.C.kg) },
         { h: "Said NO", num: 1, f: r => r.said_no }, { h: "Rejected", num: 1, f: r => r.rejected }, { h: "No-shows", num: 1, f: r => r.no_shows },
-        { h: "Trucks", num: 1, f: r => kw(r.truck_cost) },
-        { h: "Bidders", num: 1, f: r => r.bidders },
+        { h: "Trucks", num: 1, f: r => kw(r.truck_cost) }, { h: "Bidders", num: 1, f: r => r.bidders },
         { h: "Top buyer share", num: 1, f: r => r.top_buyer_share === null ? "-" : chip(pct(r.top_buyer_share), r.top_buyer_share > 0.7 ? "warn" : "plain") },
       ], rows, "No weeks yet.")),
       card("Reading the competition columns",
@@ -273,7 +275,7 @@ const VIEW_FN = {
     };
     return rows.map(j => card(`Truck job ${j.code}`,
       ["failed", "held"].includes(j.status) ? manual(j) : null,
-      el("div", { class: "row" }, statusChip(j.status), `${kg(j.total_kg)} - cap ${kw(j.cap)}`, j.driver ? `- ${j.driver} at ${kw(j.price)}` : ""),
+      el("div", { class: "row" }, statusChip(j.status), `${kg(j.total_kg)} - cap ${kw(j.cap)}`, j.driver ? ` - ${j.driver} at ${kw(j.price)}` : ""),
       table([{ h: "#", f: (s) => j.stops.indexOf(s) + 1 }, { h: "Pickup point", f: s => s.point }, { h: "Lots", f: s => s.lots.join(", ") },
         { h: "Bags", num: 1, f: s => s.bags }, { h: "Kg", num: 1, f: s => kg(s.kg) }], j.stops),
       el("h3", { style: "margin-top:14px" }, "Driver offers"),
