@@ -417,3 +417,33 @@ def test_backfill_fills_declined_kg_at_the_same_price_cap():
     assert rt.db.val("SELECT SUM(kg) FROM allocations WHERE dropped=0") == 4000   # buyer gets the full award
     left = [l for l in unsold if l["code"] != offered[0]["code"]][0]
     assert rt.db.one("SELECT status FROM lots WHERE code=?", (left["code"],))["status"] == "unsold"
+
+
+def test_express_lots_are_picked_up_the_next_day():
+    st = Settings(); st.guardrails.min_buyers = 1
+    rt, clock, gw = small_market(st)
+    m = rt.market
+    bid = m.add_participant("buyer", "P", "+260961000001"); pin = m.issue_pin(bid)
+    drv = m.add_participant("driver", "D", "+260951000001", capacity_kg=20000); dpin = m.issue_pin(drv)
+    for i in range(3):
+        m.add_participant("farmer", f"F{i}", f"+26097400{i:04d}", "Mbabala Market")
+    clock.advance(90); rt.step()
+    say(rt, gw, "+260961000001", "DEMAND 3000 9", "buy")
+    for i in range(3):
+        say(rt, gw, f"+26097400{i:04d}", "10 bags still drying"); say(rt, gw, f"+26097400{i:04d}", "OK")
+    rt.db.set_flag("rain_forecast", True, m.nows())
+    advance_to(rt, clock, clock.now() + timedelta(hours=3))
+    au = rt.db.one("SELECT * FROM auctions WHERE kind='express'")
+    assert au
+    say(rt, gw, "+260961000001", f"BID BLEND 9 1500 #{pin}", "buy")
+    from dure.clock import parse as p_
+    advance_to(rt, clock, p_(au["round2_close"]) + timedelta(minutes=15))     # cleared
+    say(rt, gw, "+260961000001", f"CONFIRM #{pin}", "buy")
+    advance_to(rt, clock, clock.now() + timedelta(hours=1, minutes=15))
+    for l in rt.db.q("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.status='priced'"):
+        say(rt, gw, l["phone"], "YES")
+    advance_to(rt, clock, clock.now() + timedelta(hours=2, minutes=15))
+    job = rt.db.one("SELECT * FROM truck_jobs")
+    assert job and job["urgent"] == 1
+    tender = gw.inbox_of["+260951000001"][-1]
+    assert "Truck job" in tender and (clock.now() + timedelta(days=1)).strftime("%a") in tender

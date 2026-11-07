@@ -956,7 +956,7 @@ class Market:
             close = (self.times(self.week())["tender_close"] if au["kind"] == "main" else self.now + timedelta(hours=2))
             if close <= self.now:
                 close = self.now + timedelta(hours=2)
-            dispatch.tender_for_lots(self, au["week_id"], lots, close)
+            dispatch.tender_for_lots(self, au["week_id"], lots, close, urgent=au["kind"] == "express")
         if au["kind"] == "main":
             self.set_phase(au["week_id"], "tender")
 

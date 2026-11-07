@@ -199,9 +199,19 @@ class DB:
         self.lock = threading.RLock()
         with self.lock:
             self.conn.executescript(SCHEMA)
+        self.migrate()
         if self.path != ":memory:":
             from .security import restrict_file
             restrict_file(self.path)
+
+    def migrate(self) -> None:
+        """Add columns introduced after a database was created (older installs keep their data)."""
+        added = [("truck_jobs", "urgent", "INTEGER NOT NULL DEFAULT 0")]
+        with self.lock:
+            for table, col, decl in added:
+                cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+                if col not in cols:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
 
     def x(self, sql: str, args: tuple | list = ()) -> int:
         with self.lock:

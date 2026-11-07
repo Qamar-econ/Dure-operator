@@ -34,24 +34,25 @@ def build_routes(m, lots: list[dict]) -> list[list[dict]]:
     return jobs
 
 
-def tender_for_lots(m, week_id: int, lots: list[dict], close) -> list[str]:
+def tender_for_lots(m, week_id: int, lots: list[dict], close, urgent: bool = False) -> list[str]:
     codes = []
     for stops in build_routes(m, lots):
         n = (m.db.val("SELECT MAX(id) FROM truck_jobs") or 0) + 1
         code = f"T-{100 + n:03d}"
         total = sum(s["kg"] for s in stops)
         cap = round(total * m.s.guardrails.truck_cap_per_kg, 0)
-        m.db.x("INSERT INTO truck_jobs(code,week_id,stops,total_kg,cap,status,accept_deadline) VALUES(?,?,?,?,?,?,?)",
-               (code, week_id, json.dumps(stops), total, cap, "tender", iso(close)))
+        m.db.x("INSERT INTO truck_jobs(code,week_id,stops,total_kg,cap,status,accept_deadline,urgent) "
+               "VALUES(?,?,?,?,?,?,?,?)", (code, week_id, json.dumps(stops), total, cap, "tender", iso(close), int(urgent)))
         announce(m, code)
         codes.append(code)
     return codes
 
 
 def pickup_day(m, j: dict):
+    """Regular jobs: the week's pickup day. Urgent (express) jobs and late jobs: the next day."""
     w = m.db.one("SELECT * FROM weeks WHERE id=?", (j["week_id"],))
     t = m.times(w)["pickup"]
-    if m.now.date() < t.date():
+    if not j.get("urgent") and m.now.date() < t.date():
         return t
     return (m.now + timedelta(days=1)).replace(hour=0, minute=0)
 
