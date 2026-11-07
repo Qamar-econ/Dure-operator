@@ -260,7 +260,7 @@ class Operator:
     def briefing_facts(self) -> dict:
         m = self.m
         st = self.state()
-        return {k: st[k] for k in ("now", "weekday", "week", "phase", "intake_close", "offered_kg", "offered_lots",
+        return {k: st[k] for k in ("weekday", "week", "phase", "intake_closed", "offered_kg", "offered_lots",
                                     "buyers_with_demand", "rain_forecast", "reference_price", "reference_age_days",
                                     "farmers_waiting_to_vote", "lots_needing_advice")} | {
             "approvals_waiting": m.db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'"),
@@ -268,6 +268,10 @@ class Operator:
             "unpaid_amount": m.db.val("SELECT COALESCE(SUM(amount),0) FROM settlements WHERE status IN ('pending','cash_reported')"),
             "open_alerts": [a["text"][:120] for a in m.db.q("SELECT text FROM alerts WHERE seen=0 ORDER BY id DESC LIMIT 5")],
             "trucks_without_driver": m.db.val("SELECT COUNT(*) FROM truck_jobs WHERE status IN ('failed','held')"),
+            # relative times only: small models get calendar arithmetic wrong
+            "hours_until_intake_close": st["hours_until_intake_close"] if not st["intake_closed"] else None,
+            "lots_waiting_for_pickup": m.db.val("SELECT COUNT(*) FROM lots WHERE status='yes'"),
+            "lots_waiting_for_intake_check": m.db.val("SELECT COUNT(*) FROM lots WHERE status='picked'"),
         }
 
     def write_briefing(self, llm) -> str | None:
