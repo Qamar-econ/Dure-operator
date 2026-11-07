@@ -77,6 +77,7 @@ class Security:
     brain_model_sha256: str = ""
     session_hours: int = 12
     login_max_failures: int = 5             # then login is locked for 15 minutes
+    sms_retention_days: int = 180           # raw SMS text is erased after this; trade records stay
 
 
 @dataclass

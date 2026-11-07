@@ -445,3 +445,31 @@ def test_password_spraying_is_throttled(tmp_path):
     for i in range(20):
         c.post("/api/login", json={"username": f"user{i}", "password": "Summer2026!!"})
     assert c.post("/api/login", json={"username": "operator1", "password": "a long enough pass"}).status_code == 429
+
+
+def test_audit_log_tampering_is_detected(tmp_path):
+    rt, c, _ = make(tmp_path)
+    csrf = login(c)
+    c.post("/api/prices", json={"date": "2026-11-09", "source": "processor price", "price": 9}, headers={"X-CSRF": csrf})
+    c.post("/api/rain", json={"on": True}, headers={"X-CSRF": csrf})
+    assert c.get("/api/audit").json()["integrity"]["ok"]
+    rid = rt.db.val("SELECT id FROM audit WHERE action='add_price'")
+    rt.db.x("UPDATE audit SET detail='{\"price\": 1}' WHERE id=?", (rid,))      # someone edits the file
+    res = c.get("/api/audit").json()["integrity"]
+    assert not res["ok"] and res["broken_at"] == rid
+    rt2, c2, _ = make(tmp_path / "b")
+    csrf2 = login(c2)
+    c2.post("/api/rain", json={"on": True}, headers={"X-CSRF": csrf2})
+    rt2.db.x("DELETE FROM audit WHERE action='login'")                                # or deletes a row
+    assert not c2.get("/api/audit").json()["integrity"]["ok"]
+
+
+def test_old_sms_text_is_erased():
+    clock = SimClock(datetime(2026, 11, 9, 7, 0))
+    gw = SimGateway()
+    rt = build(Settings(), ":memory:", clock, gw)
+    rt.market.add_participant("farmer", "F", "+260971000001", "X")
+    gw.inject("sell", "+260971000001", "6 bags dry"); rt.step()
+    clock.set(datetime(2027, 6, 1, 7, 0)); rt.step()
+    texts = [r["text"] for r in rt.db.q("SELECT text FROM messages WHERE created_at<'2027-01-01'")]
+    assert texts and all(t.startswith("[erased") for t in texts)

@@ -167,8 +167,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
     # -------------------------------------------------------------- auth
     def audit(user: str, action: str, detail: dict | str = "") -> None:
         from datetime import datetime
-        db.x("INSERT INTO audit(created_at,username,action,detail) VALUES(?,?,?,?)",
-             (iso(datetime.now()), user, action, json.dumps(detail) if isinstance(detail, dict) else detail))
+        db.audit(iso(datetime.now()), user, action, json.dumps(detail) if isinstance(detail, dict) else (detail or ""))
 
     def real_now():
         from datetime import datetime
@@ -387,7 +386,8 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
 
     @app.get("/api/audit")
     def audit_log(s=Depends(session)):
-        return db.q("SELECT * FROM audit ORDER BY id DESC LIMIT 200")
+        return {"rows": db.q("SELECT id, created_at, username, action, detail FROM audit ORDER BY id DESC LIMIT 200"),
+                "integrity": db.verify_audit()}
 
     @app.get("/api/export/registry.csv")
     def export_registry(s=Depends(session)):

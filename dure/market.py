@@ -1116,6 +1116,13 @@ class Market:
         elif w["phase"] == "pre" and now >= t["intake_open"]:
             self.open_intake(w)
         self.update_risk()
+        day = now.strftime("%Y-%m-%d")
+        if self.db.flag("retention_day") != day:     # once a day: erase old SMS text (data minimisation)
+            cutoff = iso(now - timedelta(days=self.s.security.sms_retention_days))
+            self.db.x("UPDATE messages SET text='[erased after retention period]', parsed=NULL "
+                      "WHERE created_at<? AND text<>'[erased after retention period]'", (cutoff,))
+            self.db.x("DELETE FROM convo WHERE updated_at<?", (cutoff,))
+            self.db.set_flag("retention_day", day, self.nows())
         for au in self.db.q("SELECT * FROM auctions WHERE status IN ('round1','round2','confirm','vote')"):
             if au["status"] == "round1" and now >= parse(au["round1_close"]):
                 self.end_round1(au)

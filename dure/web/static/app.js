@@ -399,7 +399,7 @@ const VIEW_FN = {
   },
 
   async settings() {
-    const prices = await api("/api/prices"), audit = await api("/api/audit");
+    const prices = await api("/api/prices"), auditRes = await api("/api/audit"), audit = auditRes.rows;
     const p = { date: el("input", { type: "date", required: true, value: OV.now.slice(0, 10) }), source: el("input", { required: true, maxlength: 80, placeholder: "e.g. processor posted price" }),
       price: el("input", { type: "number", step: "0.01", min: "0", required: true }) };
     const pass = el("input", { type: "password", minlength: 12, maxlength: 256, required: true });
@@ -417,7 +417,10 @@ const VIEW_FN = {
           el("label", {}, "Passphrase (12+ characters)", pass), el("button", { class: "primary", type: "submit" }, "Create backup")),
         el("p", {}, el("a", { href: "/api/export/registry.csv" }, "Download farmer registry (CSV)"))),
       await accountsCard(),
-      card("Audit log", table([{ h: "Time", f: r => r.created_at }, { h: "User", f: r => r.username }, { h: "Action", f: r => r.action },
+      card("Audit log",
+        auditRes.integrity.ok ? el("p", {}, chip("intact", "good"), ` ${auditRes.integrity.checked} entries verified: none edited or removed.`)
+          : el("div", { class: "alert critical" }, `The audit log was altered at entry #${auditRes.integrity.broken_at}. Treat records after it as untrusted and report this.`),
+        table([{ h: "Time", f: r => r.created_at }, { h: "User", f: r => r.username }, { h: "Action", f: r => r.action },
         { h: "Detail", f: r => r.detail }], audit)),
     ];
   },

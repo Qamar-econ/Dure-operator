@@ -206,7 +206,8 @@ class DB:
 
     def migrate(self) -> None:
         """Add columns introduced after a database was created (older installs keep their data)."""
-        added = [("truck_jobs", "urgent", "INTEGER NOT NULL DEFAULT 0")]
+        added = [("truck_jobs", "urgent", "INTEGER NOT NULL DEFAULT 0"),
+                 ("audit", "hash", "TEXT")]
         with self.lock:
             for table, col, decl in added:
                 cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
@@ -239,6 +240,28 @@ class DB:
         self.x("INSERT INTO flags(key,value,updated_at) VALUES(?,?,?) "
                "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
                (key, json.dumps(value), now))
+
+    def audit(self, created_at: str, username: str, action: str, detail: str) -> None:
+        """Append to the audit log. Each row's hash covers the previous row's hash, so editing or
+        deleting any past row breaks the chain (verify_audit finds it)."""
+        import hashlib
+        with self.lock:
+            prev = self.val("SELECT hash FROM audit ORDER BY id DESC LIMIT 1") or "genesis"
+            h = hashlib.sha256("|".join([prev, created_at, username, action, detail]).encode()).hexdigest()
+            self.x("INSERT INTO audit(created_at,username,action,detail,hash) VALUES(?,?,?,?,?)",
+                   (created_at, username, action, detail, h))
+
+    def verify_audit(self) -> dict:
+        import hashlib
+        prev, n = "genesis", 0
+        for r in self.q("SELECT * FROM audit ORDER BY id"):
+            if r["hash"] is None:            # rows written before chaining existed
+                continue
+            h = hashlib.sha256("|".join([prev, r["created_at"], r["username"], r["action"], r["detail"] or ""]).encode()).hexdigest()
+            if h != r["hash"]:
+                return {"ok": False, "broken_at": r["id"], "checked": n}
+            prev, n = h, n + 1
+        return {"ok": True, "checked": n}
 
     def backup(self, dest: str | Path) -> None:
         with self.lock:
