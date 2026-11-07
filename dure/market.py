@@ -1090,10 +1090,10 @@ class Market:
         if w["phase"] == "tender" and not self.db.val(
                 "SELECT COUNT(*) FROM truck_jobs WHERE week_id=? AND status IN ('tender','awarded')", (w["id"],)):
             self.set_phase(w["id"], "pickup")
-        if w["phase"] == "pickup" and self.db.val("SELECT COUNT(*) FROM lots WHERE week_id=? AND status IN "
-                                                  "('inspected','rejected','settled')", (w["id"],)) and not \
-                self.db.val("SELECT COUNT(*) FROM lots WHERE week_id=? AND status IN ('yes','picked')", (w["id"],)):
-            self.set_phase(w["id"], "settle")
+        if w["phase"] == "pickup" and not self.db.val(
+                "SELECT COUNT(*) FROM lots WHERE week_id=? AND status IN ('yes','picked')", (w["id"],)):
+            self.set_phase(w["id"], "settle")      # also when nothing sold: the week must still close
+            w = self.week()
         if w["phase"] == "pickup" and now >= t["pickup"] + timedelta(days=1, hours=18) \
                 and not self.db.flag(f"pickup_overdue:{w['id']}"):
             left = self.db.q("SELECT code FROM lots WHERE week_id=? AND status IN ('yes','picked')", (w["id"],))
