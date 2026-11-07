@@ -399,11 +399,30 @@ const VIEW_FN = {
           const r = await act(() => api("/api/backup", { passphrase: pass.value })); pass.value = ""; if (r) toast("Saved " + r.file); } },
           el("label", {}, "Passphrase (12+ characters)", pass), el("button", { class: "primary", type: "submit" }, "Create backup")),
         el("p", {}, el("a", { href: "/api/export/registry.csv" }, "Download farmer registry (CSV)"))),
+      await accountsCard(),
       card("Audit log", table([{ h: "Time", f: r => r.created_at }, { h: "User", f: r => r.username }, { h: "Action", f: r => r.action },
         { h: "Detail", f: r => r.detail }], audit)),
     ];
   },
 };
+
+async function accountsCard() {
+  const users = await api("/api/users");
+  const cur = el("input", { type: "password", maxlength: 128, required: true, autocomplete: "current-password" });
+  const nw = el("input", { type: "password", minlength: 12, maxlength: 128, required: true, autocomplete: "new-password" });
+  const un = el("input", { maxlength: 32, required: true }), up = el("input", { type: "password", minlength: 12, maxlength: 128, required: true });
+  return card("Operator accounts",
+    table([{ h: "User", f: u => u.username }, { h: "Role", f: u => u.role }, { h: "Since", f: u => u.created_at }], users),
+    el("h3", { style: "margin-top:14px" }, "Change my password"),
+    el("form", { class: "form", onsubmit: async (e) => { e.preventDefault();
+      await act(() => api("/api/password", { current: cur.value, new: nw.value }), "Password changed; other sessions signed out");
+      cur.value = ""; nw.value = ""; } },
+      el("label", {}, "Current password", cur), el("label", {}, "New password (12+)", nw), el("button", { class: "primary", type: "submit" }, "Change")),
+    el("h3", { style: "margin-top:14px" }, "Add an operator (admin only)"),
+    el("form", { class: "form", onsubmit: async (e) => { e.preventDefault();
+      await act(() => api("/api/users", { username: un.value.trim(), password: up.value }), "Operator added"); up.value = ""; } },
+      el("label", {}, "Username", un), el("label", {}, "Password (12+)", up), el("button", { type: "submit" }, "Add")));
+}
 
 async function modelsCard() {
   const md = await api("/api/models");

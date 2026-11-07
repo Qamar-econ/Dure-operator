@@ -97,6 +97,16 @@ class ModelChoice(BaseModel):
     sha256: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
 
 
+class PasswordChange(BaseModel):
+    current: str = Field(max_length=128)
+    new: str = Field(min_length=12, max_length=128)
+
+
+class NewUser(BaseModel):
+    username: str = Field(pattern=r"^[a-zA-Z0-9_.-]{3,32}$")
+    password: str = Field(min_length=12, max_length=128)
+
+
 class ManualTruck(BaseModel):
     driver_id: int = Field(gt=0)
     price: float = Field(gt=0, le=1_000_000)
@@ -215,6 +225,36 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
             yield
         finally:
             rt.lock.release()
+
+    @app.post("/api/password")
+    def change_password(body: PasswordChange, request: Request, s=Depends(session)):
+        u = db.one("SELECT * FROM users WHERE id=?", (s["user_id"],))
+        if not verify_secret(body.current, u["pw_hash"]):
+            audit(s["username"], "password_change_failed")
+            raise HTTPException(403, "current password is wrong")
+        if body.new == body.current:
+            raise HTTPException(400, "choose a different password")
+        db.x("UPDATE users SET pw_hash=? WHERE id=?", (hash_secret(body.new), u["id"]))
+        # every other session of this user ends: a stolen session dies with the old password
+        db.x("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (u["id"], s["token_hash"]))
+        audit(s["username"], "password_changed")
+        return {"ok": True}
+
+    @app.get("/api/users")
+    def users(s=Depends(session)):
+        return db.q("SELECT id, username, role, created_at, locked_until FROM users ORDER BY id")
+
+    @app.post("/api/users")
+    def add_user(body: NewUser, s=Depends(session)):
+        me = db.one("SELECT role FROM users WHERE id=?", (s["user_id"],))
+        if me["role"] != "admin":
+            raise HTTPException(403, "only the admin can add operators")
+        if db.one("SELECT id FROM users WHERE username=?", (body.username,)):
+            raise HTTPException(409, "username taken")
+        db.x("INSERT INTO users(username,pw_hash,role,created_at) VALUES(?,?,?,?)",
+             (body.username, hash_secret(body.password), "operator", iso(real_now())))
+        audit(s["username"], "add_user", {"username": body.username})
+        return {"ok": True}
 
     # -------------------------------------------------------------- reads
     @app.get("/api/overview")
@@ -505,6 +545,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
             encrypt_file(tmp, bdir / name, body.passphrase)
         finally:
             tmp.unlink(missing_ok=True)
+        db.set_flag("last_backup", iso(real_now()), m.nows())
         audit(s["username"], "backup", {"file": name})
         return {"file": str(bdir / name)}
 

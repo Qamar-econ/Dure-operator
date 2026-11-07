@@ -401,3 +401,23 @@ def test_manual_truck_and_weekly_report(tmp_path):
     s.run_until(datetime(2026, 11, 15, 12, 0))
     rep = c.get("/api/report").json()[0]
     assert rep["sold_kg"] > 0 and rep["avg_price"] and rep["reference_price"] == 9.0
+
+
+def test_password_change_ends_other_sessions_and_only_admin_adds_users(tmp_path):
+    rt, c, _ = make(tmp_path)
+    csrf = login(c, "admin1", "first long password")
+    other = TestClient(c.app, base_url=BASE)
+    r = other.post("/api/login", json={"username": "admin1", "password": "first long password"})
+    assert other.get("/api/overview").status_code == 200
+    assert c.post("/api/password", json={"current": "wrong one", "new": "second long password"},
+                  headers={"X-CSRF": csrf}).status_code == 403
+    assert c.post("/api/password", json={"current": "first long password", "new": "second long password"},
+                  headers={"X-CSRF": csrf}).status_code == 200
+    assert other.get("/api/overview").status_code == 401          # the other session is gone
+    assert c.get("/api/overview").status_code == 200              # this one stays
+    assert c.post("/api/users", json={"username": "officer1", "password": "officer long pass"},
+                  headers={"X-CSRF": csrf}).status_code == 200
+    o = TestClient(c.app, base_url=BASE)
+    oc = o.post("/api/login", json={"username": "officer1", "password": "officer long pass"}).json()["csrf"]
+    assert o.post("/api/users", json={"username": "sneaky", "password": "sneaky long pass"},
+                  headers={"X-CSRF": oc}).status_code == 403

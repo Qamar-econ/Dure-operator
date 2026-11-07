@@ -165,6 +165,12 @@ class Operator:
             if 0 < hrs <= 2 and not m.db.flag(f"reminded:{s['vote_close']}"):
                 out.append({"action": "send_vote_reminder", "params": {},
                             "reason": f"{s['farmers_waiting_to_vote']} farmer(s) have not answered; vote closes in {hrs:.1f} h."})
+        last = m.db.flag("last_backup")
+        today = now.strftime("%Y-%m-%d")
+        if (last is None or (now - parse(last)).days >= 7) and m.db.flag("backup_alert_day") != today \
+                and not isinstance(m.clock, __import__("dure.clock", fromlist=["SimClock"]).SimClock):
+            m.alert("No backup in the last 7 days. Make an encrypted backup on 'Prices & backup'.", "warn")
+            m.db.set_flag("backup_alert_day", today, m.nows())
         age = s["reference_age_days"]
         if (age is None or age > g.stale_price_days) and m.db.flag("stale_alert_day") != now.strftime("%Y-%m-%d"):
             out.append({"action": "stale_price_alert", "params": {},
