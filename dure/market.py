@@ -467,9 +467,6 @@ class Market:
         if self.suspended(p):
             self.send(ph, f"You can sell again from {parse(p['suspended_until']):%d %b}.")
             return
-        if w["phase"] not in ("intake", "pre"):
-            self.send(ph, "This week's intake is closed. Offers open again on Monday.")
-            return
         offer = dict(state.get("offer", {}))
         offer.update({k: v for k, v in it.fields.items() if k != "lot"})
         ref = self.reference_price()
@@ -520,12 +517,13 @@ class Market:
 
     def _confirm_offer(self, p, state: dict) -> None:
         w = self.week()
-        if w["phase"] not in ("intake", "pre"):
-            self.set_convo(p["phone"], {})
-            self.send(p["phone"], "Intake closed before you confirmed. Please send again on Monday.")
-            return
         l = self.create_lot(self.participant(p["id"]), w, state["offer"])
         self.set_convo(p["phone"], {})
+        if w["phase"] not in ("intake", "pre"):
+            # Offers are welcome any day; after intake close they wait for next week's auction.
+            self.send(p["phone"], f"Lot {l['code']} saved for next week's auction (this week's intake is closed). "
+                                  f"Reply CANCEL {l['code']} to withdraw any time before the auction.")
+            return
         tot = sum(v["kg"] for v in self.pool_totals(w["id"]).values())
         self.send(p["phone"], f"Lot {l['code']} saved. Total soybean offered this week: {tot:,.0f} kg. "
                               f"Reply CANCEL {l['code']} to withdraw any time before the auction.")
@@ -1071,7 +1069,10 @@ class Market:
         now = self.now
         w = self.week()
         t = self.times(w)
-        if w["phase"] == "pre" and now >= t["intake_open"]:
+        if w["phase"] == "pre" and now >= t["intake_close"]:
+            self.set_phase(w["id"], "closed")      # started after this week's intake: wait for next Monday
+            w = self.week()
+        elif w["phase"] == "pre" and now >= t["intake_open"]:
             self.open_intake(w)
         self.update_risk()
         for au in self.db.q("SELECT * FROM auctions WHERE status IN ('round1','round2','confirm','vote')"):

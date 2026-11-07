@@ -281,6 +281,17 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
             "phones": rt.gateway.status(),
             "loop_error": getattr(loop, "last_error", None),
             "outbox": db.val("SELECT COUNT(*) FROM messages WHERE direction='out' AND status IN ('queued','retry')"),
+            "checklist": [
+                {"item": "Sell phone paired and connected", "done": bool(rt.gateway.status().get("sell", {}).get("connected"))},
+                {"item": "Buy phone paired and connected", "done": bool(rt.gateway.status().get("buy", {}).get("connected"))},
+                {"item": "Reference price entered this week", "done": (m.reference_age_days() or 99) <= 7},
+                {"item": "At least 2 buyers registered (with PINs)", "done": db.val(
+                    "SELECT COUNT(*) FROM participants WHERE role='buyer' AND active=1 AND pin_hash IS NOT NULL") >= 2},
+                {"item": "At least 1 truck driver registered", "done": db.val(
+                    "SELECT COUNT(*) FROM participants WHERE role='driver' AND active=1 AND pin_hash IS NOT NULL") >= 1},
+                {"item": "SMS reader model loaded (optional)", "done": rt.reader_llm.available, "optional": True},
+                {"item": "Encrypted backup in the last 7 days", "done": bool(db.flag("last_backup"))},
+            ],
         }
 
     @app.get("/api/lots")

@@ -19,7 +19,7 @@ ACTIONS: dict[str, dict] = {
     "express_auction":      {"level": "notify",  "params": {"lots": "lot_codes"}, "desc": "Auction high-risk lots now in a short separate auction."},
     "send_storage_advice":  {"level": "auto",    "params": {"lots": "lot_codes"}, "desc": "Text farmers how to protect lots whose quality risk is rising."},
     "send_vote_reminder":   {"level": "auto",    "params": {}, "desc": "Remind farmers who have not answered YES/NO."},
-    "stale_price_alert":    {"level": "notify",  "params": {}, "desc": "Tell the operator the reference price is out of date."},
+    "stale_price_alert":    {"level": "auto",  "params": {}, "desc": "Tell the operator the reference price is out of date."},
     # Raised by the engine itself, always decided by a person:
     "accept_below_reserve": {"level": "approve", "params": {}, "desc": "Accept a clearing price below the reserve."},
     "award_truck_over_cap": {"level": "approve", "params": {}, "desc": "Award a truck job above the transport cap."},

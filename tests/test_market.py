@@ -447,3 +447,18 @@ def test_express_lots_are_picked_up_the_next_day():
     assert job and job["urgent"] == 1
     tender = gw.inbox_of["+260951000001"][-1]
     assert "Truck job" in tender and (clock.now() + timedelta(days=1)).strftime("%a") in tender
+
+
+def test_late_start_and_offers_after_close_roll_to_next_week():
+    clock = SimClock(datetime(2026, 11, 14, 10, 0))      # a Saturday
+    gw = SimGateway()
+    rt = build(Settings(), ":memory:", clock, gw)
+    rt.market.add_participant("farmer", "F", "+260971000001", "X")
+    rt.step()
+    assert rt.db.one("SELECT phase FROM weeks")["phase"] == "closed"
+    say(rt, gw, "+260971000001", "6 bags dry")
+    assert "next week" in say(rt, gw, "+260971000001", "OK")
+    advance_to(rt, clock, datetime(2026, 11, 16, 7, 0))    # Monday
+    w2 = rt.db.one("SELECT * FROM weeks ORDER BY id DESC")
+    assert w2["phase"] == "intake"
+    assert rt.db.one("SELECT week_id, status FROM lots") == {"week_id": w2["id"], "status": "offered"}
