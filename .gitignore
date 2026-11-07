@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+build/
+dist/
+.pytest_cache/
+android-relay/.gradle/
+android-relay/app/build/
+android-relay/local.properties
+*.gguf
+*.db
+*.db-wal
+*.db-shm

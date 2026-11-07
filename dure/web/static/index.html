@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dure Market Operator</title>
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<div id="auth" class="auth hidden">
+  <form id="auth-form" class="auth-card" autocomplete="off">
+    <div class="brand"><span class="mark">D</span><span>Dure Market Operator</span></div>
+    <h1 id="auth-title">Sign in</h1>
+    <p id="auth-help" class="muted"></p>
+    <label>Username <input id="auth-user" required maxlength="32" autocomplete="username"></label>
+    <label>Password <input id="auth-pass" type="password" required maxlength="128" autocomplete="current-password"></label>
+    <label id="auth-pass2-wrap" class="hidden">Repeat password <input id="auth-pass2" type="password" maxlength="128" autocomplete="new-password"></label>
+    <p id="auth-error" class="error"></p>
+    <button id="auth-btn" type="submit" class="primary">Sign in</button>
+  </form>
+</div>
+
+<div id="app" class="app hidden">
+  <aside class="side">
+    <div class="brand"><span class="mark">D</span><span id="market-name">Dure</span></div>
+    <nav id="nav"></nav>
+    <div class="side-foot">
+      <div id="who" class="muted"></div>
+      <button id="logout" class="link">Sign out</button>
+    </div>
+  </aside>
+  <main>
+    <header class="top">
+      <div class="top-left">
+        <span id="week-label" class="week"></span>
+        <span id="phase" class="chip"></span>
+        <span id="clock" class="muted"></span>
+      </div>
+      <div class="top-right">
+        <span id="sim-controls" class="hidden">
+          <span class="muted">Simulation</span>
+          <button data-adv="1">+1 h</button><button data-adv="6">+6 h</button><button data-adv="24">+1 day</button>
+        </span>
+        <span id="phones"></span>
+      </div>
+    </header>
+    <section id="view"></section>
+  </main>
+</div>
+</body>
+</html>

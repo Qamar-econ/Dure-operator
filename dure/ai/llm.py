@@ -1,0 +1,73 @@
+"""Thin wrapper around a local GGUF model run by llama.cpp (llama-cpp-python).
+
+The model only ever returns JSON that matches a schema we give it (grammar-constrained
+decoding). If llama.cpp is not installed or the model file is missing, `available` is False
+and callers fall back to rules. Nothing here touches the network.
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from pathlib import Path
+
+
+class LocalLLM:
+    def __init__(self, model_path: str, n_ctx: int = 4096, n_threads: int = 0, max_tokens: int = 512,
+                 expected_sha256: str = ""):
+        self.model_path = model_path
+        self.max_tokens = max_tokens
+        self.available = False
+        self.error = ""
+        self._llm = None
+        self._lock = threading.Lock()
+        self.last_latency_s: float | None = None
+        if not model_path:
+            self.error = "no model configured"
+            return
+        if not Path(model_path).exists():
+            self.error = f"model file not found: {model_path}"
+            return
+        # Only load a model whose fingerprint the operator registered: a swapped or tampered
+        # file is refused, and the market falls back to rules.
+        from ..security import sha256_file
+        if not expected_sha256:
+            self.error = "model fingerprint (SHA-256) not configured; model not loaded"
+            return
+        if sha256_file(model_path).lower() != expected_sha256.lower().strip():
+            self.error = "model file fingerprint does not match; model not loaded"
+            return
+        try:
+            from llama_cpp import Llama  # type: ignore
+            kw = dict(model_path=model_path, n_ctx=n_ctx, verbose=False)
+            if n_threads:
+                kw["n_threads"] = n_threads
+            self._llm = Llama(**kw)
+            self.available = True
+        except Exception as e:  # llama.cpp missing or model failed to load
+            self.error = f"llama.cpp unavailable: {e}"
+
+    def json(self, system: str, user: str, schema: dict, max_tokens: int | None = None) -> dict | None:
+        if not self.available:
+            return None
+        with self._lock:
+            t0 = time.time()
+            try:
+                out = self._llm.create_chat_completion(
+                    messages=[{"role": "system", "content": system},
+                              {"role": "user", "content": user}],
+                    response_format={"type": "json_object", "schema": schema},
+                    temperature=0.1,
+                    max_tokens=max_tokens or self.max_tokens,
+                )
+                text = out["choices"][0]["message"]["content"]
+                return json.loads(text)
+            except Exception as e:
+                self.error = f"inference failed: {e}"
+                return None
+            finally:
+                self.last_latency_s = round(time.time() - t0, 2)
+
+    def info(self) -> dict:
+        return {"available": self.available, "model": Path(self.model_path).name if self.model_path else None,
+                "error": self.error or None, "last_latency_s": self.last_latency_s}

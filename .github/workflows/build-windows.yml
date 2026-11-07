@@ -1,0 +1,75 @@
+name: Build Windows installer
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      DURE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.1.0-dev' }}
+      # Pin the exact Android platform-tools release and its checksum; update both together.
+      PLATFORM_TOOLS_URL: https://dl.google.com/android/repository/platform-tools_r35.0.2-win.zip
+      PLATFORM_TOOLS_SHA256: ${{ vars.PLATFORM_TOOLS_SHA256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies (pinned)
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          $env:CMAKE_ARGS = "-DGGML_NATIVE=OFF"
+          pip install -r requirements-dev.txt
+
+      - name: Audit dependencies for known vulnerabilities
+        # PYSEC-2026-2447 (diskcache pickle) is accepted only because the build replaces diskcache
+        # with packaging/stubs/diskcache, which cannot create or read a cache. Any other finding fails.
+        run: pip-audit -r requirements.txt --ignore-vuln PYSEC-2026-2447
+
+      - name: Run all tests (market, scenarios, security)
+        run: python -m pytest -q
+
+      - name: Download and verify adb
+        shell: pwsh
+        run: |
+          if (-not $env:PLATFORM_TOOLS_SHA256) { throw "Set the PLATFORM_TOOLS_SHA256 repository variable" }
+          Invoke-WebRequest $env:PLATFORM_TOOLS_URL -OutFile pt.zip
+          $h = (Get-FileHash pt.zip -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne $env:PLATFORM_TOOLS_SHA256.ToLower()) { throw "platform-tools checksum mismatch: $h" }
+          Expand-Archive pt.zip -DestinationPath build
+
+      - name: Build Dure.exe
+        working-directory: packaging
+        run: pyinstaller --noconfirm --distpath ../dist --workpath ../build/pyi dure.spec
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\installer.iss
+
+      - name: Fingerprint the installer
+        shell: pwsh
+        run: |
+          Get-ChildItem dist\Dure-Setup-*.exe | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)" | Tee-Object -FilePath dist\SHA256SUMS.txt -Append
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dure-Setup
+          path: |
+            dist/Dure-Setup-*.exe
+            dist/SHA256SUMS.txt

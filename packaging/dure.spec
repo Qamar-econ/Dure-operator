@@ -1,0 +1,22 @@
+# PyInstaller spec: builds dist/Dure/Dure.exe (one folder, starts fast, no temp extraction).
+# Run from the repository root:  pyinstaller packaging/dure.spec
+from PyInstaller.utils.hooks import collect_all, collect_data_files
+
+datas = collect_data_files("dure", includes=["web/static/*", "ai/known_models.json"])
+binaries, hiddenimports = [], ["uvicorn.logging", "uvicorn.loops.auto", "uvicorn.protocols.http.auto",
+                               "uvicorn.lifespan.on"]
+for pkg in ("llama_cpp", "webview"):
+    d, b, h = collect_all(pkg)
+    datas += d; binaries += b; hiddenimports += h
+# Android platform-tools (adb) are downloaded and checksum-verified by the build workflow.
+binaries += [("../build/platform-tools/adb.exe", "platform-tools"),
+             ("../build/platform-tools/AdbWinApi.dll", "platform-tools"),
+             ("../build/platform-tools/AdbWinUsbApi.dll", "platform-tools")]
+
+# packaging/stubs comes first on the path so the inert diskcache stub replaces the real package.
+a = Analysis(["../packaging/launch.py"], pathex=["stubs", ".."], binaries=binaries, datas=datas,
+             hiddenimports=hiddenimports, excludes=["tkinter", "matplotlib", "numpy.tests"], noarchive=False)
+pyz = PYZ(a.pure)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Dure", console=False, icon="dure.ico",
+          disable_windowed_traceback=True)
+coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="Dure")

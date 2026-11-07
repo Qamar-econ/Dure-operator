@@ -1,0 +1,36 @@
+name: Build Android relay app
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ["android-relay/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-relay
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - run: gradle --no-daemon assembleRelease lintRelease
+      - name: Fingerprint
+        run: sha256sum app/build/outputs/apk/release/*.apk | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DureRelay
+          path: |
+            android-relay/app/build/outputs/apk/release/*.apk
+            android-relay/SHA256SUMS.txt

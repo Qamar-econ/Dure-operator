@@ -1,0 +1,237 @@
+"""SQLite storage. One file holds the farmer registry, every trade and the decision log."""
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS participants (
+  id INTEGER PRIMARY KEY,
+  role TEXT NOT NULL,                 -- farmer | buyer | driver | inspector
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL UNIQUE,
+  pickup_point TEXT,
+  capacity_kg REAL,
+  reputation REAL NOT NULL DEFAULT 50,
+  suspended_until TEXT,
+  strikes INTEGER NOT NULL DEFAULT 0,
+  min_grade TEXT,                     -- buyer condition (no per-farmer blocking)
+  min_reputation REAL,                -- buyer condition
+  pin_hash TEXT,                      -- buyers, drivers, inspectors
+  pin_failures INTEGER NOT NULL DEFAULT 0,
+  locked_until TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS weeks (
+  id INTEGER PRIMARY KEY,
+  label TEXT NOT NULL,
+  anchor TEXT NOT NULL,
+  phase TEXT NOT NULL,                -- intake | auction | confirm | vote | tender | pickup | settle | closed | postponed
+  postponed INTEGER NOT NULL DEFAULT 0,
+  reserve TEXT,                       -- json grade -> price
+  notes TEXT
+);
+CREATE TABLE IF NOT EXISTS lots (
+  id INTEGER PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  week_id INTEGER NOT NULL,
+  farmer_id INTEGER NOT NULL,
+  kg REAL NOT NULL,
+  bags INTEGER,
+  dryness TEXT NOT NULL DEFAULT 'unknown',
+  ask_price REAL,
+  prelim_grade TEXT NOT NULL DEFAULT 'B',
+  pool TEXT,                          -- premium | blended
+  risk REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,               -- offered | cancelled | in_auction | priced | yes | no | unsold | picked | inspected | rejected | settled
+  auction_id INTEGER,
+  offered_price REAL,
+  final_grade TEXT,
+  final_kg REAL,
+  pickup_code TEXT,
+  advice_sent INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT,
+  updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS auctions (
+  id INTEGER PRIMARY KEY,
+  week_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,                 -- main | express
+  status TEXT NOT NULL,               -- round1 | round2 | confirm | done | held
+  round1_close TEXT, round2_close TEXT, confirm_close TEXT,
+  result TEXT                         -- json clearing per book
+);
+CREATE TABLE IF NOT EXISTS bids (
+  id INTEGER PRIMARY KEY,
+  auction_id INTEGER NOT NULL,
+  buyer_id INTEGER NOT NULL,
+  book TEXT NOT NULL,                 -- premium-A, premium-B, premium-C, blended
+  price REAL NOT NULL,
+  kg REAL NOT NULL,
+  round INTEGER NOT NULL,
+  created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS allocations (
+  id INTEGER PRIMARY KEY,
+  auction_id INTEGER NOT NULL,
+  buyer_id INTEGER NOT NULL,
+  book TEXT NOT NULL,
+  price REAL NOT NULL,
+  kg REAL NOT NULL,
+  confirmed INTEGER NOT NULL DEFAULT 0,
+  dropped INTEGER NOT NULL DEFAULT 0,
+  deposit_received INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS demand (
+  id INTEGER PRIMARY KEY, week_id INTEGER, buyer_id INTEGER, kg REAL, price REAL, created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS inspections (
+  id INTEGER PRIMARY KEY,
+  lot_id INTEGER NOT NULL,
+  inspector_id INTEGER,
+  weight_kg REAL, moisture REAL, foreign_pct REAL, splits_pct REAL,
+  grade TEXT,
+  sample_code TEXT,
+  buyer_id INTEGER,
+  created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS disputes (
+  id INTEGER PRIMARY KEY, lot_id INTEGER, status TEXT, note TEXT, created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS truck_jobs (
+  id INTEGER PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  week_id INTEGER NOT NULL,
+  stops TEXT NOT NULL,                -- json [{point, lots:[code], bags, kg}]
+  total_kg REAL NOT NULL,
+  cap REAL NOT NULL,
+  status TEXT NOT NULL,               -- tender | awarded | accepted | picking | delivered | failed
+  driver_id INTEGER,
+  price REAL,
+  accept_deadline TEXT,
+  rejected_drivers TEXT DEFAULT '[]',
+  tender_round INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS truck_bids (
+  id INTEGER PRIMARY KEY, job_id INTEGER, driver_id INTEGER, price REAL, created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS settlements (
+  id INTEGER PRIMARY KEY,
+  week_id INTEGER, lot_id INTEGER UNIQUE, farmer_id INTEGER,
+  kg REAL, price REAL, amount REAL,
+  status TEXT NOT NULL DEFAULT 'pending',   -- pending | cash_reported | paid | disputed
+  method TEXT, paid_at TEXT
+);
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY,
+  direction TEXT NOT NULL,            -- in | out
+  channel TEXT NOT NULL,              -- sell | buy
+  phone TEXT NOT NULL,
+  text TEXT NOT NULL,                 -- PINs are redacted before storage
+  status TEXT,                        -- queued | retry | sent | failed | handled | duplicate | rate_limited | rejected
+  attempts INTEGER NOT NULL DEFAULT 0,
+  parsed TEXT,
+  parser TEXT,
+  created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS convo (
+  phone TEXT PRIMARY KEY, state TEXT, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS market_prices (
+  id INTEGER PRIMARY KEY, date TEXT, source TEXT, price REAL, note TEXT
+);
+CREATE TABLE IF NOT EXISTS flags (
+  key TEXT PRIMARY KEY, value TEXT, updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS reputation_events (
+  id INTEGER PRIMARY KEY, participant_id INTEGER, kind TEXT, delta REAL, note TEXT, created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS decisions (
+  id INTEGER PRIMARY KEY,
+  created_at TEXT,
+  source TEXT,                        -- rules | brain
+  mode TEXT,                          -- acted | shadow
+  action TEXT,
+  params TEXT,
+  reason TEXT,
+  verdict TEXT,                       -- auto | notify | approve | blocked
+  executed INTEGER NOT NULL DEFAULT 0,
+  agreed INTEGER,                     -- shadow: did the brain agree with the rules?
+  state TEXT
+);
+CREATE TABLE IF NOT EXISTS approvals (
+  id INTEGER PRIMARY KEY,
+  created_at TEXT,
+  decision_id INTEGER,
+  action TEXT, params TEXT, reason TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',   -- pending | approved | rejected
+  resolved_at TEXT,
+  resolved_by TEXT
+);
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, pw_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'operator',
+  failures INTEGER NOT NULL DEFAULT 0, locked_until TEXT, created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, csrf TEXT NOT NULL, expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS audit (
+  id INTEGER PRIMARY KEY, created_at TEXT, username TEXT, action TEXT, detail TEXT
+);
+CREATE TABLE IF NOT EXISTS alerts (
+  id INTEGER PRIMARY KEY, created_at TEXT, level TEXT, text TEXT, seen INTEGER DEFAULT 0
+);
+"""
+
+
+class DB:
+    def __init__(self, path: str | Path = ":memory:"):
+        self.path = str(path)
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode=WAL" if self.path != ":memory:" else "PRAGMA journal_mode=MEMORY")
+        self.conn.execute("PRAGMA foreign_keys=ON")
+        self.lock = threading.RLock()
+        with self.lock:
+            self.conn.executescript(SCHEMA)
+        if self.path != ":memory:":
+            from .security import restrict_file
+            restrict_file(self.path)
+
+    def x(self, sql: str, args: tuple | list = ()) -> int:
+        with self.lock:
+            cur = self.conn.execute(sql, args)
+            return cur.lastrowid
+
+    def q(self, sql: str, args: tuple | list = ()) -> list[dict]:
+        with self.lock:
+            return [dict(r) for r in self.conn.execute(sql, args).fetchall()]
+
+    def one(self, sql: str, args: tuple | list = ()) -> dict | None:
+        rows = self.q(sql, args)
+        return rows[0] if rows else None
+
+    def val(self, sql: str, args: tuple | list = ()):
+        with self.lock:
+            r = self.conn.execute(sql, args).fetchone()
+            return r[0] if r else None
+
+    def flag(self, key: str, default=None):
+        r = self.one("SELECT value FROM flags WHERE key=?", (key,))
+        return json.loads(r["value"]) if r else default
+
+    def set_flag(self, key: str, value, now: str) -> None:
+        self.x("INSERT INTO flags(key,value,updated_at) VALUES(?,?,?) "
+               "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+               (key, json.dumps(value), now))
+
+    def backup(self, dest: str | Path) -> None:
+        with self.lock:
+            out = sqlite3.connect(str(dest))
+            self.conn.backup(out)
+            out.close()

@@ -1,0 +1,551 @@
+"""Operator dashboard API. Local only (127.0.0.1), password login, CSRF-protected writes."""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import re
+from datetime import timedelta
+from pathlib import Path
+from typing import Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from pydantic import BaseModel, Field, field_validator
+
+from ..app import Runtime
+from ..clock import iso, parse
+from ..security import csv_safe, encrypt_file, hash_secret, new_token, token_hash, valid_phone, verify_secret
+
+STATIC = Path(__file__).parent / "static"
+COOKIE = "dure_session"
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+       "font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+NAME_RE = r"^[\w .,'()\-]{1,60}$"
+
+
+# ------------------------------------------------------------------ request models (all bounded)
+class Setup(BaseModel):
+    username: str = Field(pattern=r"^[a-zA-Z0-9_.-]{3,32}$")
+    password: str = Field(min_length=12, max_length=128)
+
+
+class Login(BaseModel):
+    username: str = Field(max_length=32)
+    password: str = Field(max_length=128)
+
+
+class NewParticipant(BaseModel):
+    role: Literal["farmer", "buyer", "driver", "inspector"]
+    name: str = Field(pattern=NAME_RE)
+    phone: str = Field(max_length=16)
+    pickup_point: str | None = Field(default=None, max_length=40, pattern=NAME_RE)
+    capacity_kg: float | None = Field(default=None, ge=0, le=60000)
+    min_grade: Literal["A", "B", "C"] | None = None
+
+    @field_validator("phone")
+    @classmethod
+    def phone_ok(cls, v):
+        if not valid_phone(v):
+            raise ValueError("phone must be digits with country code")
+        return v
+
+
+class Decision(BaseModel):
+    approve: bool
+
+
+class Inspection(BaseModel):
+    lot: str = Field(pattern=r"^S-\d{4,5}$")
+    kg: float = Field(gt=0, le=60000)
+    moisture: float = Field(ge=0, le=40)
+    foreign: float = Field(ge=0, le=100)
+    splits: float = Field(ge=0, le=100)
+
+
+class Price(BaseModel):
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    source: str = Field(min_length=2, max_length=80)
+    price: float = Field(gt=0, le=1000)
+
+
+class Paid(BaseModel):
+    method: Literal["mobile money", "cash", "bank"]
+
+
+class Flag(BaseModel):
+    on: bool
+
+
+class Backup(BaseModel):
+    passphrase: str = Field(min_length=12, max_length=256)
+
+
+class Advance(BaseModel):
+    hours: float = Field(gt=0, le=168)
+
+
+class TestSms(BaseModel):
+    channel: Literal["sell", "buy"]
+    phone: str = Field(max_length=16)
+    text: str = Field(min_length=1, max_length=480)
+
+
+class ModelChoice(BaseModel):
+    tier: Literal["reader", "brain"]
+    file: str | None = Field(default=None, pattern=r"^[\w.\-]{1,120}\.gguf$")
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{64}$")
+
+
+class ManualTruck(BaseModel):
+    driver_id: int = Field(gt=0)
+    price: float = Field(gt=0, le=1_000_000)
+
+
+class AIMode(BaseModel):
+    brain_mode: Literal["off", "shadow", "active"]
+    brain_actions_enabled: list[str] = Field(default_factory=list, max_length=10)
+
+
+def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> FastAPI:
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    db, m, op = rt.db, rt.market, rt.operator
+    allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    allowed_origins = {f"http://{h}" for h in allowed_hosts}
+
+    # -------------------------------------------------------------- middleware
+    @app.middleware("http")
+    async def guard(request: Request, call_next):
+        # DNS-rebinding and cross-site protection: only our own host and origin are served.
+        if request.headers.get("host", "") not in allowed_hosts:
+            return PlainTextResponse("forbidden host", status_code=403)
+        origin = request.headers.get("origin")
+        if request.method not in ("GET", "HEAD") and origin is not None and origin not in allowed_origins:
+            return PlainTextResponse("forbidden origin", status_code=403)
+        if int(request.headers.get("content-length") or 0) > 64 * 1024:
+            return PlainTextResponse("request too large", status_code=413)
+        resp = await call_next(request)
+        resp.headers["Content-Security-Policy"] = CSP
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        resp.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+        resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    # -------------------------------------------------------------- auth
+    def audit(user: str, action: str, detail: dict | str = "") -> None:
+        db.x("INSERT INTO audit(created_at,username,action,detail) VALUES(?,?,?,?)",
+             (m.nows(), user, action, json.dumps(detail) if isinstance(detail, dict) else detail))
+
+    def real_now():
+        from datetime import datetime
+        return datetime.now()
+
+    def session(request: Request) -> dict:
+        tok = request.cookies.get(COOKIE)
+        if not tok or len(tok) > 100:
+            raise HTTPException(401, "login required")
+        s = db.one("SELECT s.*, u.username FROM sessions s JOIN users u ON u.id=s.user_id WHERE token_hash=?",
+                   (token_hash(tok),))
+        if not s or parse(s["expires_at"]) < real_now():
+            raise HTTPException(401, "login required")
+        if request.method not in ("GET", "HEAD"):
+            import hmac
+            if not hmac.compare_digest(request.headers.get("x-csrf", ""), s["csrf"]):
+                raise HTTPException(403, "bad CSRF token")
+        return s
+
+    @app.get("/api/auth")
+    def auth_state(request: Request):
+        need_setup = db.val("SELECT COUNT(*) FROM users") == 0
+        try:
+            s = session(request)
+            return {"setup": need_setup, "user": s["username"], "csrf": s["csrf"]}
+        except HTTPException:
+            return {"setup": need_setup, "user": None}
+
+    @app.post("/api/setup")
+    def setup(body: Setup):
+        with db.lock:
+            if db.val("SELECT COUNT(*) FROM users"):
+                raise HTTPException(403, "already set up")
+            db.x("INSERT INTO users(username,pw_hash,role,created_at) VALUES(?,?,?,?)",
+                 (body.username, hash_secret(body.password), "admin", iso(real_now())))
+        audit(body.username, "setup")
+        return {"ok": True}
+
+    @app.post("/api/login")
+    def login(body: Login, response: Response):
+        u = db.one("SELECT * FROM users WHERE username=?", (body.username,))
+        now = real_now()
+        if u and u["locked_until"] and parse(u["locked_until"]) > now:
+            raise HTTPException(429, "too many attempts; try again in 15 minutes")
+        if not u or not verify_secret(body.password, u["pw_hash"]):
+            if u:
+                fails = u["failures"] + 1
+                lock = iso(now + timedelta(minutes=15)) if fails >= rt.settings.security.login_max_failures else None
+                db.x("UPDATE users SET failures=?, locked_until=? WHERE id=?", (0 if lock else fails, lock, u["id"]))
+            audit(body.username[:32], "login_failed")
+            raise HTTPException(401, "wrong username or password")
+        db.x("UPDATE users SET failures=0, locked_until=NULL WHERE id=?", (u["id"],))
+        db.x("DELETE FROM sessions WHERE expires_at<?", (iso(now),))
+        tok, csrf = new_token(), new_token()
+        db.x("INSERT INTO sessions(token_hash,user_id,csrf,expires_at) VALUES(?,?,?,?)",
+             (token_hash(tok), u["id"], csrf, iso(now + timedelta(hours=rt.settings.security.session_hours))))
+        response.set_cookie(COOKIE, tok, httponly=True, samesite="strict", path="/",
+                            max_age=rt.settings.security.session_hours * 3600)
+        audit(u["username"], "login")
+        return {"ok": True, "csrf": csrf}
+
+    @app.post("/api/logout")
+    def logout(request: Request, response: Response, s=Depends(session)):
+        db.x("DELETE FROM sessions WHERE token_hash=?", (s["token_hash"],))
+        response.delete_cookie(COOKIE, path="/")
+        audit(s["username"], "logout")
+        return {"ok": True}
+
+    def write_lock():
+        """Dashboard changes wait for the market loop to finish its current step."""
+        if not rt.lock.acquire(timeout=120):
+            raise HTTPException(503, "market busy, try again")
+        try:
+            yield
+        finally:
+            rt.lock.release()
+
+    # -------------------------------------------------------------- reads
+    @app.get("/api/overview")
+    def overview(s=Depends(session)):
+        w = m.week()
+        t = m.times(w)
+        ai = rt.settings.ai
+        return {
+            "now": m.nows(), "simulated": rt.simulated, "market": rt.settings.market_name,
+            "week": {"label": w["label"], "phase": w["phase"], "reserve": json.loads(w["reserve"] or "{}"),
+                     "times": {k: iso(v) for k, v in t.items()}},
+            "pool": m.pool_totals(w["id"]) if w["phase"] in ("pre", "intake") else {
+                r["g"]: {"kg": r["kg"], "lots": r["n"]} for r in db.q(
+                    "SELECT prelim_grade g, SUM(kg) kg, COUNT(*) n FROM lots WHERE week_id=? AND status NOT IN "
+                    "('cancelled') GROUP BY g", (w["id"],))},
+            "counts": {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) n FROM lots WHERE week_id=? GROUP BY status", (w["id"],))},
+            "demand": db.one("SELECT COUNT(DISTINCT buyer_id) buyers, COALESCE(SUM(kg),0) kg FROM demand WHERE week_id=?", (w["id"],)),
+            "approvals": db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'"),
+            "alerts": db.q("SELECT * FROM alerts WHERE seen=0 ORDER BY id DESC LIMIT 20"),
+            "reference": {"price": m.reference_price(), "age_days": m.reference_age_days()},
+            "rain": bool(db.flag("rain_forecast", False)),
+            "ai": {"reader": rt.reader_llm.info(), "brain": rt.brain_llm.info(), "brain_mode": ai.brain_mode,
+                   "brain_actions_enabled": ai.brain_actions_enabled, "shadow": op.shadow_score()},
+            "phones": rt.gateway.status(),
+            "loop_error": getattr(loop, "last_error", None),
+            "outbox": db.val("SELECT COUNT(*) FROM messages WHERE direction='out' AND status IN ('queued','retry')"),
+        }
+
+    @app.get("/api/lots")
+    def lots(s=Depends(session)):
+        return db.q("SELECT l.id, l.code, l.kg, l.bags, l.dryness, l.ask_price, l.prelim_grade, l.pool, l.risk, l.status, "
+                    "l.offered_price, l.final_grade, l.final_kg, l.created_at, p.name farmer, p.pickup_point, p.reputation "
+                    "FROM lots l JOIN participants p ON p.id=l.farmer_id ORDER BY l.id DESC LIMIT 500")
+
+    @app.get("/api/auctions")
+    def auctions(s=Depends(session)):
+        out = []
+        for a in db.q("SELECT * FROM auctions ORDER BY id DESC LIMIT 20"):
+            a["label"] = m.auction_label(a)
+            a["result"] = json.loads(a["result"] or "{}")
+            a["bids"] = db.q("SELECT b.book, b.price, b.kg, b.round, b.created_at, p.name buyer FROM bids b "
+                             "JOIN participants p ON p.id=b.buyer_id WHERE auction_id=? ORDER BY b.id", (a["id"],))
+            a["allocations"] = db.q("SELECT a.book, a.price, a.kg, a.confirmed, a.dropped, p.name buyer FROM allocations a "
+                                    "JOIN participants p ON p.id=a.buyer_id WHERE auction_id=?", (a["id"],))
+            out.append(a)
+        return out
+
+    @app.get("/api/trucks")
+    def trucks(s=Depends(session)):
+        rows = db.q("SELECT j.*, p.name driver FROM truck_jobs j LEFT JOIN participants p ON p.id=j.driver_id ORDER BY j.id DESC LIMIT 50")
+        for r in rows:
+            r["stops"] = json.loads(r["stops"])
+            r["bids"] = db.q("SELECT b.price, b.created_at, p.name driver, p.reputation FROM truck_bids b JOIN participants p "
+                             "ON p.id=b.driver_id WHERE job_id=? ORDER BY b.price", (r["id"],))
+        return rows
+
+    @app.get("/api/approvals")
+    def approvals(s=Depends(session)):
+        rows = db.q("SELECT * FROM approvals ORDER BY status='pending' DESC, id DESC LIMIT 100")
+        for r in rows:
+            r["params"] = json.loads(r["params"])
+        return rows
+
+    @app.get("/api/decisions")
+    def decisions(s=Depends(session)):
+        rows = db.q("SELECT id, created_at, source, mode, action, params, reason, verdict, executed, agreed "
+                    "FROM decisions ORDER BY id DESC LIMIT 200")
+        for r in rows:
+            r["params"] = json.loads(r["params"] or "{}")
+        return rows
+
+    @app.get("/api/messages")
+    def messages(s=Depends(session)):
+        return db.q("SELECT id, direction, channel, phone, text, status, parser, created_at FROM messages "
+                    "ORDER BY id DESC LIMIT 300")
+
+    @app.get("/api/participants")
+    def participants(s=Depends(session)):
+        return db.q("SELECT id, role, name, phone, pickup_point, capacity_kg, reputation, strikes, suspended_until, "
+                    "min_grade, locked_until, active, pin_hash IS NOT NULL has_pin FROM participants ORDER BY role, name")
+
+    @app.get("/api/settlements")
+    def settlements(s=Depends(session)):
+        return db.q("SELECT s.*, l.code, p.name farmer FROM settlements s JOIN lots l ON l.id=s.lot_id "
+                    "JOIN participants p ON p.id=s.farmer_id ORDER BY s.status='paid', s.id DESC LIMIT 500")
+
+    @app.get("/api/prices")
+    def prices(s=Depends(session)):
+        return db.q("SELECT * FROM market_prices ORDER BY date DESC, id DESC LIMIT 50")
+
+    @app.get("/api/audit")
+    def audit_log(s=Depends(session)):
+        return db.q("SELECT * FROM audit ORDER BY id DESC LIMIT 200")
+
+    @app.get("/api/export/registry.csv")
+    def export_registry(s=Depends(session)):
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["lot", "farmer", "pickup_point", "kg", "status", "grade", "final_kg", "price", "amount", "paid"])
+        for r in db.q("SELECT l.code, p.name, p.pickup_point, l.kg, l.status, l.final_grade, l.final_kg, st.price, "
+                      "st.amount, st.status pay FROM lots l JOIN participants p ON p.id=l.farmer_id "
+                      "LEFT JOIN settlements st ON st.lot_id=l.id ORDER BY l.id"):
+            w.writerow([csv_safe(v) for v in r.values()])
+        audit(s["username"], "export_registry")
+        return Response(buf.getvalue(), media_type="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="dure-registry.csv"'})
+
+    # -------------------------------------------------------------- writes
+    @app.post("/api/approvals/{aid}")
+    def decide(aid: int, body: Decision, s=Depends(session), _l=Depends(write_lock)):
+        res = op.resolve(aid, body.approve)
+        db.x("UPDATE approvals SET resolved_by=? WHERE id=?", (s["username"], aid))
+        audit(s["username"], "approval", {"id": aid, "approve": body.approve, "result": res})
+        return {"result": res}
+
+    @app.post("/api/participants")
+    def add_participant(body: NewParticipant, s=Depends(session), _l=Depends(write_lock)):
+        if db.one("SELECT id FROM participants WHERE phone=?", (body.phone,)):
+            raise HTTPException(409, "phone already registered")
+        pid = m.add_participant(body.role, body.name, body.phone, body.pickup_point, body.capacity_kg)
+        if body.min_grade and body.role == "buyer":
+            db.x("UPDATE participants SET min_grade=? WHERE id=?", (body.min_grade, pid))
+        pin = m.issue_pin(pid) if body.role != "farmer" else None
+        audit(s["username"], "add_participant", {"id": pid, "role": body.role})
+        return {"id": pid, "pin": pin}
+
+    @app.post("/api/participants/{pid}/pin")
+    def reset_pin(pid: int, s=Depends(session), _l=Depends(write_lock)):
+        p = m.participant(pid)
+        if not p or p["role"] == "farmer":
+            raise HTTPException(400, "PINs are for buyers, drivers and inspectors")
+        audit(s["username"], "reset_pin", {"id": pid})
+        return {"pin": m.issue_pin(pid)}
+
+    @app.post("/api/participants/{pid}/active")
+    def set_active(pid: int, body: Flag, s=Depends(session), _l=Depends(write_lock)):
+        db.x("UPDATE participants SET active=? WHERE id=?", (int(body.on), pid))
+        audit(s["username"], "set_active", {"id": pid, "on": body.on})
+        return {"ok": True}
+
+    @app.post("/api/trucks/{code}/assign")
+    def assign_truck(code: str, body: ManualTruck, s=Depends(session), _l=Depends(write_lock)):
+        from .. import dispatch
+        if not re.fullmatch(r"T-\d{3,5}", code):
+            raise HTTPException(404)
+        j = db.one("SELECT * FROM truck_jobs WHERE code=?", (code,))
+        d = m.participant(body.driver_id)
+        if not j or j["status"] not in ("failed", "held", "tender"):
+            raise HTTPException(400, "this job is not waiting for a driver")
+        if not d or d["role"] != "driver" or not d["active"]:
+            raise HTTPException(400, "not an active registered driver")
+        dispatch.award(m, code, d["id"], body.price)
+        db.x("UPDATE truck_jobs SET status='accepted' WHERE code=?", (code,))   # agreed by phone already
+        dispatch.send_pickup_list(m, code)
+        audit(s["username"], "assign_truck", {"job": code, "driver": d["id"], "price": body.price})
+        return {"ok": True}
+
+    @app.get("/api/report")
+    def report(s=Depends(session)):
+        out = []
+        for w in db.q("SELECT * FROM weeks ORDER BY id DESC LIMIT 12"):
+            lots = db.q("SELECT * FROM lots WHERE week_id=?", (w["id"],))
+            st = db.q("SELECT * FROM settlements WHERE week_id=?", (w["id"],))
+            ref = db.one("SELECT price FROM market_prices WHERE date<=? ORDER BY date DESC, id DESC LIMIT 1",
+                         (w["anchor"][:10],)) or db.one("SELECT price FROM market_prices ORDER BY date LIMIT 1")
+            sold_kg = sum(x["kg"] for x in st)
+            paid = sum(x["amount"] for x in st)
+            avg = paid / sold_kg if sold_kg else None
+            grades = {}
+            for g in "ABC":
+                rows = [x for x in st if db.val("SELECT final_grade FROM lots WHERE id=?", (x["lot_id"],)) == g]
+                k = sum(x["kg"] for x in rows)
+                grades[g] = {"kg": k, "avg_price": round(sum(x["amount"] for x in rows) / k, 2) if k else None}
+            out.append({
+                "week": w["label"], "phase": w["phase"],
+                "farmers_offering": len({l["farmer_id"] for l in lots}), "lots": len(lots),
+                "offered_kg": sum(l["kg"] for l in lots if l["status"] != "cancelled"),
+                "sold_kg": sold_kg, "farmers_paid": len({x["farmer_id"] for x in st if x["status"] == "paid"}),
+                "paid_total": round(sum(x["amount"] for x in st if x["status"] == "paid"), 2),
+                "owed_total": round(sum(x["amount"] for x in st if x["status"] != "paid"), 2),
+                "avg_price": round(avg, 2) if avg else None, "reference_price": ref["price"] if ref else None,
+                "vs_reference": round(avg / ref["price"] - 1, 3) if avg and ref else None,
+                "grades": grades,
+                "said_no": sum(1 for l in lots if l["status"] == "no"),
+                "rejected": sum(1 for l in lots if l["status"] == "rejected"),
+                "no_shows": db.val("SELECT COUNT(*) FROM reputation_events e JOIN lots l ON l.code=e.note "
+                                   "WHERE e.kind='no_show' AND l.week_id=?", (w["id"],)),
+                "truck_cost": db.val("SELECT COALESCE(SUM(price),0) FROM truck_jobs WHERE week_id=? AND status IN "
+                                     "('accepted','delivered')", (w["id"],)),
+            })
+        return out
+
+    @app.post("/api/inspections")
+    def inspect(body: Inspection, s=Depends(session), _l=Depends(write_lock)):
+        msg = m.inspect(body.lot, body.kg, body.moisture, body.foreign, body.splits, None)
+        audit(s["username"], "inspection", body.model_dump())
+        return {"message": msg}
+
+    @app.post("/api/settlements/{sid}/paid")
+    def paid(sid: int, body: Paid, s=Depends(session), _l=Depends(write_lock)):
+        m.mark_paid(sid, body.method)
+        audit(s["username"], "mark_paid", {"id": sid, "method": body.method})
+        return {"ok": True}
+
+    @app.post("/api/prices")
+    def add_price(body: Price, s=Depends(session), _l=Depends(write_lock)):
+        db.x("INSERT INTO market_prices(date,source,price,note) VALUES(?,?,?,?)", (body.date, body.source, body.price, s["username"]))
+        audit(s["username"], "add_price", body.model_dump())
+        return {"ok": True}
+
+    @app.post("/api/rain")
+    def rain(body: Flag, s=Depends(session), _l=Depends(write_lock)):
+        db.set_flag("rain_forecast", body.on, m.nows())
+        audit(s["username"], "rain_flag", {"on": body.on})
+        return {"ok": True}
+
+    @app.post("/api/alerts/seen")
+    def alerts_seen(s=Depends(session)):
+        db.x("UPDATE alerts SET seen=1")
+        return {"ok": True}
+
+    @app.post("/api/ai")
+    def ai_mode(body: AIMode, s=Depends(session), _l=Depends(write_lock)):
+        from ..guardrails import BRAIN_ACTIONS
+        bad = [a for a in body.brain_actions_enabled if a not in BRAIN_ACTIONS]
+        if bad:
+            raise HTTPException(400, f"not brain actions: {bad}")
+        rt.settings.ai.brain_mode = body.brain_mode
+        rt.settings.ai.brain_actions_enabled = body.brain_actions_enabled
+        rt.settings.save(data_dir / "settings.json")
+        audit(s["username"], "ai_mode", body.model_dump())
+        return {"ok": True}
+
+    KNOWN = json.loads((Path(__file__).parents[1] / "ai" / "known_models.json").read_text())
+    models_dir = data_dir / "models"
+    models_dir.mkdir(exist_ok=True)
+
+    @app.get("/api/models")
+    def models(s=Depends(session)):
+        files = []
+        for f in sorted(models_dir.glob("*.gguf")):
+            k = KNOWN.get(f.name, {})
+            files.append({"file": f.name, "gb": round(f.stat().st_size / 1e9, 2), "known": bool(k),
+                          "tier": k.get("tier"), "source": k.get("source"), "note": k.get("note")})
+        return {"folder": str(models_dir), "files": files,
+                "reader": Path(rt.settings.ai.reader_model).name if rt.settings.ai.reader_model else None,
+                "brain": Path(rt.settings.ai.brain_model).name if rt.settings.ai.brain_model else None}
+
+    @app.post("/api/models")
+    def set_model(body: ModelChoice, s=Depends(session)):
+        if body.file is None:
+            path, sha = "", ""
+        else:
+            f = models_dir / body.file
+            # only plain file names from our own models folder: no paths, no links elsewhere
+            if f.parent.resolve() != models_dir.resolve() or not f.is_file() or f.is_symlink():
+                raise HTTPException(400, "file not found in the models folder")
+            sha = (body.sha256 or KNOWN.get(body.file, {}).get("sha256") or "").lower()
+            if not re.fullmatch(r"[0-9a-f]{64}", sha):
+                raise HTTPException(400, "unknown model: paste its SHA-256 from the official download page")
+            path = str(f)
+        from ..ai.llm import LocalLLM
+        n_ctx, toks = (1024, 160) if body.tier == "reader" else (4096, 320)
+        llm = LocalLLM(path, n_ctx=n_ctx, max_tokens=toks, n_threads=rt.settings.ai.n_threads, expected_sha256=sha)
+        if path and not llm.available:
+            raise HTTPException(400, llm.error)
+        with rt.lock:
+            if body.tier == "reader":
+                rt.settings.ai.reader_model, rt.settings.security.reader_model_sha256 = path, sha
+                rt.reader_llm = llm
+                m.reader.llm = llm
+            else:
+                rt.settings.ai.brain_model, rt.settings.security.brain_model_sha256 = path, sha
+                rt.brain_llm = llm
+                op.brain.llm = llm
+            rt.settings.save(data_dir / "settings.json")
+        audit(s["username"], "set_model", {"tier": body.tier, "file": body.file})
+        return {"ok": True, "info": llm.info()}
+
+    @app.post("/api/backup")
+    def backup(body: Backup, s=Depends(session), _l=Depends(write_lock)):
+        bdir = data_dir / "backups"
+        bdir.mkdir(exist_ok=True)
+        tmp = bdir / ".snapshot.db"
+        db.backup(tmp)
+        name = f"dure-{real_now():%Y%m%d-%H%M}.dbk"
+        try:
+            encrypt_file(tmp, bdir / name, body.passphrase)
+        finally:
+            tmp.unlink(missing_ok=True)
+        audit(s["username"], "backup", {"file": name})
+        return {"file": str(bdir / name)}
+
+    # -------------------------------------------------------------- simulator controls (demo only)
+    @app.post("/api/sim/advance")
+    def sim_advance(body: Advance, s=Depends(session)):
+        if sim is None:
+            raise HTTPException(404, "not in simulation mode")
+        steps = int(body.hours * 4)
+        for _ in range(steps):
+            sim.step(15, operator=False)
+        return {"now": m.nows()}
+
+    @app.post("/api/sim/sms")
+    def sim_sms(body: TestSms, s=Depends(session)):
+        if sim is None:
+            raise HTTPException(404, "not in simulation mode")
+        if not valid_phone(body.phone):
+            raise HTTPException(400, "bad phone")
+        rt.gateway.inject(body.channel, body.phone, body.text)
+        rt.step()
+        return {"replies": rt.gateway.inbox_of.get(body.phone, [])[-3:]}
+
+    # -------------------------------------------------------------- static
+    @app.get("/")
+    def index():
+        return FileResponse(STATIC / "index.html", media_type="text/html")
+
+    @app.get("/static/{name}")
+    def static(name: str):
+        if not re.fullmatch(r"[a-z0-9_-]+\.(js|css|svg)", name):
+            raise HTTPException(404)
+        f = STATIC / name
+        if not f.is_file():
+            raise HTTPException(404)
+        types = {"js": "text/javascript", "css": "text/css", "svg": "image/svg+xml"}
+        return FileResponse(f, media_type=types[name.rsplit(".", 1)[1]])
+
+    @app.exception_handler(Exception)
+    async def unhandled(request: Request, exc: Exception):
+        m.alert(f"Dashboard error on {request.url.path}: {type(exc).__name__}", "warn")
+        return JSONResponse({"detail": "internal error"}, status_code=500)
+
+    return app

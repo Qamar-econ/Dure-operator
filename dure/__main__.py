@@ -1,0 +1,125 @@
+"""Start Dure: `python -m dure` (live) or `python -m dure --demo` (simulated market).
+
+The dashboard is served on 127.0.0.1 only; it is never reachable from another computer.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import socket
+import sys
+import threading
+import time
+import webbrowser
+from pathlib import Path
+
+HOST = "127.0.0.1"
+
+
+def default_data_dir() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or os.path.join(Path.home(), ".local", "share")
+    return Path(base) / "Dure"
+
+
+def port_free(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        return s.connect_ex((HOST, port)) != 0
+
+
+class OfflineGateway:
+    """Used when no phones are configured: nothing is sent, the dashboard shows phones offline."""
+    def send(self, channel, phone, text):
+        return False
+
+    def receive(self):
+        return []
+
+    def status(self):
+        return {"sell": {"connected": False, "kind": "not configured"}, "buy": {"connected": False, "kind": "not configured"}}
+
+
+def main() -> None:
+    if len(sys.argv) > 1 and sys.argv[1] == "pair":
+        from .pair import main as pair_main
+        return pair_main(sys.argv[2:], default_data_dir() / "live")
+    ap = argparse.ArgumentParser(prog="dure")
+    ap.add_argument("--data-dir", type=Path, default=default_data_dir())
+    ap.add_argument("--port", type=int, default=8710)
+    ap.add_argument("--demo", action="store_true", help="run a simulated market with virtual farmers and buyers")
+    ap.add_argument("--no-window", action="store_true", help="open in the web browser instead of an app window")
+    ap.add_argument("--interval", type=float, default=20.0, help="seconds between market steps (live mode)")
+    a = ap.parse_args()
+
+    from .config import Settings
+    from .security import restrict_file
+
+    data = a.data_dir / ("demo" if a.demo else "live")
+    data.mkdir(parents=True, exist_ok=True)
+    cfg = data / "settings.json"
+    settings = Settings.load(cfg)
+    if not cfg.exists():
+        settings.save(cfg)
+    restrict_file(cfg)
+    url = f"http://{HOST}:{a.port}/"
+    if not port_free(a.port):
+        print(f"Dure is already running at {url}")
+        webbrowser.open(url)
+        return
+
+    sim = loop = None
+    if a.demo:
+        from .sim import Simulator
+        db_file = data / "demo.db"
+        if db_file.exists():
+            db_file.unlink()          # each demo starts from a clean Monday
+        sim = Simulator(seed=7, db_path=str(db_file), settings=settings)
+        rt = sim.rt
+    else:
+        from .app import Loop, build
+        from .clock import Clock
+        phones = getattr(settings, "phones", None) or {}
+        if phones:
+            from .sms.gateway import RelayGateway
+            gw = RelayGateway(phones)
+            gw.connect()
+        else:
+            gw = OfflineGateway()
+        rt = build(settings, data / "dure.db", Clock(), gw)
+        if not phones:
+            rt.market.alert("No phones configured. Connect the sell and buy phones to start receiving SMS.", "warn")
+        loop = Loop(rt, a.interval)
+        loop.start()
+
+    import uvicorn
+    from .web.server import create_app
+    app = create_app(rt, data, a.port, loop=loop, sim=sim)
+    config = uvicorn.Config(app, host=HOST, port=a.port, log_level="warning", server_header=False,
+                            date_header=False, proxy_headers=False, access_log=False)
+    server = uvicorn.Server(config)
+    t = threading.Thread(target=server.run, daemon=True)
+    t.start()
+    for _ in range(100):
+        if not port_free(a.port):
+            break
+        time.sleep(0.1)
+
+    if not a.no_window:
+        try:
+            import webview  # pywebview: a native window, no browser tabs or extensions
+            webview.create_window("Dure Market Operator", url, width=1320, height=860, min_size=(900, 600))
+            webview.start(private_mode=True)
+            server.should_exit = True
+            return
+        except Exception:
+            pass
+    print(f"Dure is running at {url}  (Ctrl+C to stop)")
+    webbrowser.open(url)
+    try:
+        while t.is_alive():
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        server.should_exit = True
+
+
+if __name__ == "__main__":
+    sys.exit(main())
