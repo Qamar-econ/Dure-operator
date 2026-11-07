@@ -418,7 +418,9 @@ const VIEW_FN = {
         el("p", {}, el("a", { href: "/api/export/registry.csv" }, "Download farmer registry (CSV)"))),
       await accountsCard(),
       card("Audit log",
-        auditRes.integrity.ok ? el("p", {}, chip("intact", "good"), ` ${auditRes.integrity.checked} entries verified: none edited or removed.`)
+        auditRes.integrity.ok ? el("div", {}, el("p", {}, chip("intact", "good"), ` ${auditRes.integrity.checked} entries verified: none edited or removed.`),
+            auditRes.integrity.fingerprint ? el("p", { class: "muted" }, "Audit fingerprint: ", el("b", { class: "sms" }, auditRes.integrity.fingerprint),
+              " - write it in the paper logbook (or send it to your supervisor) every Saturday. A later rewrite of the log will not match it.") : null)
           : el("div", { class: "alert critical" }, `The audit log was altered at entry #${auditRes.integrity.broken_at}. Treat records after it as untrusted and report this.`),
         table([{ h: "Time", f: r => r.created_at }, { h: "User", f: r => r.username }, { h: "Action", f: r => r.action },
         { h: "Detail", f: r => r.detail }], audit)),

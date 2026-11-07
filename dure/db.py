@@ -261,7 +261,7 @@ class DB:
             if h != r["hash"]:
                 return {"ok": False, "broken_at": r["id"], "checked": n}
             prev, n = h, n + 1
-        return {"ok": True, "checked": n}
+        return {"ok": True, "checked": n, "fingerprint": prev[:12] if n else None}
 
     def backup(self, dest: str | Path) -> None:
         with self.lock:
