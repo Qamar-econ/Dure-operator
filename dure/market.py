@@ -569,11 +569,27 @@ class Market:
         self.send(p["phone"], f"Lot {l['code']} saved. Total soybean offered this week: {tot:,.0f} kg. "
                               f"Reply CANCEL {l['code']} to withdraw any time before the auction.")
 
+    def _vote_open(self, l: dict) -> datetime | None:
+        """The vote close time if this lot's vote is still open, else None."""
+        au = self.db.one("SELECT * FROM auctions WHERE id=?", (l["auction_id"],)) if l.get("auction_id") else None
+        if not au or au["status"] != "vote":
+            return None
+        vc = parse(json.loads(au["result"])["_pricing"]["vote_close"])
+        return vc if self.now < vc else None
+
     def _vote(self, p, it: Intent) -> None:
         code = it.fields.get("lot")
         l = self.lot(code) if code else self.db.one(
             "SELECT * FROM lots WHERE farmer_id=? AND status='priced' ORDER BY id LIMIT 1", (p["id"],))
-        if not l or l["farmer_id"] != p["id"] or l["status"] != "priced":
+        if not l and it.intent == "yes":
+            # a farmer may take back a NO (accidental, or sent by someone else) while the vote is open
+            l = self.db.one("SELECT * FROM lots WHERE farmer_id=? AND status='no' AND auction_id IS NOT NULL "
+                            "ORDER BY updated_at DESC LIMIT 1", (p["id"],))
+        if not l or l["farmer_id"] != p["id"]:
+            self.send(p["phone"], "No price is waiting for your answer. Text STATUS to see your lots.")
+            return
+        vc = self._vote_open(l)
+        if l["status"] not in ("priced", "no") or (l["status"] == "no" and (it.intent != "yes" or not vc)):
             self.send(p["phone"], "No price is waiting for your answer. Text STATUS to see your lots.")
             return
         if it.intent == "yes":
@@ -583,7 +599,8 @@ class Market:
                                   f"once a truck is booked. Your pickup code is {code_pin}.")
         else:
             self.db.x("UPDATE lots SET status='no', updated_at=? WHERE id=?", (self.nows(), l["id"]))
-            self.send(p["phone"], f"OK, {l['code']} is not sold. No penalty. You are free to sell elsewhere.")
+            until = f" If you did not send NO, reply YES {l['code']} before {vc:%a %H:%M}." if vc else ""
+            self.send(p["phone"], f"OK, {l['code']} is not sold. No penalty. You are free to sell elsewhere.{until}")
 
     # ---------------- buyer messages
     def _in_buyer(self, p, it: Intent, state: dict) -> None:

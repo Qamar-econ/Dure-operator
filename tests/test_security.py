@@ -473,3 +473,20 @@ def test_old_sms_text_is_erased():
     clock.set(datetime(2027, 6, 1, 7, 0)); rt.step()
     texts = [r["text"] for r in rt.db.q("SELECT text FROM messages WHERE created_at<'2027-01-01'")]
     assert texts and all(t.startswith("[erased") for t in texts)
+
+
+def test_spoofed_or_accidental_no_can_be_taken_back():
+    s = Simulator(seed=7)
+    s.run_until(datetime(2026, 11, 12, 15, 30))
+    db = s.rt.db
+    l = db.one("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.status='priced' LIMIT 1")
+    s.gw.inject("sell", l["phone"], "NO"); s.rt.step()
+    assert "If you did not send NO" in s.gw.inbox_of[l["phone"]][-1]
+    s.gw.inject("sell", l["phone"], f"YES {l['code']}"); s.rt.step()
+    assert db.one("SELECT status FROM lots WHERE id=?", (l["id"],))["status"] == "yes"
+    # after the vote closes, a NO is final
+    l2 = db.one("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.status='priced' LIMIT 1")
+    s.gw.inject("sell", l2["phone"], "NO"); s.rt.step()
+    s.run_until(datetime(2026, 11, 12, 21, 0))
+    s.gw.inject("sell", l2["phone"], f"YES {l2['code']}"); s.rt.step()
+    assert db.one("SELECT status FROM lots WHERE id=?", (l2["id"],))["status"] == "no"
