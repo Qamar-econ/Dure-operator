@@ -11,6 +11,10 @@ Fri pickup, Sat payment). All of it is configurable in `settings.json`.
 
 ## Run it
 
+**Windows, easiest:** install Python 3.12 from python.org (tick "Add python.exe to PATH"),
+unzip Dure, double-click `run-demo.bat`. The first run installs packages (needs internet once).
+
+
 ```
 python -m pip install -r requirements.txt
 python -m dure --demo          # simulated market with 40 virtual farmers, 4 buyers, 6 drivers

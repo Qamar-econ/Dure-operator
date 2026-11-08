@@ -95,7 +95,9 @@ def main() -> None:
     app = create_app(rt, data, a.port, loop=loop, sim=sim)
     if rt.db.val("SELECT COUNT(*) FROM users") == 0:
         from .web.server import setup_code
-        url += f"#setup={setup_code(data)}"     # fragment: never sent to the server or logged
+        # A query string survives Windows' browser launch (a #fragment can be dropped). The code is
+        # single-use, access logging is off, and the page removes it from the address bar at once.
+        url += f"?setup={setup_code(data)}"
     config = uvicorn.Config(app, host=HOST, port=a.port, log_level="warning", server_header=False,
                             date_header=False, proxy_headers=False, access_log=False)
     server = uvicorn.Server(config)
@@ -115,7 +117,9 @@ def main() -> None:
             return
         except Exception:
             pass
-    print(f"Dure is running at {url}  (Ctrl+C to stop)")
+    print(f"Dure is running at {url}")
+    print("If the browser did not open, copy the whole link above into Chrome or Edge.")
+    print("Keep this window open while you use Dure; close it to stop.")
     webbrowser.open(url)
     try:
         while t.is_alive():

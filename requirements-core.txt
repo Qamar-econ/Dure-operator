@@ -1,0 +1,9 @@
+# Minimum to run Dure (demo or live) without the optional local AI model and app window.
+fastapi==0.162.0
+starlette==1.7.0
+uvicorn==0.54.0
+pydantic==2.13.5
+pydantic_core==2.46.5
+anyio==4.15.1
+cryptography==50.0.1
+tzdata==2025.2

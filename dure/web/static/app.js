@@ -68,6 +68,9 @@ function toast(msg, bad) {
 
 // ------------------------------------------------------------------ auth
 async function boot() {
+  // keep the one-time setup code out of the address bar and history once it has been read
+  const sc = ((location.search + location.hash).match(/setup=([\w-]+)/) || [])[1];
+  if (sc) { sessionStorage.setItem("dure_setup", sc); history.replaceState(null, "", "/"); }
   const a = await (await fetch("/api/auth", { credentials: "same-origin" })).json();
   if (a.user) { CSRF = a.csrf; startApp(a.user); } else showAuth(a.setup);
 }
@@ -84,11 +87,11 @@ function showAuth(setup) {
     try {
       if (setup) {
         if (password !== $("auth-pass2").value) throw new Error("Passwords do not match.");
-        const code = (location.hash.match(/setup=([\w-]+)/) || [])[1] || "";
+        const code = sessionStorage.getItem("dure_setup") || "";
         await fetch("/api/setup", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ username, password, code }) }).then(async r => {
             if (!r.ok) { const d = await r.json(); throw new Error(typeof d.detail === "string" ? d.detail : d.detail?.[0]?.msg || "Setup failed"); } });
-        history.replaceState(null, "", "/");
+        sessionStorage.removeItem("dure_setup");
       }
       const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }) });
