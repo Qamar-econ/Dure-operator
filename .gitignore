@@ -10,3 +10,7 @@ android-relay/local.properties
 *.db
 *.db-wal
 *.db-shm
+.venv/
+.venv-build/
+Dure-windows.zip
+build-pt.zip

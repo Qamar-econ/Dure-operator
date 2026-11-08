@@ -5,7 +5,11 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files
 datas = collect_data_files("dure", includes=["web/static/*", "ai/known_models.json"])
 binaries, hiddenimports = [], ["uvicorn.logging", "uvicorn.loops.auto", "uvicorn.protocols.http.auto",
                                "uvicorn.lifespan.on"]
-for pkg in ("llama_cpp", "webview"):
+import importlib.util
+for pkg in ("llama_cpp", "webview"):          # both optional: Dure runs without them
+    if importlib.util.find_spec(pkg) is None:
+        print(f"[dure] {pkg} not installed: building without it")
+        continue
     d, b, h = collect_all(pkg)
     datas += d; binaries += b; hiddenimports += h
 # Android platform-tools (adb) are downloaded and checksum-verified by the build workflow.

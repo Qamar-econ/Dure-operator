@@ -14,6 +14,12 @@ Fri pickup, Sat payment). All of it is configurable in `settings.json`.
 **Windows, easiest:** install Python 3.12 from python.org (tick "Add python.exe to PATH"),
 unzip Dure, double-click `run-demo.bat`. The first run installs packages (needs internet once).
 
+**Build Dure.exe on your own Windows laptop:** with Python 3.12 installed, double-click
+`build-exe.bat`. It installs the build tools, runs all tests, downloads and verifies adb, and
+produces `dist\Dure\Dure.exe` plus `Dure-windows.zip`. The local AI library is installed from
+the maintainer's prebuilt Windows wheel, pinned by SHA-256; if it cannot be installed, the build
+continues without it (SMS are then read by rules only).
+
 
 ```
 python -m pip install -r requirements.txt
