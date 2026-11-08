@@ -6,16 +6,17 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write      # only to attach the finished installer to a GitHub release
 
 jobs:
   build:
     runs-on: windows-latest
     env:
       DURE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.1.0-dev' }}
-      # Pin the exact Android platform-tools release and its checksum; update both together.
-      PLATFORM_TOOLS_URL: https://dl.google.com/android/repository/platform-tools_r35.0.2-win.zip
-      PLATFORM_TOOLS_SHA256: ${{ vars.PLATFORM_TOOLS_SHA256 }}
+      # Exact Android platform-tools release and its checksum (sha1 d7ee482b... matches Google's
+      # repository2-3.xml). Update both together.
+      PLATFORM_TOOLS_URL: https://dl.google.com/android/repository/platform-tools_r37.0.2-win.zip
+      PLATFORM_TOOLS_SHA256: 6d93a5e63bc1654b70b7b94bec5c6ab46db113df0265beb314055dd253772b58
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,7 +44,6 @@ jobs:
       - name: Download and verify adb
         shell: pwsh
         run: |
-          if (-not $env:PLATFORM_TOOLS_SHA256) { throw "Set the PLATFORM_TOOLS_SHA256 repository variable" }
           Invoke-WebRequest $env:PLATFORM_TOOLS_URL -OutFile pt.zip
           $h = (Get-FileHash pt.zip -Algorithm SHA256).Hash.ToLower()
           if ($h -ne $env:PLATFORM_TOOLS_SHA256.ToLower()) { throw "platform-tools checksum mismatch: $h" }
@@ -51,7 +51,25 @@ jobs:
 
       - name: Build Dure.exe
         working-directory: packaging
-        run: pyinstaller --noconfirm --distpath ../dist --workpath ../build/pyi dure.spec
+        shell: pwsh
+        run: |
+          # The inert diskcache stub replaces the real package (PYSEC-2026-2447) in the build.
+          pip uninstall -y diskcache
+          $env:PYTHONPATH = "$env:GITHUB_WORKSPACE;$env:GITHUB_WORKSPACE\packaging\stubs"
+          pyinstaller --noconfirm --distpath ../dist --workpath ../build/pyi dure.spec
+
+      - name: Smoke-test the built Dure.exe
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\Dure\Dure.exe -ArgumentList "--demo","--no-window","--port","8799" -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep 2
+            try { $r = Invoke-WebRequest http://127.0.0.1:8799/api/auth -UseBasicParsing -Headers @{Host="127.0.0.1:8799"}; if ($r.StatusCode -eq 200) { $ok = $true; break } } catch {}
+          }
+          Stop-Process -Id $p.Id -Force
+          if (-not $ok) { throw "Dure.exe did not start" }
+          "Dure.exe started and answered."
 
       - name: Build installer
         shell: pwsh
@@ -73,3 +91,12 @@ jobs:
           path: |
             dist/Dure-Setup-*.exe
             dist/SHA256SUMS.txt
+
+      - name: Publish the installer as a release (tags only)
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = @(Get-ChildItem dist\Dure-Setup-*.exe | ForEach-Object FullName) + "dist\SHA256SUMS.txt"
+          gh release create $env:GITHUB_REF_NAME @files --title "Dure $env:GITHUB_REF_NAME" --notes "Windows installer for Dure Market Operator. Check the SHA-256 in SHA256SUMS.txt before installing."
