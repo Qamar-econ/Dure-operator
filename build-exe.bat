@@ -40,6 +40,8 @@ set RC=%errorlevel%
 popd
 if not "%RC%"=="0" (echo Building the exe failed. Send the messages above to Claude. & pause & exit /b 1)
 copy /y packaging\Dure-demo.bat dist\Dure\ >nul
+copy /y packaging\Pair-sell-phone.bat dist\Dure\ >nul
+copy /y packaging\Pair-buy-phone.bat dist\Dure\ >nul
 powershell -NoProfile -Command "Compress-Archive -Path dist\Dure -DestinationPath Dure-windows.zip -Force"
 echo.
 echo Done.
