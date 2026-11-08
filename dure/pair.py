@@ -31,7 +31,12 @@ def adb_path() -> str:
 
 def run(args: list[str], timeout: int = 20) -> subprocess.CompletedProcess:
     # list arguments only: nothing is ever passed through a shell
-    return subprocess.run([adb_path(), *args], capture_output=True, text=True, timeout=timeout, check=False)
+    try:
+        return subprocess.run([adb_path(), *args], capture_output=True, text=True, timeout=timeout, check=False)
+    except FileNotFoundError:
+        raise SystemExit("adb was not found. Use the Dure.exe build, which includes it.")
+    except subprocess.TimeoutExpired:
+        raise SystemExit("The phone did not answer. Unplug it, plug it in again and allow USB debugging.")
 
 
 def devices() -> list[str]:

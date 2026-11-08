@@ -37,6 +37,9 @@ if len(sys.argv) > 1 and sys.argv[1] == "pair":
         if e.code not in (0, None):
             notify(e.code if isinstance(e.code, str) else "Pairing failed.")
         raise
+    except Exception as e:  # anything unexpected: tell the operator instead of closing silently
+        notify(f"Pairing failed: {e}")
+        sys.exit(1)
 
 from dure.__main__ import main  # noqa: E402
 
