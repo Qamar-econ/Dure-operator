@@ -74,6 +74,37 @@ class Operator:
                 self._do("postpone_week", {})
             else:
                 self.m.db.set_flag("postpone_rejected_week", w["id"], self.m.nows())
+        elif act == "pay_farmers":
+            from . import ledger
+            if approve:
+                ids = [s["id"] for s in self.m.db.q("SELECT s.id FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE "
+                                                    "l.auction_id=? AND s.status='pending'", (p["auction_id"],))]
+                ledger.pay_farmers(self.m, ids, "mobile money", note)
+        elif act == "pay_drivers":
+            from . import ledger
+            if approve:
+                for code in p["jobs"]:
+                    ledger.pay_driver(self.m, code, note)
+        elif act == "refund_buyer":
+            from . import ledger
+            inv = next((i for i in ledger.invoices(self.m, p["auction_id"]) if i["buyer_id"] == p["buyer_id"]), None)
+            if approve and inv and inv["balance"] < 0:
+                ledger.refund(self.m, p["auction_id"], p["buyer_id"], -inv["balance"], note)
+        elif act == "buyer_not_prepaid":
+            from . import ledger
+            if not approve:
+                self.m.db.x("UPDATE allocations SET dropped=1 WHERE auction_id=? AND buyer_id=?", (p["auction_id"], p["buyer_id"]))
+                farmers = [l["farmer_id"] for l in self.m.db.q("SELECT farmer_id FROM lots WHERE auction_id=? AND status='yes'",
+                                                               (p["auction_id"],))]
+                amt = ledger.forfeit_deposit(self.m, p["auction_id"], p["buyer_id"], farmers)
+                self.m.rep(p["buyer_id"], "payment_default", -20, f"auction {p['auction_id']}")
+                self.m.alert(f"Buyer dropped for not paying; deposit {money(amt)} shared with the farmers. "
+                             f"Re-sell their share with an express auction.", "critical")
+        elif act == "verify_farmer":
+            if approve:
+                self.m.verify_farmer(p["farmer_id"])
+            else:
+                self.m.db.x("UPDATE participants SET active=0 WHERE id=?", (p["farmer_id"],))
         elif act == "early_auction":
             if approve:
                 self._do("early_auction", {})
@@ -210,6 +241,52 @@ class Operator:
                          [dict(p, source="brain") for p in brain_props if p["action"] in enabled]
         for p in acting:
             self.execute(p["action"], p.get("params", {}), p.get("reason", ""), p.get("source", "rules"), s)
+        self.money_tick()
+
+    # ------------------------------------------------------------------ money and people: prepare, never move alone
+    def money_tick(self) -> None:
+        """Prepares the routine money work as tasks for a person: payouts once escrow covers them, refunds,
+        buyers who have not prepaid, drivers to pay, new SMS registrations. Dure's fee is booked automatically."""
+        from . import ledger
+        m = self.m
+        db = m.db
+        for f in db.q("SELECT * FROM participants WHERE role='farmer' AND verified=0 AND active=1"):
+            self.request_approval("verify_farmer", {"farmer_id": f["id"]},
+                                  f"{f['name']} ({f['pickup_point'] or 'no village given'}, {f['phone']}) registered by SMS. "
+                                  f"Check by phone or in person, then approve to send the selling code.")
+        for au in db.q("SELECT * FROM auctions WHERE status='done'"):
+            label = m.auction_label(au)
+            invs = ledger.invoices(m, au["id"])
+            w = db.one("SELECT * FROM weeks WHERE id=?", (au["week_id"],))
+            due_by = m.times(w)["tender_close"] if au["kind"] == "main" else parse(au["round2_close"])
+            for inv in invs:
+                if inv["status"] in ("unpaid", "deposit paid") and m.s.billing.prepay_before_pickup and m.now >= due_by:
+                    self.request_approval("buyer_not_prepaid", {"auction_id": au["id"], "buyer_id": inv["buyer_id"]},
+                                          f"{inv['buyer']} has paid {money(inv['received'])} of {money(inv['total'])} for "
+                                          f"{label}. Approve to let the pickup go ahead on credit; reject to drop the buyer "
+                                          f"(the deposit goes to the farmers).")
+                if inv["final"] and inv["balance"] < -0.01:
+                    self.request_approval("refund_buyer", {"auction_id": au["id"], "buyer_id": inv["buyer_id"]},
+                                          f"{inv['buyer']} prepaid {money(-inv['balance'])} more than the final invoice "
+                                          f"for {label} (checked weight and grades). Approve the refund.")
+            ledger.take_fees(m, au["id"])
+            pend = db.q("SELECT s.* FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE l.auction_id=? AND s.status='pending'",
+                        (au["id"],))
+            if pend:
+                owed = sum(s["amount"] for s in pend)
+                held = ledger.escrow(m, au["id"])
+                if held + 0.01 >= owed:
+                    self.request_approval("pay_farmers", {"auction_id": au["id"]},
+                                          f"Escrow for {label} holds {money(held)}. Pay {len(pend)} farmer(s) {money(owed)} "
+                                          f"for their checked lots.")
+                elif not db.flag(f"escrow_short:{au['id']}"):
+                    db.set_flag(f"escrow_short:{au['id']}", True, m.nows())
+                    m.alert(f"{label}: farmers are owed {money(owed)} but escrow holds {money(held)}. Waiting for buyers.", "warn")
+            jobs = [j["code"] for j in db.q("SELECT * FROM truck_jobs WHERE status='delivered' AND price IS NOT NULL")
+                    if not db.val("SELECT 1 FROM ledger WHERE kind='payout_driver' AND ref=?", (j["code"],))]
+            if jobs:
+                self.request_approval("pay_drivers", {"jobs": sorted(jobs)},
+                                      f"Pay drivers for delivered trucks: {', '.join(sorted(jobs))}.")
 
     def execute(self, action, params, reason, source="rules", state=None) -> str:
         v = check(self.m, action, params)

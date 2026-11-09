@@ -87,10 +87,18 @@ class Security:
 
 
 @dataclass
+class Trucks:
+    auto_book: bool = True                  # book the best-fitting driver from the driver database; tender only as fallback
+
+
+@dataclass
 class Billing:
     freight_paid_by: str = "buyer"          # buyer: truck cost is added to buyers' invoices, farmers pay nothing
     buyer_monthly_fee: float = 0.0          # buyers' monthly service fee; 0 = not charged yet
     fee_grace_days: int = 7                 # bids are still accepted this many days after the fee is due
+    service_fee_rate: float = 0.015         # Dure's fee on the goods value, paid by the buyer (farmers pay nothing)
+    sms_cost: float = 0.02                  # cost of one outgoing SMS, for the unit economics
+    prepay_before_pickup: bool = True       # a buyer's share is picked up only once it is prepaid into escrow
 
 
 @dataclass
@@ -155,6 +163,7 @@ class Settings:
     ai: AIConfig = field(default_factory=AIConfig)
     security: Security = field(default_factory=Security)
     billing: Billing = field(default_factory=Billing)
+    trucks: Trucks = field(default_factory=Trucks)
     network: Network = field(default_factory=Network)
     # Android relay phones: {"sell": {"serial": "...", "port": 18765, "token": "..."}, "buy": {...}}
     phones: dict = field(default_factory=dict)
@@ -192,7 +201,8 @@ class Settings:
                 s = cls.for_profile(raw["profile"])
             for section, klass in (("schedule", Schedule), ("grades", Grades),
                                    ("guardrails", Guardrails), ("ai", AIConfig),
-                                   ("security", Security), ("billing", Billing), ("network", Network)):
+                                   ("security", Security), ("billing", Billing), ("network", Network),
+                                   ("trucks", Trucks)):
                 if section in raw:
                     vals = raw.pop(section)
                     for k, v in vals.items():

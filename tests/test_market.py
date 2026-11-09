@@ -398,7 +398,8 @@ def test_restart_recovers_mid_week(tmp_path):
 def test_dispute_goes_to_a_person():
     s = Simulator(seed=7)
     s.run_until(datetime(2026, 11, 13, 23, 0))
-    l = s.rt.db.one("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.status='inspected' LIMIT 1")
+    l = s.rt.db.one("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id "
+                    "WHERE l.status IN ('inspected','settled') LIMIT 1")
     s.gw.inject("sell", l["phone"], f"DISPUTE {l['code']} moisture meter was wrong")
     s.rt.step()
     ap = s.rt.db.one("SELECT * FROM approvals WHERE action='resolve_dispute'")

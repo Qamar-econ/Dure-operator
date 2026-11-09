@@ -200,6 +200,10 @@ class DB:
         with self.lock:
             self.conn.executescript(SCHEMA)
         self.migrate()
+        from .ledger import ensure
+        ensure(self)
+        from .dispatch import ensure as ensure_trucks
+        ensure_trucks(self)
         if self.path != ":memory:":
             from .security import restrict_file
             restrict_file(self.path)

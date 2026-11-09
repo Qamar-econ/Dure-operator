@@ -1,0 +1,217 @@
+"""Money: invoices, escrow and payouts, kept as a ledger.
+
+How money moves in a deal
+  1. Buyers confirm their awards and pay a deposit (guardrails.deposit_rate of the goods value).
+  2. Before pickup, each buyer prepays the rest of the estimated invoice into escrow:
+       goods (awarded kg x clearing price) + freight share (truck cost x the buyer's share of kg)
+       + Dure's service fee (billing.service_fee_rate x goods). Farmers pay nothing.
+  3. After the intake check the invoice is final: goods follow the checked kg and grades. The difference is
+     refunded to, or charged to, the buyer.
+  4. From escrow: farmers are paid for their checked lots, drivers for delivered jobs, and Dure keeps its fee.
+     Every payout is approved by a person (the AI prepares the batch).
+  5. A buyer who walks away loses the deposit; it goes first to the farmers whose lots were dropped.
+
+The ledger is append-only: each row moves an amount between two named accounts.
+  buyer:<id>      what a buyer owes (positive) or has prepaid (negative)
+  escrow          money held for the deal
+  farmer:<id>     paid to a farmer;  driver:<id> paid to a driver;  dure:fees  Dure's revenue
+"""
+from __future__ import annotations
+
+from .clock import iso
+
+LEDGER_SQL = """
+CREATE TABLE IF NOT EXISTS ledger (
+  id INTEGER PRIMARY KEY,
+  created_at TEXT, auction_id INTEGER,
+  debit TEXT NOT NULL, credit TEXT NOT NULL,      -- money moves from credit to debit
+  amount REAL NOT NULL CHECK (amount > 0),
+  kind TEXT NOT NULL,                              -- invoice | deposit | prepay | refund | payout_farmer | payout_driver
+                                                   -- | fee | forfeit | subscription
+  ref TEXT, by_user TEXT
+);
+"""
+
+
+def ensure(db) -> None:
+    with db.lock:
+        db.conn.executescript(LEDGER_SQL)
+
+
+def post(m, debit: str, credit: str, amount: float, kind: str, auction_id: int | None = None, ref: str = "",
+         by_user: str = "") -> None:
+    amount = round(float(amount), 2)
+    if amount <= 0:
+        return
+    m.db.x("INSERT INTO ledger(created_at,auction_id,debit,credit,amount,kind,ref,by_user) VALUES(?,?,?,?,?,?,?,?)",
+           (m.nows(), auction_id, debit, credit, amount, kind, ref[:80], by_user[:40]))
+
+
+def balance(m, account: str, auction_id: int | None = None) -> float:
+    q = "SELECT COALESCE(SUM(CASE WHEN debit=? THEN amount ELSE -amount END),0) FROM ledger WHERE (debit=? OR credit=?)"
+    args = [account, account, account]
+    if auction_id is not None:
+        q += " AND auction_id=?"
+        args.append(auction_id)
+    return round(m.db.val(q, args), 2)
+
+
+def _deal_freight(m, auction_id: int) -> float:
+    from .web.views import _jobs_for
+    codes = {r["code"] for r in m.db.q("SELECT code FROM lots WHERE auction_id=?", (auction_id,))}
+    total = 0.0
+    for j in _jobs_for(m.db, codes):
+        if j["status"] in ("awarded", "accepted", "picking", "delivered") and j["price"]:
+            share = sum(m.db.val("SELECT kg FROM lots WHERE code=?", (c,)) or 0 for s in j["stops"] for c in s["lots"]
+                        if c in codes) / max(1.0, j["total_kg"])
+            total += j["price"] * min(1.0, share)
+    return round(total, 2)
+
+
+def invoices(m, auction_id: int) -> list[dict]:
+    """One invoice per buyer for a deal: estimate until the intake check, final after it."""
+    db = m.db
+    b = m.s.billing
+    allocs = db.q("SELECT a.*, p.name FROM allocations a JOIN participants p ON p.id=a.buyer_id WHERE a.auction_id=? "
+                  "AND a.dropped=0 AND a.confirmed=1 AND a.kg>0", (auction_id,))
+    if not allocs:
+        return []
+    freight = _deal_freight(m, auction_id) if b.freight_paid_by == "buyer" else 0.0
+    total_kg = sum(a["kg"] for a in allocs) or 1.0
+    lots = db.q("SELECT * FROM lots WHERE auction_id=?", (auction_id,))
+    checked = {l["id"]: l for l in lots if l["status"] in ("inspected", "settled", "rejected")}
+    pending = [l for l in lots if l["status"] in ("yes", "picked")]
+    by_book: dict[str, list] = {}
+    for a in allocs:
+        by_book.setdefault(a["book"], []).append(a)
+    out = {}
+    for book, rows in by_book.items():
+        book_kg = sum(a["kg"] for a in rows) or 1.0
+        book_lots = [l for l in lots if m.book_of(l) == book]
+        # final goods value of the book: checked lots at their settlement value (grade-adjusted), rest estimated
+        final_val = sum((db.val("SELECT amount FROM settlements WHERE lot_id=?", (l["id"],)) or 0) for l in book_lots
+                        if l["id"] in checked)
+        est_rest = sum(l["kg"] * (l["offered_price"] or 0) for l in book_lots if l in pending)
+        all_checked = not any(l in pending for l in book_lots)
+        for a in rows:
+            share = a["kg"] / book_kg
+            inv = out.setdefault(a["buyer_id"], {"buyer_id": a["buyer_id"], "buyer": a["name"], "kg": 0.0, "goods": 0.0,
+                                                 "final": True, "deposit_paid": bool(a["deposit_received"])})
+            inv["kg"] += a["kg"]
+            inv["goods"] += share * (final_val + est_rest) if (final_val or est_rest) else a["kg"] * a["price"]
+            inv["final"] = inv["final"] and all_checked and bool(final_val)
+    res = []
+    for bid, inv in out.items():
+        inv["goods"] = round(inv["goods"], 2)
+        inv["freight"] = round(freight * inv["kg"] / total_kg, 2)
+        inv["fee"] = round(inv["goods"] * b.service_fee_rate, 2)
+        inv["total"] = round(inv["goods"] + inv["freight"] + inv["fee"], 2)
+        inv["deposit"] = round(inv["goods"] * m.s.guardrails.deposit_rate, 2)
+        inv["received"] = round(
+            m.db.val("SELECT COALESCE(SUM(amount),0) FROM ledger WHERE auction_id=? AND credit=? AND debit='escrow'",
+                     (auction_id, f"buyer:{bid}")) - m.db.val(
+                "SELECT COALESCE(SUM(amount),0) FROM ledger WHERE auction_id=? AND debit=? AND credit='escrow'",
+                (auction_id, f"buyer:{bid}")), 2)
+        inv["balance"] = round(inv["total"] - inv["received"], 2)       # > 0: buyer still owes; < 0: refund due
+        inv["status"] = ("settled" if inv["final"] and abs(inv["balance"]) < 0.01 else
+                         "refund due" if inv["balance"] < -0.01 else
+                         "prepaid" if inv["balance"] <= 0.01 else
+                         "deposit paid" if inv["received"] >= inv["deposit"] - 0.01 and inv["received"] > 0 else "unpaid")
+        res.append(inv)
+    return sorted(res, key=lambda r: r["buyer"])
+
+
+def record_receipt(m, auction_id: int, buyer_id: int, amount: float, method: str, by_user: str = "") -> None:
+    post(m, "escrow", f"buyer:{buyer_id}", amount, "prepay", auction_id, method, by_user)
+    a = m.db.one("SELECT * FROM allocations WHERE auction_id=? AND buyer_id=? AND dropped=0", (auction_id, buyer_id))
+    if a:
+        inv = next((i for i in invoices(m, auction_id) if i["buyer_id"] == buyer_id), None)
+        if inv and inv["received"] >= inv["deposit"] - 0.01:
+            m.db.x("UPDATE allocations SET deposit_received=1 WHERE auction_id=? AND buyer_id=?", (auction_id, buyer_id))
+
+
+def refund(m, auction_id: int, buyer_id: int, amount: float, by_user: str = "") -> None:
+    post(m, f"buyer:{buyer_id}", "escrow", amount, "refund", auction_id, "refund of overpayment", by_user)
+
+
+def escrow(m, auction_id: int) -> float:
+    return balance(m, "escrow", auction_id)
+
+
+def pay_farmers(m, settlement_ids: list[int], method: str, by_user: str = "") -> int:
+    n = 0
+    for sid in settlement_ids:
+        s = m.db.one("SELECT s.*, l.auction_id, l.code FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE s.id=?", (sid,))
+        if not s or s["status"] in ("paid", "disputed"):
+            continue
+        post(m, f"farmer:{s['farmer_id']}", "escrow", s["amount"], "payout_farmer", s["auction_id"], s["code"], by_user)
+        m.mark_paid(sid, method)
+        n += 1
+    return n
+
+
+def pay_driver(m, job_code: str, by_user: str = "") -> None:
+    j = m.db.one("SELECT * FROM truck_jobs WHERE code=?", (job_code,))
+    if not j or not j["price"] or m.db.val("SELECT 1 FROM ledger WHERE kind='payout_driver' AND ref=?", (job_code,)):
+        return
+    from .web.views import _jobs_for
+    import json
+    codes = [c for s in json.loads(j["stops"]) for c in s["lots"]]
+    au = m.db.val("SELECT auction_id FROM lots WHERE code=?", (codes[0],)) if codes else None
+    post(m, f"driver:{j['driver_id']}", "escrow", j["price"], "payout_driver", au, job_code, by_user)
+
+
+def take_fees(m, auction_id: int, by_user: str = "") -> None:
+    for inv in invoices(m, auction_id):
+        if inv["final"] and not m.db.val("SELECT 1 FROM ledger WHERE kind='fee' AND auction_id=? AND ref=?",
+                                         (auction_id, f"buyer:{inv['buyer_id']}")):
+            post(m, "dure:fees", "escrow", inv["fee"], "fee", auction_id, f"buyer:{inv['buyer_id']}", by_user)
+
+
+def forfeit_deposit(m, auction_id: int, buyer_id: int, dropped_farmers: list[int]) -> float:
+    """A buyer who walked away: the deposit is shared among the farmers whose lots were dropped."""
+    held = m.db.val("SELECT COALESCE(SUM(amount),0) FROM ledger WHERE auction_id=? AND credit=? AND debit='escrow'",
+                    (auction_id, f"buyer:{buyer_id}"))
+    if held <= 0:
+        return 0.0
+    if dropped_farmers:
+        each = round(held / len(dropped_farmers), 2)
+        for f in dropped_farmers:
+            post(m, f"farmer:{f}", "escrow", each, "forfeit", auction_id, f"buyer:{buyer_id} deposit")
+    else:
+        post(m, "dure:fees", "escrow", held, "forfeit", auction_id, f"buyer:{buyer_id} deposit")
+    return held
+
+
+def deal_money(m, auction_id: int) -> dict:
+    """Flows for the money chart of one deal."""
+    rows = m.db.q("SELECT kind, debit, credit, SUM(amount) amt FROM ledger WHERE auction_id=? GROUP BY kind, debit, credit",
+                  (auction_id,))
+    inflow = sum(r["amt"] for r in rows if r["debit"] == "escrow")
+    out = {k: round(sum(r["amt"] for r in rows if r["kind"] == k), 2)
+           for k in ("payout_farmer", "payout_driver", "fee", "refund", "forfeit")}
+    inv = invoices(m, auction_id)
+    return {"in": round(inflow, 2), "out": out, "escrow": escrow(m, auction_id), "invoices": inv,
+            "invoiced": round(sum(i["total"] for i in inv), 2)}
+
+
+def economics(m) -> dict:
+    """Is Dure paying for itself? Fees and subscriptions against SMS cost, per week."""
+    db = m.db
+    b = m.s.billing
+    weeks = []
+    for w in reversed(db.q("SELECT * FROM weeks ORDER BY id DESC LIMIT 12")):
+        aus = [a["id"] for a in db.q("SELECT id FROM auctions WHERE week_id=?", (w["id"],))]
+        fees = db.val(f"SELECT COALESCE(SUM(amount),0) FROM ledger WHERE kind IN ('fee') AND auction_id IN "
+                      f"({','.join('?' * len(aus)) or 'NULL'})", aus) if aus else 0.0
+        due = sum(i["fee"] for a in aus for i in invoices(m, a))
+        nxt = db.one("SELECT anchor FROM weeks WHERE id>? ORDER BY id LIMIT 1", (w["id"],))
+        sms = db.val("SELECT COUNT(*) FROM messages WHERE direction='out' AND created_at>=? AND created_at<?",
+                     (w["anchor"], nxt["anchor"] if nxt else "9999"))
+        subs = db.val("SELECT COALESCE(SUM(amount),0) FROM ledger WHERE kind='subscription' AND created_at>=? AND created_at<?",
+                      (w["anchor"], nxt["anchor"] if nxt else "9999"))
+        goods = db.val("SELECT COALESCE(SUM(amount),0) FROM settlements WHERE week_id=?", (w["id"],))
+        weeks.append({"week": w["label"], "fees": round(max(fees, due), 2), "subscriptions": round(subs, 2),
+                      "sms": sms, "sms_cost": round(sms * b.sms_cost, 2), "farmer_income": round(goods, 2),
+                      "net": round(max(fees, due) + subs - sms * b.sms_cost, 2)})
+    return {"weeks": weeks, "fee_rate": b.service_fee_rate, "monthly_fee": b.buyer_monthly_fee, "sms_cost": b.sms_cost}

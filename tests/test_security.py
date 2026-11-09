@@ -238,6 +238,7 @@ def test_inspection_by_sms_is_refused():
 
 def test_driver_cannot_mark_cash_paid_without_farmer():
     s = Simulator(seed=7)
+    s.rt.operator.money_tick = lambda: None        # keep the farmers unpaid (no payout batch) for this test
     s.run_until(datetime(2026, 11, 13, 23, 0))
     db = s.rt.db
     st = db.one("SELECT s.*, l.code FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE s.status='pending' LIMIT 1")

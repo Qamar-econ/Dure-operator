@@ -248,9 +248,12 @@ class Simulator:
                 approve = a["action"] != "accept_below_reserve" or self.rng.random() < 0.5
                 op.resolve(a["id"], approve)
                 self.events.append(f"{now:%a %H:%M} operator {'approved' if approve else 'rejected'} {a['action']}")
-        if now.weekday() == 5 and now.hour == 10 and now.minute == 0:
-            for s in self.rt.db.q("SELECT * FROM settlements WHERE status='pending'"):
-                self.m.mark_paid(s["id"], "mobile money")
+        # virtual buyers pay their invoices by bank transfer, most within a few hours
+        from . import ledger
+        for au in self.rt.db.q("SELECT id FROM auctions WHERE status='done'"):
+            for inv in ledger.invoices(self.m, au["id"]):
+                if inv["balance"] > 0.01 and self.rng.random() < 0.25:
+                    ledger.record_receipt(self.m, au["id"], inv["buyer_id"], inv["balance"], "bank transfer (simulated)")
 
     def step(self, minutes: int = 15, operator: bool = True) -> None:
         self.clock.advance(minutes)
