@@ -10,7 +10,8 @@ from .clock import iso, parse
 
 
 def money(v):
-    return f"K{v:,.0f}"
+    from .market import CURRENCY
+    return f"{CURRENCY[0]}{v:,.0f}" if v >= 100 else f"{CURRENCY[0]}{v:,.2f}"
 
 
 def build_routes(m, lots: list[dict]) -> list[list[dict]]:
@@ -66,7 +67,7 @@ def announce(m, code: str) -> None:
         if (d["capacity_kg"] or 0) < j["total_kg"] or m.suspended(d):
             continue
         m.send_to(d["id"], f"Truck job {code}: {pickup:%a}, {len(stops)} stops ({areas}), about {j['total_kg']:,.0f} kg, "
-                           f"deliver to intake point. Reply BID {code} <total kwacha> by {parse(j['accept_deadline']):%a %H:%M}.")
+                           f"deliver to intake point. Reply BID {code} <total price> by {parse(j['accept_deadline']):%a %H:%M}.")
 
 
 def handle_driver(m, p: dict, it) -> None:

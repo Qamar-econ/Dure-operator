@@ -1,0 +1,288 @@
+"""Read models for the dashboard: the week calendar, deals (the unit of work), people and the registry.
+
+A *deal* is one auction and everything that follows from it: the products sold, bids, buyers'
+confirmations, farmers' answers, trucks, the intake check and payments. Before the week's auction
+opens, the week's pool is shown as the deal that is forming.
+"""
+from __future__ import annotations
+
+import json
+from datetime import timedelta
+
+from ..clock import iso, parse
+
+STAGES = ["Pooling", "Products", "Bidding", "Buyers confirm", "Farmers decide", "Trucks", "Pickup & check", "Payment",
+          "Closed"]
+
+
+def _lots_of(db, deal_id):
+    return db.q("SELECT l.*, p.name farmer, p.pickup_point village, p.reputation rep FROM lots l "
+                "JOIN participants p ON p.id=l.farmer_id WHERE l.auction_id=? ORDER BY l.id", (deal_id,))
+
+
+def _jobs_for(db, codes: set) -> list[dict]:
+    out = []
+    for j in db.q("SELECT * FROM truck_jobs ORDER BY id"):
+        stops = json.loads(j["stops"])
+        if any(c in codes for s in stops for c in s["lots"]):
+            j["stops"] = stops
+            out.append(j)
+    return out
+
+
+def deal_stage(m, au: dict, lots: list[dict]) -> tuple[int, str]:
+    st = au["status"]
+    if st in ("round1", "round2"):
+        return 2, "Bidding"
+    if st == "confirm":
+        return 3, "Buyers confirm"
+    if st == "vote":
+        return 4, "Farmers decide"
+    if st == "held":
+        return 2, "On hold"
+    codes = {l["code"] for l in lots}
+    statuses = {l["status"] for l in lots}
+    jobs = _jobs_for(m.db, codes)
+    if any(j["status"] in ("tender", "awarded", "failed", "held") for j in jobs):
+        return 5, "Trucks"
+    if statuses & {"yes", "picked"}:
+        return 6, "Pickup & check"
+    if m.db.val(f"SELECT COUNT(*) FROM settlements WHERE status<>'paid' AND lot_id IN ({','.join('?' * len(lots)) or 'NULL'})",
+                [l["id"] for l in lots]):
+        return 7, "Payment"
+    return 8, "Closed"
+
+
+def deal_summary(m, au: dict) -> dict:
+    db = m.db
+    lots = _lots_of(db, au["id"])
+    idx, name = deal_stage(m, au, lots)
+    allocs = db.q("SELECT * FROM allocations WHERE auction_id=? AND dropped=0", (au["id"],))
+    sold = [l for l in lots if l["status"] in ("yes", "picked", "inspected", "settled")]
+    value = sum((l["final_kg"] or l["kg"]) * (l["offered_price"] or 0) for l in sold)
+    issues = db.val("SELECT COUNT(*) FROM approvals WHERE status='pending' AND payload LIKE ?", (f'%{m.auction_label(au)}%',)) or 0
+    w = db.one("SELECT * FROM weeks WHERE id=?", (au["week_id"],))
+    return {"id": au["id"], "label": m.auction_label(au), "week": w["label"], "week_id": w["id"], "kind": au["kind"],
+            "stage": idx, "stage_name": name, "status": au["status"], "lots": len(lots), "farmers": len({l["farmer_id"] for l in lots}),
+            "kg": sum(l["kg"] for l in lots), "sold_kg": sum(l["final_kg"] or l["kg"] for l in sold), "value": round(value, 2),
+            "buyers": len({a["buyer_id"] for a in allocs}), "bidders": db.val(
+                "SELECT COUNT(DISTINCT buyer_id) FROM bids WHERE auction_id=?", (au["id"],)),
+            "avg_price": round(value / sum(l["final_kg"] or l["kg"] for l in sold), 2) if sold else None,
+            "issues": issues, "opened": au["round1_close"]}
+
+
+def forming_deal(m, w: dict) -> dict | None:
+    """The week's pool before its auction opens."""
+    if w["phase"] not in ("pre", "intake", "postponed"):
+        return None
+    lots = m.db.q("SELECT * FROM lots WHERE week_id=? AND status='offered'", (w["id"],))
+    t = m.times(w)
+    return {"id": f"pool-{w['id']}", "label": f"{w['label']} pool", "week": w["label"], "week_id": w["id"], "kind": "pool",
+            "stage": 0, "stage_name": "Pooling", "status": w["phase"], "lots": len(lots),
+            "farmers": len({l["farmer_id"] for l in lots}), "kg": sum(l["kg"] for l in lots), "sold_kg": 0, "value": 0,
+            "buyers": m.db.val("SELECT COUNT(DISTINCT buyer_id) FROM demand WHERE week_id=?", (w["id"],)), "bidders": 0,
+            "avg_price": None, "issues": 0, "opened": iso(t["round1_close"])}
+
+
+def deals(m) -> list[dict]:
+    db = m.db
+    out = []
+    for w in db.q("SELECT * FROM weeks ORDER BY id DESC LIMIT 26"):
+        items = [deal_summary(m, au) for au in db.q("SELECT * FROM auctions WHERE week_id=? ORDER BY id", (w["id"],))]
+        f = forming_deal(m, w)
+        if f:
+            items.insert(0, f)
+        t = m.times(w)
+        out.append({"week": w["label"], "week_id": w["id"], "phase": w["phase"], "from": iso(t["intake_open"]),
+                    "deals": items})
+    return out
+
+
+def pool_detail(m, w: dict) -> dict:
+    db = m.db
+    lots = db.q("SELECT l.*, p.name farmer, p.pickup_point village, p.reputation rep FROM lots l JOIN participants p "
+                "ON p.id=l.farmer_id WHERE l.week_id=? AND l.status='offered' ORDER BY l.id", (w["id"],))
+    g = m.s.guardrails
+    supply = {gr: sum(l["kg"] for l in lots if l["prelim_grade"] == gr) for gr in "ABC"}
+    demand = m.demand_by_grade(w["id"])
+    rows = db.q("SELECT d.*, p.name buyer FROM demand d JOIN participants p ON p.id=d.buyer_id WHERE d.week_id=? ORDER BY d.id",
+                (w["id"],))
+    preview = None
+    if lots:
+        # what the products would be if the auction opened now (no change is saved)
+        with db.lock:
+            db.conn.execute("SAVEPOINT preview")
+            try:
+                preview = m.assign_pools([l["id"] for l in lots], w["id"])
+            finally:
+                db.conn.execute("ROLLBACK TO preview")
+                db.conn.execute("RELEASE preview")
+    return {"lots": lots, "supply": supply, "demand": demand, "demand_rows": rows, "plan": preview,
+            "min_auction_kg": g.min_auction_kg, "times": {k: iso(v) for k, v in m.times(w).items()}}
+
+
+def deal_detail(m, deal_id) -> dict | None:
+    db = m.db
+    if isinstance(deal_id, str) and deal_id.startswith("pool-"):
+        w = db.one("SELECT * FROM weeks WHERE id=?", (int(deal_id[5:]),))
+        if not w:
+            return None
+        return {"summary": forming_deal(m, w) or {"id": deal_id, "label": f"{w['label']} pool", "stage": 0,
+                                                    "stage_name": "Pooling", "kind": "pool", "week": w["label"]},
+                "stages": STAGES, **pool_detail(m, w)}
+    au = db.one("SELECT * FROM auctions WHERE id=?", (int(deal_id),))
+    if not au:
+        return None
+    lots = _lots_of(db, au["id"])
+    codes = {l["code"] for l in lots}
+    for l in lots:
+        l["book"] = m.book_of(l)
+        st = db.one("SELECT status, amount, price FROM settlements WHERE lot_id=?", (l["id"],))
+        l["pay_status"], l["amount"] = (st["status"], st["amount"]) if st else (None, None)
+    result = json.loads(au["result"] or "{}")
+    plan = json.loads(au["plan"] or "{}")
+    books = {}
+    for book in sorted({l["book"] for l in lots}):
+        bids = db.q("SELECT b.*, p.name buyer FROM bids b JOIN participants p ON p.id=b.buyer_id WHERE b.auction_id=? "
+                    "AND b.book=? ORDER BY b.round, b.price DESC", (au["id"], book))
+        books[book] = {"supply_kg": sum(l["kg"] for l in lots if l["book"] == book), "bids": bids,
+                       "clearing": (result.get(book) or {}).get("price"),
+                       "reserve": (result.get("_pricing", {}).get("books", {}).get(book, {}) or {}).get("reserve")
+                       or (result.get(book) or {}).get("reserve"),
+                       "plan": (plan.get("books") or {}).get(book)}
+    allocs = db.q("SELECT a.*, p.name buyer FROM allocations a JOIN participants p ON p.id=a.buyer_id WHERE a.auction_id=? "
+                  "ORDER BY a.book, a.price DESC", (au["id"],))
+    jobs = _jobs_for(db, codes)
+    for j in jobs:
+        d = m.participant(j["driver_id"]) if j["driver_id"] else None
+        j["driver"] = d["name"] if d else None
+    insp = db.q(f"SELECT i.*, l.code FROM inspections i JOIN lots l ON l.id=i.lot_id WHERE l.auction_id=? ORDER BY i.id",
+                (au["id"],))
+    times = {"round1_close": au["round1_close"], "round2_close": au["round2_close"], "confirm_close": au["confirm_close"],
+             "vote_close": (result.get("_pricing") or {}).get("vote_close")}
+    return {"summary": deal_summary(m, au), "stages": STAGES, "plan": plan, "books": books, "lots": lots,
+            "allocations": allocs, "trucks": jobs, "inspections": insp, "times": times,
+            "votes": {s: sum(1 for l in lots if l["status"] == s) for s in ("priced", "yes", "no", "unsold")}}
+
+
+# ------------------------------------------------------------------ calendar
+def calendar(m) -> dict:
+    """This market week as blocks on a Monday-to-Sunday strip, plus where 'now' is."""
+    w = m.week()
+    t = m.times(w)
+    a = parse(w["anchor"])
+    sc = m.s.schedule
+    blocks = [
+        {"label": "Farmers offer", "kind": "pool", "start": t["intake_open"], "end": t["intake_close"]},
+        {"label": "Buyer demand survey", "kind": "survey", "start": t["intake_open"], "end": t["round1_close"] - timedelta(hours=3)},
+        {"label": "Bidding", "kind": "auction", "start": t["round1_close"] - timedelta(hours=3), "end": t["round2_close"]},
+        {"label": "Buyers confirm", "kind": "confirm", "start": t["round2_close"],
+         "end": t["round2_close"] + timedelta(minutes=sc.confirm_minutes)},
+        {"label": "Farmers decide", "kind": "vote", "start": t["round2_close"] + timedelta(minutes=sc.confirm_minutes),
+         "end": t["vote_close"]},
+        {"label": "Truck tender", "kind": "truck", "start": t["vote_close"], "end": t["tender_close"]},
+        {"label": "Pickup & intake check", "kind": "pickup", "start": t["pickup"] + timedelta(hours=8),
+         "end": t["pickup"] + timedelta(hours=18)},
+        {"label": "Payments", "kind": "pay", "start": t["pickup"] + timedelta(days=1, hours=9),
+         "end": t["pickup"] + timedelta(days=1, hours=17)},
+    ]
+    for au in m.db.q("SELECT * FROM auctions WHERE week_id=? AND kind='express'", (w["id"],)):
+        blocks.append({"label": f"Express deal {m.auction_label(au)}", "kind": "express",
+                       "start": parse(au["round1_close"]) - timedelta(hours=sc.express_round_hours / 2),
+                       "end": parse(au["round2_close"])})
+    days = [{"date": iso(a + timedelta(days=i)), "name": (a + timedelta(days=i)).strftime("%a %d %b")} for i in range(7)]
+    return {"week": w["label"], "phase": w["phase"], "start": iso(a), "end": iso(a + timedelta(days=7)), "now": m.nows(),
+            "days": days, "blocks": [{**b, "start": iso(b["start"]), "end": iso(b["end"])} for b in blocks]}
+
+
+# ------------------------------------------------------------------ overview charts
+def trends(m) -> dict:
+    """Per week: kg offered/sold, average price paid to farmers, reference price, number of farmers."""
+    db = m.db
+    out = []
+    for w in reversed(db.q("SELECT * FROM weeks ORDER BY id DESC LIMIT 12")):
+        lots = db.q("SELECT * FROM lots WHERE week_id=? AND status<>'cancelled'", (w["id"],))
+        st = db.q("SELECT * FROM settlements WHERE week_id=?", (w["id"],))
+        kg_sold = sum(x["kg"] for x in st)
+        ref = db.one("SELECT price FROM market_prices WHERE date<=? ORDER BY date DESC, id DESC LIMIT 1", (w["anchor"][:10],))
+        out.append({"week": w["label"], "offered_kg": sum(l["kg"] for l in lots), "sold_kg": kg_sold,
+                    "farmers": len({l["farmer_id"] for l in lots}),
+                    "avg_price": round(sum(x["amount"] for x in st) / kg_sold, 2) if kg_sold else None,
+                    "reference": ref["price"] if ref else None,
+                    "paid": round(sum(x["amount"] for x in st if x["status"] == "paid"), 2)})
+    return {"weeks": out}
+
+
+# ------------------------------------------------------------------ people
+ROLE_SQL = {"farmer": "farmer", "buyer": "buyer", "driver": "driver", "inspector": "inspector"}
+
+
+def people(m, role: str) -> list[dict]:
+    db = m.db
+    rows = db.q("SELECT * FROM participants WHERE role=? ORDER BY name", (role,))
+    last = {r["phone"]: r for r in db.q("SELECT phone, MAX(created_at) at FROM messages GROUP BY phone")}
+    out = []
+    for p in rows:
+        r = {"id": p["id"], "name": p["name"], "phone": p["phone"], "village": p["pickup_point"], "reputation": p["reputation"],
+             "active": bool(p["active"]), "suspended_until": p["suspended_until"], "strikes": p["strikes"],
+             "last_message": (last.get(p["phone"]) or {}).get("at"), "capacity_kg": p["capacity_kg"],
+             "locked": bool(p["locked_until"]), "has_pin": bool(p["pin_hash"])}
+        if role == "farmer":
+            s = db.one("SELECT COUNT(*) lots, COALESCE(SUM(kg),0) kg, SUM(status IN ('settled','inspected')) sold, "
+                       "SUM(status='offered') open FROM lots WHERE farmer_id=?", (p["id"],))
+            r.update(lots=s["lots"], offered_kg=s["kg"], sales=s["sold"] or 0, open=s["open"] or 0,
+                     earned=db.val("SELECT COALESCE(SUM(amount),0) FROM settlements WHERE farmer_id=?", (p["id"],)),
+                     unpaid=db.val("SELECT COALESCE(SUM(amount),0) FROM settlements WHERE farmer_id=? AND status<>'paid'", (p["id"],)))
+        elif role == "buyer":
+            r.update(bids=db.val("SELECT COUNT(*) FROM bids WHERE buyer_id=?", (p["id"],)),
+                     won_kg=db.val("SELECT COALESCE(SUM(kg),0) FROM allocations WHERE buyer_id=? AND dropped=0", (p["id"],)),
+                     spend=db.val("SELECT COALESCE(SUM(kg*price),0) FROM allocations WHERE buyer_id=? AND dropped=0", (p["id"],)),
+                     demand=db.q("SELECT grade, kg, price FROM demand WHERE buyer_id=? AND week_id=(SELECT MAX(id) FROM weeks)",
+                                 (p["id"],)))
+        elif role == "driver":
+            r.update(jobs=db.val("SELECT COUNT(*) FROM truck_jobs WHERE driver_id=?", (p["id"],)),
+                     delivered=db.val("SELECT COUNT(*) FROM truck_jobs WHERE driver_id=? AND status='delivered'", (p["id"],)),
+                     earned=db.val("SELECT COALESCE(SUM(price),0) FROM truck_jobs WHERE driver_id=? AND status IN "
+                                   "('accepted','picking','delivered')", (p["id"],)))
+        out.append(r)
+    return out
+
+
+def person(m, pid: int) -> dict | None:
+    db = m.db
+    p = m.participant(pid)
+    if not p:
+        return None
+    base = next((x for x in people(m, p["role"]) if x["id"] == pid), {})
+    out = {"profile": {**base, "role": p["role"], "created_at": p["created_at"], "lang": p.get("lang")},
+           "reputation_events": db.q("SELECT * FROM reputation_events WHERE participant_id=? ORDER BY id", (pid,))}
+    if p["role"] == "farmer":
+        out["lots"] = db.q("SELECT l.*, s.amount, s.status pay_status, (SELECT label FROM weeks w WHERE w.id=l.week_id) week "
+                           "FROM lots l LEFT JOIN settlements s ON s.lot_id=l.id WHERE l.farmer_id=? ORDER BY l.id DESC", (pid,))
+    elif p["role"] == "buyer":
+        out["bids"] = db.q("SELECT b.*, a.week_id FROM bids b JOIN auctions a ON a.id=b.auction_id WHERE b.buyer_id=? "
+                           "ORDER BY b.id DESC LIMIT 200", (pid,))
+        out["awards"] = db.q("SELECT * FROM allocations WHERE buyer_id=? ORDER BY id DESC", (pid,))
+        out["demand"] = db.q("SELECT d.*, w.label week FROM demand d JOIN weeks w ON w.id=d.week_id WHERE d.buyer_id=? "
+                             "ORDER BY d.id DESC LIMIT 50", (pid,))
+    elif p["role"] == "driver":
+        jobs = db.q("SELECT * FROM truck_jobs WHERE driver_id=? ORDER BY id DESC", (pid,))
+        for j in jobs:
+            j["stops"] = json.loads(j["stops"])
+        out["jobs"] = jobs
+        out["truck_bids"] = db.q("SELECT * FROM truck_bids WHERE driver_id=? ORDER BY id DESC LIMIT 50", (pid,))
+    return out
+
+
+def conversation(m, pid: int, limit: int = 300) -> list[dict]:
+    p = m.participant(pid)
+    if not p:
+        return []
+    rows = m.db.q("SELECT id, direction, channel, text, status, parsed, parser, created_at FROM messages WHERE phone=? "
+                  "ORDER BY id DESC LIMIT ?", (p["phone"], limit))
+    for r in rows:
+        try:
+            r["parsed"] = json.loads(r["parsed"]) if r["parsed"] else None
+        except ValueError:
+            r["parsed"] = None
+    return list(reversed(rows))

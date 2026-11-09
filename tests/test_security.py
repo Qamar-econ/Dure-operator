@@ -370,7 +370,7 @@ def test_relay_protocol_end_to_end():
     rt.step()                                 # second poll must not re-read message 1
     assert rt.db.val("SELECT COUNT(*) FROM participants WHERE phone='+260971555001'") == 1
     assert rt.db.val("SELECT COUNT(*) FROM messages WHERE direction='in'") == 1
-    assert sent and sent[0]["to"] == "+260971555001" and "Welcome Mary Banda" in sent[0]["text"]
+    assert sent and sent[0]["to"] == "+260971555001" and "Mary Banda" in sent[0]["text"]
     # a restart (new gateway, same database) does not read message 1 again
     gw2 = RelayGateway({"sell": {"serial": "PHONE1", "port": srv.server_port, "token": TOKEN}})
     gw2._forward = lambda ch: None

@@ -215,7 +215,12 @@ class DB:
                  ("lots", "photo_file", "TEXT"),
                  ("demand", "grade", "TEXT"),                 # A | B | C | any (demand survey)
                  ("demand", "text", "TEXT"),
-                 ("auctions", "plan", "TEXT")]                # product plan: which books, why (json)
+                 ("auctions", "plan", "TEXT"),
+                 ("participants", "farmer_code", "TEXT"),     # personal selling code, e.g. D-4721
+                 ("participants", "crops", "TEXT"),
+                 ("participants", "address", "TEXT"),
+                 ("participants", "verified", "INTEGER NOT NULL DEFAULT 1"),   # 0 = registered by SMS, not yet checked
+                 ("participants", "subscription_until", "TEXT")]   # buyers: monthly service fee paid until                # product plan: which books, why (json)
         with self.lock:
             for table, col, decl in added:
                 cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}

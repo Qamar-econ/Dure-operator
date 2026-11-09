@@ -7,6 +7,7 @@ calls into this class only after its guardrails pass.
 from __future__ import annotations
 
 import json
+import re
 import statistics
 from datetime import datetime, timedelta
 
@@ -67,15 +68,56 @@ class Market:
         return self.db.one("SELECT * FROM participants WHERE phone=? AND active=1", (phone,))
 
     def add_participant(self, role: str, name: str, phone: str, pickup_point: str | None = None,
-                        capacity_kg: float | None = None, reputation: float = 50.0) -> int:
+                        capacity_kg: float | None = None, reputation: float = 50.0, verified: bool = True) -> int:
         if role not in ("farmer", "buyer", "driver", "inspector"):
             raise ValueError("unknown role")
         if not valid_phone(phone):
             raise ValueError("phone must be digits with country code, e.g. +260971234567")
+        code = self.new_farmer_code() if role == "farmer" else None
         return self.db.x(
-            "INSERT INTO participants(role,name,phone,pickup_point,capacity_kg,reputation,created_at) "
-            "VALUES(?,?,?,?,?,?,?)", (role, name[:60], phone, (pickup_point or None) and pickup_point[:40],
-                                      capacity_kg, reputation, self.nows()))
+            "INSERT INTO participants(role,name,phone,pickup_point,capacity_kg,reputation,created_at,farmer_code,crops,verified) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?)", (role, name[:60], phone, (pickup_point or None) and pickup_point[:40],
+                                            capacity_kg, reputation, self.nows(), code,
+                                            self.s.crop if role == "farmer" else None, int(verified)))
+
+    def new_farmer_code(self) -> str:
+        """A personal selling code (D-1234): a farmer can sell from any phone by starting the text with it."""
+        import secrets
+        while True:
+            c = f"D-{secrets.randbelow(9000) + 1000}"
+            if not self.db.val("SELECT 1 FROM participants WHERE farmer_code=?", (c,)):
+                return c
+
+    def by_code(self, text: str) -> dict | None:
+        import re as _re
+        m = _re.match(r"\s*d-?(\d{4})\b", text, _re.I)
+        if not m:
+            return None
+        return self.db.one("SELECT * FROM participants WHERE farmer_code=? AND role='farmer' AND active=1",
+                           (f"D-{m.group(1)}",))
+
+    def verify_farmer(self, pid: int) -> None:
+        p = self.participant(pid)
+        if not p or p["role"] != "farmer" or p["verified"]:
+            return
+        self.db.x("UPDATE participants SET verified=1 WHERE id=?", (pid,))
+        self.send_to(pid, f"You are registered with Dure. Your code is {p['farmer_code']}. To sell, text e.g. "
+                          f"'{self.s.example_offer}'. From another phone, start with your code: "
+                          f"'{p['farmer_code'].replace('-', '')} {self.s.example_offer}'.")
+
+    def subscription_ok(self, p: dict) -> bool:
+        b = self.s.billing
+        if p["role"] != "buyer" or b.buyer_monthly_fee <= 0:
+            return True
+        until = parse(p["subscription_until"]) if p.get("subscription_until") else None
+        return bool(until and self.now <= until + timedelta(days=b.fee_grace_days))
+
+    def extend_subscription(self, pid: int, months: int = 1) -> str:
+        p = self.participant(pid)
+        start = max(self.now, parse(p["subscription_until"])) if p.get("subscription_until") else self.now
+        until = start + timedelta(days=30 * months)
+        self.db.x("UPDATE participants SET subscription_until=? WHERE id=?", (iso(until), pid))
+        return iso(until)
 
     def issue_pin(self, pid: int) -> str:
         """Create a new PIN for a buyer, driver or inspector. Shown once to the operator; only a hash is kept."""
@@ -226,8 +268,9 @@ class Market:
         g = self.s.guardrails
         res = {}
         if ref:
+            haul = 0.0 if self.s.billing.freight_paid_by == "buyer" else g.haul_cost_per_kg
             for gr in GRADES:
-                res[gr] = round(ref * self.s.grades.reserve_factor[gr] - g.haul_cost_per_kg, 2)
+                res[gr] = round(ref * self.s.grades.reserve_factor[gr] - haul, 2)
         past = [r["price"] for r in self.db.q(
             "SELECT a.price FROM allocations a JOIN auctions u ON u.id=a.auction_id "
             "WHERE a.book='premium-B' AND a.dropped=0 ORDER BY a.id DESC LIMIT 4")]
@@ -236,6 +279,12 @@ class Market:
             w = self.grade_weights()
             for gr in GRADES:
                 res[gr] = max(res.get(gr, 0), round(floor_b * w[gr] / w["B"] * 0.9, 2))
+        if self.s.ai.price_model:
+            # the fair-price estimate's lower bound, once it rests on at least three past results for the grade
+            from .pricing import estimate
+            for gr, e in estimate(self).get("grades", {}).items():
+                if e["history"] >= 3:
+                    res[gr] = max(res.get(gr, 0), e["low"])
         return res
 
     def update_risk(self) -> None:
@@ -434,6 +483,13 @@ class Market:
         if dup or not text:
             return
         p = self.by_phone(phone)
+        on_behalf = None
+        if channel == self.s.sell_channel and (not p or p["role"] == "farmer"):
+            coded = self.by_code(text)
+            if coded and (not p or coded["id"] != p["id"]):
+                on_behalf, p = phone, coded       # a farmer selling from someone else's phone with their code
+            if coded:
+                text = re.sub(r"^\s*d-?\d{4}[\s,:.-]*", "", text, flags=re.I) or "status"
         role = p["role"] if p else ("farmer" if channel == self.s.sell_channel else "unknown")
         state = self.convo(phone)
         first = text.strip().lower().split(" ")[0] if text.strip() else ""
@@ -487,22 +543,35 @@ class Market:
                 self.db.x("UPDATE messages SET status='rate_limited' WHERE id=?", (mid,))
                 return
             if it.intent == "register" and it.fields.get("name"):
-                pid = self.add_participant("farmer", it.fields["name"][:60], phone, (it.fields.get("village") or "")[:40] or None)
+                check = sec.verify_sms_registration
+                pid = self.add_participant("farmer", it.fields["name"][:60], phone, (it.fields.get("village") or "")[:40] or None,
+                                           verified=not check)
                 if it.fields.get("lang") in self.s.languages:
                     self.db.x("UPDATE participants SET lang=? WHERE id=?", (it.fields["lang"], pid))
-                self.send(phone, self.tr(pid, "welcome", name=it.fields["name"][:30]), channel)
+                if check:
+                    self.send(phone, f"Thanks {it.fields['name'][:30]}. You are registered once the Dure officer has checked "
+                                     f"your details; we will text you your selling code.", channel)
+                    self.alert(f"New farmer registration by SMS: {it.fields['name'][:30]} ({it.fields.get('village') or '?'}). "
+                               f"Check and approve on the Sellers page.", "warn")
+                else:
+                    self.send(phone, self.tr(pid, "welcome", name=it.fields["name"][:30]), channel)
                 self.rep(pid, "registered", 0)
             else:
                 lang = it.fields.get("lang") if it.fields.get("lang") in self.s.languages else self.s.languages[0]
                 self.send(phone, messages.text(lang, "register"), channel)
             return
         getattr(self, f"_in_{role}")(p, it, state)
+        if on_behalf:
+            self.send(on_behalf, f"Received for Dure farmer {p['farmer_code']}. Replies go to the farmer's own phone.", channel)
 
     # ---------------- farmer messages
     def _in_farmer(self, p, it: Intent, state: dict) -> None:
         w = self.week()
         ph = p["phone"]
         i = it.intent
+        if not p.get("verified", 1):
+            self.send(ph, "Your registration is waiting for the Dure officer's check. We will text you your selling code.")
+            return
         if it.fields.get("lang") in self.s.languages and it.fields["lang"] != p.get("lang"):
             self.db.x("UPDATE participants SET lang=? WHERE id=?", (it.fields["lang"], p["id"]))
             p = self.participant(p["id"])
@@ -775,6 +844,11 @@ class Market:
             if book == "blended" or book.split("-")[1] not in allowed:
                 self.send(p["phone"], f"Your condition is grade {p['min_grade']} or better; book {book} does not meet it.")
                 return
+        if not self.subscription_ok(p):
+            self.send(p["phone"], f"Your Dure buyer subscription ({money(self.s.billing.buyer_monthly_fee)}/month) is not paid, "
+                                  f"so bids cannot be accepted. Contact the Dure operator.")
+            self.alert(f"{p['name']} tried to bid without a paid subscription.", "warn")
+            return
         rnd = 1 if au["status"] == "round1" else 2
         self.db.x("INSERT INTO bids(auction_id,buyer_id,book,price,kg,round,created_at) VALUES(?,?,?,?,?,?,?)",
                   (au["id"], p["id"], book, f["price"], f["kg"], rnd, self.nows()))

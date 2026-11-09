@@ -271,7 +271,7 @@ class Operator:
         elif (st["reference_age_days"] or 0) > g.stale_price_days:
             att.append(f"The reference price is {st['reference_age_days']} days old; enter this week's price.")
         else:
-            ok.append(f"The reference price is K{st['reference_price']:g} per kg, entered {st['reference_age_days']} day(s) ago.")
+            ok.append(f"The reference price is {money(st['reference_price'])} per kg, entered {st['reference_age_days']} day(s) ago.")
         if st["lots_needing_advice"]:
             att.append(f"{len(st['lots_needing_advice'])} lot(s) have rising quality risk.")
         if st["rain_forecast"]:
@@ -293,7 +293,7 @@ class Operator:
             att.append(f"{picked} lot(s) have arrived and need the intake check.")
         unpaid = m.db.q("SELECT amount FROM settlements WHERE status IN ('pending','cash_reported')")
         if unpaid:
-            att.append(f"{len(unpaid)} farmer payment(s) totalling K{sum(u['amount'] for u in unpaid):,.0f} are not yet paid.")
+            att.append(f"{len(unpaid)} farmer payment(s) totalling {money(sum(u['amount'] for u in unpaid))} are not yet paid.")
         trucks = m.db.val("SELECT COUNT(*) FROM truck_jobs WHERE status IN ('failed','held')")
         if trucks:
             att.append(f"{trucks} truck job(s) have no driver; assign one on the Trucks page.")

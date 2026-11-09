@@ -64,6 +64,7 @@ class AIConfig:
     # In active mode only these actions may come from the brain; others stay rule-based.
     brain_actions_enabled: list = field(default_factory=list)
     reader_min_confidence: float = 0.6
+    price_model: bool = True                # reserves also respect the fair-price estimate (dure/pricing.py)
     photo_model: str = ""                   # CLIP int8 ONNX for coffee photo grading, empty = no photo grading
     n_threads: int = 0                      # 0 = let llama.cpp decide
 
@@ -82,6 +83,24 @@ class Security:
     session_hours: int = 12
     login_max_failures: int = 5             # then login is locked for 15 minutes
     sms_retention_days: int = 180           # raw SMS text is erased after this; trade records stay
+    verify_sms_registration: bool = True    # farmers who register by SMS can sell after the officer checks them
+
+
+@dataclass
+class Billing:
+    freight_paid_by: str = "buyer"          # buyer: truck cost is added to buyers' invoices, farmers pay nothing
+    buyer_monthly_fee: float = 0.0          # buyers' monthly service fee; 0 = not charged yet
+    fee_grace_days: int = 7                 # bids are still accepted this many days after the fee is due
+
+
+@dataclass
+class Network:
+    # Dure works offline. With this on, it may reach only these services, over HTTPS:
+    enabled: bool = False
+    weather: bool = True                    # Open-Meteo forecast for the market location (no account, no personal data)
+    payments_host: str = ""                 # the mobile-money provider's API host, once a contract exists
+    latitude: float = -8.84                 # Letefoho, Ermera
+    longitude: float = 125.32
 
 
 # Crop profiles: what the market trades, where, in which money and language, and how the intake
@@ -99,6 +118,7 @@ PROFILES = {
                    "reserve_factor": {"A": 1.10, "B": 0.97, "C": 0.72}},
         "guardrails": {"min_auction_kg": 1500.0, "haul_cost_per_kg": 0.05, "truck_cap_per_kg": 0.08, "min_book_kg": 300.0},
         "example_offer": "coffee 50 kg A 2.60",
+        "network": {"latitude": -8.84, "longitude": 125.32},
     },
     # Zambia soybean (Chris Lindinger's suggestion): English SMS, moisture meter and sieve.
     "soy-zm": {
@@ -109,6 +129,7 @@ PROFILES = {
                    "splits": {"A": 10.0, "B": 20.0, "C": 30.0}},
         "guardrails": {"min_auction_kg": 5000.0, "haul_cost_per_kg": 0.30, "truck_cap_per_kg": 0.45},
         "example_offer": "6 bags dry K9 per kg",
+        "network": {"latitude": -16.81, "longitude": 26.98},
     },
 }
 
@@ -133,6 +154,8 @@ class Settings:
     guardrails: Guardrails = field(default_factory=Guardrails)
     ai: AIConfig = field(default_factory=AIConfig)
     security: Security = field(default_factory=Security)
+    billing: Billing = field(default_factory=Billing)
+    network: Network = field(default_factory=Network)
     # Android relay phones: {"sell": {"serial": "...", "port": 18765, "token": "..."}, "buy": {...}}
     phones: dict = field(default_factory=dict)
 
@@ -145,9 +168,9 @@ class Settings:
             if k == "grades":
                 for g, lim in v.items():
                     setattr(s.grades, g, dict(lim))
-            elif k == "guardrails":
+            elif k in ("guardrails", "network"):
                 for g, val in v.items():
-                    setattr(s.guardrails, g, val)
+                    setattr(getattr(s, k), g, val)
             else:
                 setattr(s, k, v if not isinstance(v, (dict, list)) else json.loads(json.dumps(v)))
         return s
@@ -169,7 +192,7 @@ class Settings:
                 s = cls.for_profile(raw["profile"])
             for section, klass in (("schedule", Schedule), ("grades", Grades),
                                    ("guardrails", Guardrails), ("ai", AIConfig),
-                                   ("security", Security)):
+                                   ("security", Security), ("billing", Billing), ("network", Network)):
                 if section in raw:
                     vals = raw.pop(section)
                     for k, v in vals.items():

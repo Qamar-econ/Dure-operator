@@ -117,12 +117,37 @@ def test_missing_quantity_and_pickup_are_asked_for():
     clock.advance(90); rt.step()
     assert "REG" in say(rt, gw, "+2609710009", "hello")
     assert "registered" in say(rt, gw, "+2609710009", "REG Peter Phiri, Mbabala")
+    assert "waiting for the Dure officer" in say(rt, gw, "+2609710009", "sell soya")   # SMS sign-ups are checked first
+    p = rt.market.by_phone("+2609710009")
+    rt.market.verify_farmer(p["id"]); rt.step()
+    assert p["farmer_code"] in gw.inbox_of["+2609710009"][-1]
     assert "How much" in say(rt, gw, "+2609710009", "sell soya")
     assert say(rt, gw, "+2609710009", "4 bags").startswith("Check: 200 kg")   # pickup came from registration
     rt.market.add_participant("farmer", "No Place", "+2609710008")
     say(rt, gw, "+2609710008", "300kg dry")
     assert "Where should the truck" in gw.inbox_of["+2609710008"][-1]
     assert "pickup Batoka Junction" in say(rt, gw, "+2609710008", "Batoka Junction")
+
+
+def test_selling_code_from_another_phone():
+    rt, clock, gw = small_market()
+    clock.advance(90); rt.step()
+    pid = rt.market.add_participant("farmer", "Owner", "+2609710021", "Chikanta School")
+    code = rt.market.participant(pid)["farmer_code"]
+    reply = say(rt, gw, "+2609710099", f"{code.replace('-', '')} 4 bags dry")
+    assert "Replies go to the farmer's own phone" in reply            # the borrowed phone learns nothing
+    assert gw.inbox_of["+2609710021"][-1].startswith("Check: 200 kg")   # the owner confirms on their phone
+    assert rt.db.val("SELECT COUNT(*) FROM participants WHERE phone='+2609710099'") == 0
+
+
+def test_buyer_without_paid_subscription_cannot_bid():
+    rt, clock, gw = small_market()
+    rt.settings.billing.buyer_monthly_fee = 50
+    pid = rt.market.add_participant("buyer", "B", "+2609620001")
+    p = rt.market.participant(pid)
+    assert not rt.market.subscription_ok(p)
+    rt.market.extend_subscription(pid)
+    assert rt.market.subscription_ok(rt.market.participant(pid))
 
 
 def test_edit_and_cancel():
