@@ -828,6 +828,15 @@ class Market:
             self.send(b["phone"], f"{lead} Reply grade, kg and your top price, e.g. '{ex}'. It shapes the lots we auction "
                                   f"on {self.times(w)['round1_close']:%a}.", self.s.buy_channel)
 
+    def price_band(self, book: str) -> tuple[float, float] | None:
+        """Accepted bid range per kg: 60% to 140% of the fair-price estimate (exchange-style price band)."""
+        from .pricing import estimate
+        est = estimate(self).get("grades", {})
+        g = book[-1] if book.startswith("premium-") else "B"
+        if g not in est:
+            return None
+        return round(est[g]["price"] * 0.6, 2), round(est[g]["price"] * 1.4, 2)
+
     def _bid(self, p, f: dict) -> None:
         au = self.db.one("SELECT * FROM auctions WHERE status IN ('round1','round2') ORDER BY id DESC LIMIT 1")
         if not au:
@@ -849,6 +858,15 @@ class Market:
                                   f"so bids cannot be accepted. Contact the Dure operator.")
             self.alert(f"{p['name']} tried to bid without a paid subscription.", "warn")
             return
+        # pre-trade price band: a bid far from this week's fair-price range is taken only when sent twice
+        band = self.price_band(book)
+        if band and not (band[0] <= f["price"] <= band[1]):
+            key = f"bid_confirm:{p['id']}:{book}:{f['price']}"
+            if not self.db.flag(key):
+                self.db.set_flag(key, True, self.nows())
+                self.send(p["phone"], f"Your bid {money(f['price'])}/kg for {book} is far from this week's range "
+                                      f"({money(band[0])}-{money(band[1])}). If it is right, send the same bid again.")
+                return
         rnd = 1 if au["status"] == "round1" else 2
         self.db.x("INSERT INTO bids(auction_id,buyer_id,book,price,kg,round,created_at) VALUES(?,?,?,?,?,?,?)",
                   (au["id"], p["id"], book, f["price"], f["kg"], rnd, self.nows()))

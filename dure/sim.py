@@ -3,6 +3,8 @@ way real people might (including late answers, NO votes, no-shows and dishonest 
 Used for tests, demos and training the operator before going live."""
 from __future__ import annotations
 
+import json
+import math
 import random
 import re
 from dataclasses import dataclass, field
@@ -43,9 +45,11 @@ class Person:
 class Simulator:
     def __init__(self, seed: int = 7, start: datetime | None = None, db_path: str = ":memory:",
                  settings: Settings | None = None, farmers: int = 40, buyers: int = 4, drivers: int = 6,
-                 reference_price: float | None = None):
+                 reference_price: float | None = None, history_weeks: int = 0):
         self.rng = random.Random(seed)
         start = start or datetime(2026, 11, 9, 5, 0)   # a Monday, before intake opens
+        live_start = start
+        start = start - timedelta(weeks=history_weeks)
         self.clock = SimClock(start)
         self.gw = SimGateway()
         settings = settings or Settings()
@@ -84,7 +88,7 @@ class Simulator:
                 "confirms": r.random() < 0.9, "declares": r.random() < 0.9}))
         for i in range(drivers):
             phone = f"{cc}5{3000000 + i:07d}"
-            cap = self.rng.choice([10000, 15000, 20000]) if not self.coffee else self.rng.choice([2000, 3000, 5000])
+            cap = self.rng.choice([10000, 15000, 20000]) if not self.coffee else [3000, 5000, 8000][i % 3]
             pid = self.m.add_participant("driver", f"Driver {i + 1}", phone, capacity_kg=cap)
             r = random.Random(seed * 3000 + i)
             self.people.append(Person(pid, phone, "driver", rng=r, traits={"pin": self.m.issue_pin(pid),
@@ -93,6 +97,21 @@ class Simulator:
         pid = self.m.add_participant("inspector", "Intake inspector", f"{cc}50000001")
         self.people.append(Person(pid, f"{cc}50000001", "inspector", rng=random.Random(seed)))
         self.truth: dict[str, dict] = {}   # lot code -> real quality
+        # the driver database: truck, routes, usual rate (two drivers serve every village)
+        trucks = ["3 t pickup", "5 t truck", "8 t truck"] if self.coffee else ["10 t truck", "15 t truck", "20 t truck"]
+        for k, d in enumerate([p for p in self.people if p.role == "driver"]):
+            cap = self.m.participant(d.pid)["capacity_kg"]
+            routes = [] if k < 2 else sorted(self.rng.sample(P["villages"], 5))
+            self.rt.db.x("INSERT INTO driver_profiles(driver_id,truck,capacity_kg,routes,rate_per_kg,min_charge,days,base) "
+                         "VALUES(?,?,?,?,?,?,?,?)", (d.pid, trucks[k % 3], cap, json.dumps(routes),
+                                                     round(d.traits["rate"], 3), round(d.traits["rate"] * cap * 0.15, 0),
+                                                     json.dumps([3, 4, 5, 6] if k % 2 else []), self.rng.choice(P["villages"])))
+        if history_weeks:
+            # earlier weeks run with rules only, so the dashboard and the price estimate have a past
+            grader, model = self.m.grader, self.m.reader.coffee_model
+            self.m.grader, self.m.reader.coffee_model = None, None
+            self.run_until(live_start - timedelta(minutes=15), minutes=30)
+            self.m.grader, self.m.reader.coffee_model = grader, model
 
     # ------------------------------------------------------------------
     def say(self, p: Person, text: str, delay_min: int = 0) -> None:
@@ -170,8 +189,10 @@ class Simulator:
                                         "fm": r.uniform(0.3, 1.2) if t["honest"] else r.uniform(1.5, 3.5),
                                         "splits": r.uniform(4, 12), "shows": t["shows_up"], "pid": p.pid}
         elif p.role == "buyer":
-            if ("demand survey" in low or low.startswith("reminder: what")) and t["declares"] and not t.get("declared"):
-                t["declared"] = True
+            wk = re.search(r"\b(w\d+)\b", low)
+            if ("demand survey" in low or low.startswith("reminder: what")) and t["declares"] and wk \
+                    and t.get("declared") != wk.group(1):
+                t["declared"] = wk.group(1)
                 self.say(p, self.demand_text(p), r.randint(30, 900))
             elif "auction" in low and " open:" in low:
                 books = re.findall(r"(grade [abc]|blended) ([\d,]+) kg", low)
@@ -258,6 +279,11 @@ class Simulator:
     def step(self, minutes: int = 15, operator: bool = True) -> None:
         self.clock.advance(minutes)
         now = self.clock.now()
+        if now.weekday() == 0 and now.hour == 5 and now.minute < minutes:
+            # buyers post a new reference price every Monday (a random walk around the season's level)
+            self.ref = round(self.ref * math.exp(self.rng.gauss(0, 0.025)), 2)
+            self.rt.db.x("INSERT INTO market_prices(date,source,price,note) VALUES(?,?,?,?)",
+                         (now.strftime("%Y-%m-%d"), "Simulated buyer posted price", self.ref, "sim"))
         for p in self.people:
             due = [x for x in p.plans if x[0] <= now]
             p.plans = [x for x in p.plans if x[0] > now]

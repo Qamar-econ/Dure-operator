@@ -269,6 +269,7 @@ def test_buyer_conditions_but_no_blocking():
 # ---------------------------------------------------------------- trucks
 def test_truck_retender_then_alert_when_nobody_bids():
     s = Simulator(seed=7, drivers=2)
+    s.m.s.trucks.auto_book = False                # this test is about the open SMS tender
     for p in s.people:
         if p.role == "driver":
             p.traits["bids"] = False
@@ -281,6 +282,7 @@ def test_truck_retender_then_alert_when_nobody_bids():
 
 def test_driver_who_does_not_accept_is_replaced():
     s = Simulator(seed=7, drivers=4)
+    s.m.s.trucks.auto_book = False                # this test is about the open SMS tender
     for p in s.people:
         if p.role == "driver":
             p.traits["bids"] = True
@@ -529,3 +531,13 @@ def test_briefing_is_text_only_and_sees_no_sms():
     names = [p["name"] for p in s.rt.db.q("SELECT name FROM participants")]
     assert not any(n in seen["facts"] for n in names)                       # no personal data sent to the model
     assert "bags" not in seen["facts"]                                      # no SMS text either
+
+
+def test_trucks_are_booked_from_the_driver_database():
+    s = Simulator(seed=7, drivers=4)
+    s.run_until(datetime(2026, 11, 13, 7, 0))
+    db = s.rt.db
+    jobs = db.q("SELECT * FROM truck_jobs")
+    assert jobs and all(j["status"] in ("accepted", "picking", "delivered") for j in jobs)
+    assert db.q("SELECT * FROM decisions WHERE action='auto_book_truck'")
+    assert not db.q("SELECT * FROM truck_bids")          # booked directly, no open tender needed

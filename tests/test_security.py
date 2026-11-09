@@ -388,6 +388,7 @@ def test_relay_protocol_end_to_end():
 
 def test_manual_truck_and_weekly_report(tmp_path):
     s = Simulator(seed=7, drivers=2, db_path=str(tmp_path / "d.db"))
+    s.m.s.trucks.auto_book = False                # this test is about the open SMS tender
     for p in s.people:
         if p.role == "driver":
             p.traits["bids"] = False

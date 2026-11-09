@@ -105,6 +105,10 @@ class Operator:
                 self.m.verify_farmer(p["farmer_id"])
             else:
                 self.m.db.x("UPDATE participants SET active=0 WHERE id=?", (p["farmer_id"],))
+        elif act == "review_competition":
+            if approve:
+                for b in self.m.db.q("SELECT DISTINCT buyer_id FROM bids WHERE auction_id=?", (p["auction_id"],)):
+                    self.m.rep(b["buyer_id"], "competition_review", 0, f"auction {p['auction_id']}")
         elif act == "early_auction":
             if approve:
                 self._do("early_auction", {})
@@ -220,6 +224,8 @@ class Operator:
         return self.brain.propose(state)
 
     def tick(self, brain_props: list[dict] | None = None) -> None:
+        if self.m.db.flag("paused"):
+            return          # kill switch: the operator stopped all automatic decisions
         s = self.state()
         rules = self.rule_policy(s)
         ai = self.m.s.ai
@@ -242,6 +248,35 @@ class Operator:
         for p in acting:
             self.execute(p["action"], p.get("params", {}), p.get("reason", ""), p.get("source", "rules"), s)
         self.money_tick()
+        self.surveillance()
+
+    def surveillance(self) -> None:
+        """Market surveillance: signs of buyers colluding or one buyer dominating go to a person."""
+        m, db = self.m, self.m.db
+        for au in db.q("SELECT * FROM auctions WHERE status IN ('confirm','vote','done') ORDER BY id DESC LIMIT 3"):
+            if db.flag(f"surv:{au['id']}"):
+                continue
+            db.set_flag(f"surv:{au['id']}", True, m.nows())
+            bids = db.q("SELECT buyer_id, book, price, round FROM bids WHERE auction_id=?", (au["id"],))
+            flags = []
+            for book in {b["book"] for b in bids}:
+                top = {}
+                for b in bids:
+                    if b["book"] == book:
+                        top[b["buyer_id"]] = max(top.get(b["buyer_id"], 0), b["price"])
+                if len(top) >= 3 and len(set(top.values())) == 1:
+                    flags.append(f"{book}: all {len(top)} buyers bid exactly {money(next(iter(top.values())))}")
+            al = db.q("SELECT buyer_id, SUM(kg) kg FROM allocations WHERE auction_id=? AND dropped=0 GROUP BY buyer_id", (au["id"],))
+            tot = sum(a["kg"] for a in al)
+            if tot and len(al) >= 1 and max(a["kg"] for a in al) / tot > 0.8 and db.val(
+                    "SELECT COUNT(DISTINCT buyer_id) FROM bids WHERE auction_id=?", (au["id"],)) >= 2:
+                flags.append("one buyer won more than 80% of the volume")
+            if len(set(b["buyer_id"] for b in bids)) == 1 and bids:
+                flags.append("only one buyer bid")
+            if flags:
+                self.request_approval("review_competition", {"auction_id": au["id"]},
+                                      f"{m.auction_label(au)}: " + "; ".join(flags) + ". Check whether buyers coordinated; "
+                                      f"approve to note it on the buyers' records, reject if it is normal.")
 
     # ------------------------------------------------------------------ money and people: prepare, never move alone
     def money_tick(self) -> None:
