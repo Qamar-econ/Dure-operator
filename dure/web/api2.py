@@ -145,6 +145,7 @@ def register(app, ctx: dict) -> None:
                                                    "paid_this_week": round(paid_week, 2)},
                 "economics": ledger.economics(m)["weeks"][-6:], "tasks": tasks_list(limit=5), "journal": journal,
                 "alerts": alerts, "weather": db.flag("weather"),
+                "quality": registry.villages(m),
                 "people": {r["role"]: r["n"] for r in db.q("SELECT role, COUNT(*) n FROM participants WHERE active=1 GROUP BY role")}}
 
     # ---------------------------------------------------------------- deals

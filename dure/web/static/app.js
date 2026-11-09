@@ -6,7 +6,6 @@ let CSRF = "";
 let ST = null;               // /api/state: mode, clock, speed, tasks, phones, weather
 let ROUTE = ["today"];
 let timer = null;
-let PHONE = null;            // the open phone panel: {pid, timer}
 
 // ------------------------------------------------------------------ helpers
 function el(tag, attrs, ...kids) {
@@ -94,7 +93,7 @@ function table(cols, rows, opts = {}) {
 function panel(title, aside, ...kids) {
   return el("section", { class: "panel" }, title ? el("h3", {}, el("span", {}, title), aside ? el("span", { class: "muted" }, aside) : null) : null, ...kids);
 }
-function stopTimers() { clearInterval(timer); timer = null; if (PHONE) { clearInterval(PHONE.timer); } }
+function stopTimers() { clearInterval(timer); timer = null; closeDrawer(); }
 
 // ------------------------------------------------------------------ sign in and mode
 async function boot() {
@@ -113,7 +112,7 @@ async function switchMode(mode) {
   try { await api("/api/mode", { mode }); } catch (e) { toast(e.message, true); return; }
   stopTimers();
   document.body.replaceChildren(el("div", { class: "auth" }, el("div", { class: "auth-card" },
-    el("div", { class: "brand" }, el("img", { class: "mark", src: "/static/icon.svg", alt: "" }), "Dure"),
+    el("div", { class: "brand" }, el("img", { class: "mark", src: "/static/icon.svg", alt: "" })),
     el("h2", {}, mode === "sim" ? "Starting the simulation" : "Starting the live market"),
     el("p", { class: "muted" }, mode === "sim" ? "Dure is building three past weeks of simulated trading so the charts have a history. This takes about 15 seconds."
       : "Dure is restarting with the live market and the phones."))));
@@ -183,7 +182,6 @@ async function startApp() {
 
 async function loadState() {
   ST = await api("/api/state");
-  $("market-name").textContent = ST.market;
   document.querySelectorAll("#modeswitch button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === ST.mode)));
   $("pause").setAttribute("aria-pressed", String(ST.paused));
   $("pause").textContent = ST.paused ? "Resume market" : "Pause market";
@@ -248,16 +246,16 @@ function weekStrip(cal) {
   const start = dt(cal.start), end = dt(cal.end), span = end - start;
   const X = (s) => x0 + Math.max(0, Math.min(1, (dt(s) - start) / span)) * W;
   const lanes = { pool: 0, vote: 0, pickup: 0, pay: 0, survey: 1, auction: 1, confirm: 1, express: 1, truck: 2 };
-  const color = { pool: "#c9a66b", survey: "#8fa39a", auction: "#2f6b4f", confirm: "#5b8f73", vote: "#b7791f", truck: "#3e7cb1", pickup: "#7a4a33", pay: "#234f3b", express: "#b8322a" };
+  const color = { pool: "#d9a73e", survey: "#9aa9a3", auction: "#4e8b5c", confirm: "#6fa27c", vote: "#c98a2b", truck: "#2c4f57", pickup: "#6b4226", pay: "#2c4f57", express: "#a8452a" };
   const laneName = ["Farmers", "Buyers", "Trucks"];
   const now = dt(cal.now);
   const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "weekstrip", role: "img", "aria-label": "This week's market calendar" });
   cal.days.forEach((d, i) => {
     const x = i * W / 7;
-    g.append(svg("rect", { x, y: 0, width: W / 7, height: H, fill: i % 2 ? "#f7f9f6" : "#ffffff" }),
-      svg("text", { x: x + 8, y: 16, "font-size": 13, fill: "#44524a", "font-weight": 600 }, d.name));
+    g.append(svg("rect", { x, y: 0, width: W / 7, height: H, fill: i % 2 ? "#fbf6ec" : "#ffffff" }),
+      svg("text", { x: x + 8, y: 16, "font-size": 13, fill: "#5b5345", "font-weight": 600 }, d.name));
   });
-  laneName.forEach((n, i) => g.append(svg("text", { x: W - 6, y: 40 + i * 36, "font-size": 11, fill: "#9aa69e", "text-anchor": "end" }, n)));
+  laneName.forEach((n, i) => g.append(svg("text", { x: W - 6, y: 40 + i * 36, "font-size": 11, fill: "#a39b8a", "text-anchor": "end" }, n)));
   for (const b of cal.blocks) {
     const a = X(b.start), z = Math.max(X(b.end), a + 6), y = 28 + lanes[b.kind] * 36;
     const past = dt(b.end) < now, cur = dt(b.start) <= now && now < dt(b.end);
@@ -268,96 +266,225 @@ function weekStrip(cal) {
   }
   if (now >= start && now < end) {
     const x = X(cal.now);
-    g.append(svg("line", { x1: x, x2: x, y1: 20, y2: H - 4, stroke: "#b8322a", "stroke-width": 2 }),
-      svg("circle", { cx: x, cy: 22, r: 4, fill: "#b8322a" }),
-      svg("text", { x: Math.min(x + 6, W - 40), y: H - 6, "font-size": 12, fill: "#b8322a", "font-weight": 600 }, "now " + hm(cal.now)));
+    g.append(svg("line", { x1: x, x2: x, y1: 20, y2: H - 4, stroke: "#a8452a", "stroke-width": 2 }),
+      svg("circle", { cx: x, cy: 22, r: 4, fill: "#a8452a" }),
+      svg("text", { x: Math.min(x + 6, W - 40), y: H - 6, "font-size": 12, fill: "#a8452a", "font-weight": 600 }, "now " + hm(cal.now)));
   }
   const legend = el("div", { class: "legend", style: "margin-top:6px" }, [["pool", "Farmers offer"], ["survey", "Buyer survey"], ["auction", "Bidding"], ["vote", "Farmers decide"],
     ["truck", "Trucks"], ["pickup", "Pickup & check"], ["pay", "Payments"], ["express", "Express deal"]].map(([k, l]) => el("span", {}, el("i", { style: `background:${color[k]}` }), l)));
   return el("div", {}, g, legend);
 }
 
+// ------------------------------------------------------------------ chart kit
+// Grade colours (validated: CVD and normal-vision separation pass; gold has low contrast, so every
+// grade mark carries its letter or a legend). Text never wears a data colour.
+const GC = { A: "#3a8a4c", B: "#d0951c", C: "#9c4a28", any: "#8a9a94" };
+const INK = "#1f3a40", INK2 = "#5b5345", MUTED = "#7b7466", GRID = "#ece4d4", SURF = "#fffdf8";
+const ACCENT = "#2c4f57", WARM = "#a8452a";
+let TIP = null;
+function tipShow(e, text) {
+  if (!TIP) { TIP = el("div", { class: "tip", role: "tooltip" }); document.body.append(TIP); }
+  TIP.replaceChildren(...String(text).split("\n").map((l, i) => i ? el("div", {}, l) : el("b", {}, l)));
+  TIP.style.display = "block";
+  const x = Math.min(e.clientX + 14, window.innerWidth - TIP.offsetWidth - 10), y = Math.max(8, e.clientY - TIP.offsetHeight - 12);
+  TIP.style.left = x + "px"; TIP.style.top = y + "px";
+}
+function tipHide() { if (TIP) TIP.style.display = "none"; }
+document.addEventListener("mousemove", (e) => { const t = e.target.closest && e.target.closest("[data-tip]"); if (t) tipShow(e, t.getAttribute("data-tip")); else tipHide(); });
+// a bar with a 4px rounded data-end and a square base (vertical: grows up from y0; horizontal: grows right from x0)
+function colPath(x, y0, w, h, r = 4) {
+  if (h <= 0) return ""; r = Math.min(r, w / 2, h);
+  return `M${x},${y0}V${y0 - h + r}Q${x},${y0 - h} ${x + r},${y0 - h}H${x + w - r}Q${x + w},${y0 - h} ${x + w},${y0 - h + r}V${y0}Z`;
+}
+function barPath(x0, y, len, t, r = 4) {
+  if (len <= 0) return ""; r = Math.min(r, t / 2, len);
+  return `M${x0},${y}H${x0 + len - r}Q${x0 + len},${y} ${x0 + len},${y + r}V${y + t - r}Q${x0 + len},${y + t} ${x0 + len - r},${y + t}H${x0}Z`;
+}
+function niceMax(v) { if (!v) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p; return 10 * p; }
+const compact = (v) => v >= 10000 ? Math.round(v / 1000) + "K" : Math.round(v).toLocaleString("en");
+
+function sparkline(vals, color = ACCENT, w = 96, h = 28) {
+  const pts = vals.map((v, i) => [i, v]).filter(p => p[1] !== null && p[1] !== undefined);
+  if (pts.length < 2) return null;
+  const lo = Math.min(...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1])), n = vals.length - 1;
+  const X = (i) => 3 + i / n * (w - 6), Y = (v) => h - 4 - (hi === lo ? 0.5 : (v - lo) / (hi - lo)) * (h - 8);
+  const last = pts[pts.length - 1];
+  return svg("svg", { viewBox: `0 0 ${w} ${h}`, width: w, height: h, class: "spark", "aria-hidden": "true" },
+    svg("polyline", { points: pts.map(p => `${X(p[0])},${Y(p[1])}`).join(" "), fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }),
+    svg("circle", { cx: X(last[0]), cy: Y(last[1]), r: 3.5, fill: color, stroke: SURF, "stroke-width": 2 }));
+}
+// stat tile: value, label, change against last week, sparkline
+function statTile(value, label, series, fmt, goodUp = true) {
+  const s = (series || []).filter(v => v !== null && v !== undefined);
+  let delta = null;
+  if (s.length >= 2 && s[s.length - 2]) {
+    const d = s[s.length - 1] / s[s.length - 2] - 1, up = d > 0.005, down = d < -0.005;
+    delta = el("span", { class: "delta " + (up ? (goodUp ? "up" : "down") : down ? (goodUp ? "down" : "up") : "") },
+      (up ? "▲ " : down ? "▼ " : "") + (up || down ? Math.abs(Math.round(d * 100)) + "%" : "same") + " on last week");
+  }
+  return el("div", { class: "stat" }, el("div", { class: "lab" }, label), el("div", { class: "row", style: "gap:12px;align-items:flex-end" },
+    el("div", { class: "fig" }, value), series ? sparkline(series) : null), delta);
+}
+
+// bullet chart per grade: what farmers offered (bar) against what buyers asked for (marker)
 function supplyDemand(pool) {
-  // mirrored bars per grade: what farmers offered (left) and what buyers asked for (right)
-  const rows = ["A", "B", "C", "any"].map(gr => ({ g: gr, s: gr === "any" ? 0 : (pool.supply[gr] || 0), d: (pool.demand[gr] || {}).kg || 0,
-    top: (pool.demand[gr] || {}).top_price, buyers: (pool.demand[gr] || {}).buyers || 0 }));
-  const max = Math.max(1, ...rows.map(r => Math.max(r.s, r.d)));
-  const W = 640, rowH = 40, H = rows.length * rowH + 30, mid = 320, half = 230;
-  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Coffee offered and buyer demand by grade" });
-  g.append(svg("text", { x: mid - 12, y: 14, "text-anchor": "end", "font-size": 12, fill: "#6b786f" }, "offered by farmers"),
-    svg("text", { x: mid + 12, y: 14, "font-size": 12, fill: "#6b786f" }, "asked for by buyers"));
-  const col = { A: "#2f6b4f", B: "#c9a66b", C: "#8a5a44", any: "#8fa39a" };
+  const rows = ["A", "B", "C"].map(g => ({ g, s: pool.supply[g] || 0, d: (pool.demand[g] || {}).kg || 0, top: (pool.demand[g] || {}).top_price, n: (pool.demand[g] || {}).buyers || 0 }));
+  const mix = (pool.demand.any || {});
+  const max = niceMax(Math.max(1, ...rows.map(r => Math.max(r.s, r.d)), mix.kg || 0));
+  const W = 620, L = 64, R = 150, rowH = 46, H = rows.length * rowH + 34, x = (v) => L + v / max * (W - L - R);
+  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Coffee offered by farmers against buyer demand, by grade" });
+  [0, 0.25, 0.5, 0.75, 1].forEach(f => g.append(svg("line", { x1: x(max * f), x2: x(max * f), y1: 6, y2: H - 22, stroke: GRID, "stroke-width": 1 }),
+    svg("text", { x: x(max * f), y: H - 6, "text-anchor": "middle", "font-size": 11, fill: MUTED }, compact(max * f) + (f === 1 ? " kg" : ""))));
   rows.forEach((r, i) => {
-    const y = 24 + i * rowH, ws = r.s / max * half, wd = r.d / max * half;
-    g.append(svg("rect", { x: mid - 8 - ws, y, width: ws, height: 24, rx: 5, fill: col[r.g] }),
-      svg("rect", { x: mid + 8, y, width: wd, height: 24, rx: 5, fill: col[r.g], opacity: 0.45 }),
-      svg("text", { x: mid, y: y + 16, "text-anchor": "middle", "font-size": 13, "font-weight": 600, fill: "#1d2a23" }, r.g === "any" ? "mix" : r.g),
-      r.s ? svg("text", { x: mid - 14 - ws, y: y + 16, "text-anchor": "end", "font-size": 13, fill: "#1d2a23" }, kg(r.s)) : null,
-      r.d ? svg("text", { x: mid + 14 + wd, y: y + 16, "font-size": 13, fill: "#1d2a23" },
-        `${kg(r.d)}${r.top ? ", up to " + money(r.top) : ""}${r.buyers ? ` (${r.buyers} buyer${r.buyers > 1 ? "s" : ""})` : ""}`) : null);
+    const y = 12 + i * rowH;
+    const tip = `Grade ${r.g}\n${kg(r.s)} offered\n${r.d ? `${kg(r.d)} asked for by ${r.n} buyer${r.n > 1 ? "s" : ""}${r.top ? ", up to " + money(r.top) + "/kg" : ""}` : "no buyer asked for this grade"}`;
+    g.append(svg("g", { "data-tip": tip },
+      svg("rect", { x: 0, y: y - 6, width: W, height: rowH - 4, fill: "transparent" }),
+      svg("text", { x: 0, y: y + 15, "font-size": 14, fill: INK, "font-weight": 600 }, "Grade " + r.g),
+      svg("rect", { x: L, y: y + 2, width: W - L - R, height: 18, rx: 4, fill: "#f4eee2" }),
+      svg("path", { d: barPath(L, y + 2, x(r.s) - L, 18), fill: GC[r.g] }),
+      r.d ? svg("g", {}, svg("line", { x1: x(r.d), x2: x(r.d), y1: y - 3, y2: y + 25, stroke: INK, "stroke-width": 2.5, "stroke-linecap": "round" })) : null,
+      svg("text", { x: W - R + 10, y: y + 10, "font-size": 13, fill: INK, "font-weight": 600 }, kg(r.s)),
+      svg("text", { x: W - R + 10, y: y + 26, "font-size": 12, fill: MUTED }, r.d ? `${compact(r.d)} kg wanted` : "not asked for")));
+  });
+  return el("div", {}, g, el("div", { class: "legend" }, el("span", {}, el("i", { class: "sw-bar" }), "offered by farmers"),
+    el("span", {}, el("i", { class: "sw-tick" }), "asked for by buyers"), mix.kg ? el("span", {}, `${kg(mix.kg)} wanted as a mixed lot${mix.top_price ? ", up to " + money(mix.top_price) : ""}`) : null));
+}
+// one whole split into a few parts: tall segmented bar with labels where they fit
+function segBar(parts, total, unit) {
+  const W = 620, H = 44, gap = 2, tot = total || parts.reduce((a, p) => a + p.v, 0) || 1;
+  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img" });
+  let x = 0;
+  parts.filter(p => p.v > 0).forEach((p, i, arr) => {
+    const w = p.v / tot * (W - gap * (arr.length - 1));
+    const lab = `${p.label} ${unit === "kg" ? compact(p.v) + " kg" : p.v}`;
+    g.append(svg("g", { "data-tip": `${p.label}\n${unit === "kg" ? kg(p.v) : p.v + " " + (unit || "")} (${Math.round(p.v / tot * 100)}%)` },
+      svg("rect", { x, y: 0, width: Math.max(1, w), height: H, rx: 4, fill: p.color }),
+      w > lab.length * 7.4 + 16 ? svg("text", { x: x + 10, y: H / 2 + 5, "font-size": 13, fill: p.dark ? INK : "#fff", "font-weight": 600 }, lab) : null));
+    x += w + gap;
   });
   return g;
 }
-
-function priceBands(est, reference) {
+function priceBands(est) {
   const gs = Object.entries(est.grades || {});
   if (!gs.length) return el("p", { class: "muted" }, "No prices yet: enter a reference price in Settings.");
-  const lo = Math.min(...gs.map(([, e]) => e.low), reference || Infinity) * 0.95, hi = Math.max(...gs.map(([, e]) => e.high), reference || 0) * 1.05;
-  const W = 320, H = gs.length * 50 + 10, x = (v) => 34 + (v - lo) / (hi - lo) * (W - 60);
-  const col = { A: "#2f6b4f", B: "#c9a66b", C: "#8a5a44" };
-  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Fair price estimate by grade" });
+  const lo = Math.min(...gs.map(([, e]) => e.low)) * 0.97, hi = Math.max(...gs.map(([, e]) => e.high)) * 1.02;
+  const W = 340, H = gs.length * 44 + 24, L = 70, x = (v) => L + (v - lo) / (hi - lo) * (W - L - 16);
+  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Fair price estimate by grade with its range" });
+  const ticks = [lo, (lo + hi) / 2, hi];
+  ticks.forEach(t => g.append(svg("line", { x1: x(t), x2: x(t), y1: 4, y2: H - 18, stroke: GRID }), svg("text", { x: x(t), y: H - 4, "text-anchor": "middle", "font-size": 11, fill: MUTED }, money(t))));
   gs.forEach(([gr, e], i) => {
-    const y = 14 + i * 46;
-    g.append(svg("text", { x: 0, y: y + 14, "font-size": 15, "font-weight": 600, fill: col[gr] }, gr),
-      svg("line", { x1: 40, x2: W - 20, y1: y + 10, y2: y + 10, stroke: "#eef1ec", "stroke-width": 2 }),
-      svg("rect", { x: x(e.low), y: y + 3, width: Math.max(4, x(e.high) - x(e.low)), height: 14, rx: 7, fill: col[gr], opacity: 0.25 }),
-      svg("circle", { cx: x(e.price), cy: y + 10, r: 7, fill: col[gr] }, svg("title", {}, `${money(e.low)} to ${money(e.high)}\n` + e.why.join("\n"))),
-      svg("text", { x: x(e.price), y: y + 36, "text-anchor": "middle", "font-size": 16, fill: "#1d2a23", "font-weight": 600 }, money(e.price)));
+    const y = 14 + i * 44;
+    g.append(svg("g", { "data-tip": `Grade ${gr}: about ${money(e.price)}/kg\nlikely ${money(e.low)} to ${money(e.high)}\n` + e.why.join("\n") },
+      svg("rect", { x: 0, y: y - 12, width: W, height: 40, fill: "transparent" }),
+      svg("text", { x: 0, y: y + 5, "font-size": 15, fill: INK, "font-weight": 600 }, money(e.price)),
+      svg("text", { x: 0, y: y + 20, "font-size": 11.5, fill: MUTED }, "grade " + gr),
+      svg("line", { x1: x(e.low), x2: x(e.high), y1: y, y2: y, stroke: GC[gr], "stroke-width": 8, "stroke-linecap": "round", opacity: 0.28 }),
+      svg("circle", { cx: x(e.price), cy: y, r: 6, fill: GC[gr], stroke: SURF, "stroke-width": 2 })));
   });
   return g;
 }
-
-function trendChart(weeks) {
-  const rows = weeks.filter(w => w.offered_kg || w.sold_kg);
-  if (!rows.length) return el("p", { class: "muted" }, "The first week's trades will show here.");
-  const W = 640, H = 210, L = 46, R = 46, B = 26, T = 12, bw = (W - L - R) / rows.length;
-  const kmax = Math.max(...rows.map(r => r.offered_kg)) * 1.1 || 1;
-  const ps = rows.flatMap(r => [r.avg_price, r.reference]).filter(v => v);
-  const pmin = Math.min(...ps) * 0.92, pmax = Math.max(...ps) * 1.05;
-  const yk = (v) => H - B - v / kmax * (H - B - T), yp = (v) => H - B - (v - pmin) / (pmax - pmin || 1) * (H - B - T);
-  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Coffee offered and sold, and price paid, by week" });
-  rows.forEach((r, i) => {
-    const x = L + i * bw;
-    g.append(svg("rect", { x: x + bw * 0.18, y: yk(r.offered_kg), width: bw * 0.64, height: H - B - yk(r.offered_kg), fill: "#eadbbd", rx: 4 },
-      svg("title", {}, `${r.week}: ${kg(r.offered_kg)} offered, ${kg(r.sold_kg)} sold`)),
-      svg("rect", { x: x + bw * 0.18, y: yk(r.sold_kg), width: bw * 0.64, height: H - B - yk(r.sold_kg), fill: "#c9a66b", rx: 4 }),
-      svg("text", { x: x + bw / 2, y: H - 8, "text-anchor": "middle", "font-size": 12, fill: "#6b786f" }, r.week));
+// time series on one axis with a crosshair; series = [{key,label,color,emph}]
+function lineChart(rows, series, fmt, opts = {}) {
+  const pts = rows.filter(r => series.some(s => r[s.key] !== null && r[s.key] !== undefined));
+  if (pts.length < 2) return el("p", { class: "muted" }, opts.empty || "Shows after two weeks of trading.");
+  const vals = pts.flatMap(r => series.map(s => r[s.key])).filter(v => v !== null && v !== undefined);
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo) * 0.25 || hi * 0.1 || 1; lo = Math.max(0, lo - pad); hi += pad * 0.6;
+  if (opts.zero) lo = 0;
+  const W = opts.w || 440, H = opts.h || 190, L = 50, R = 62, T = 10, B = 24;
+  const X = (i) => L + i / (pts.length - 1) * (W - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": opts.label || "" });
+  for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3; g.append(svg("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: GRID }), svg("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end", "font-size": 11, fill: MUTED }, fmt(v))); }
+  pts.forEach((r, i) => g.append(svg("text", { x: X(i), y: H - 6, "text-anchor": "middle", "font-size": 11, fill: MUTED }, r.week)));
+  for (const s of series) {
+    const p = pts.map((r, i) => r[s.key] !== null && r[s.key] !== undefined ? [X(i), Y(r[s.key])] : null).filter(Boolean);
+    if (!p.length) continue;
+    if (s.area) g.append(svg("path", { d: `M${p[0][0]},${Y(lo)} L` + p.map(q => q.join(",")).join(" L") + ` L${p[p.length - 1][0]},${Y(lo)} Z`, fill: s.color, opacity: 0.1 }));
+    g.append(svg("polyline", { points: p.map(q => q.join(",")).join(" "), fill: "none", stroke: s.color, "stroke-width": s.emph ? 2.5 : 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    const last = p[p.length - 1], lv = [...pts].reverse().find(r => r[s.key] !== null && r[s.key] !== undefined)[s.key];
+    g.append(svg("circle", { cx: last[0], cy: last[1], r: 4.5, fill: s.color, stroke: SURF, "stroke-width": 2 }),
+      svg("text", { x: last[0] + 9, y: last[1] + 4, "font-size": 12.5, fill: s.emph ? INK : INK2, "font-weight": s.emph ? 600 : 400 }, fmt(lv)));
+  }
+  // crosshair hover: one band per week
+  const cross = svg("line", { x1: 0, x2: 0, y1: T, y2: H - B, stroke: INK2, "stroke-width": 1, opacity: 0 });
+  g.append(cross);
+  pts.forEach((r, i) => g.append(svg("rect", { x: X(i) - (W - L - R) / (pts.length - 1) / 2, y: T, width: (W - L - R) / (pts.length - 1), height: H - T - B, fill: "transparent",
+    "data-tip": `${r.week}\n` + series.map(s => `${s.label}: ${r[s.key] === null || r[s.key] === undefined ? "-" : fmt(r[s.key])}`).join("\n"),
+    onmouseenter: () => { cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("opacity", 0.5); }, onmouseleave: () => cross.setAttribute("opacity", 0) })));
+  return el("div", {}, g, series.length > 1 ? el("div", { class: "legend" }, series.map(s => el("span", {}, el("i", { style: `background:${s.color}` }), s.label))) : null);
+}
+// columns: offered (wash) with sold (solid) in front, one axis
+function volumeColumns(rows) {
+  const pts = rows.filter(r => r.offered_kg || r.sold_kg);
+  if (!pts.length) return el("p", { class: "muted" }, "Shows after the first week.");
+  const max = niceMax(Math.max(...pts.map(r => r.offered_kg)));
+  const W = 440, H = 190, L = 46, R = 10, T = 10, B = 24, band = (W - L - R) / pts.length, bw = Math.min(22, band * 0.32);
+  const Y = (v) => T + (1 - v / max) * (H - T - B), y0 = Y(0);
+  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Coffee offered and sold by week" });
+  for (let k = 0; k <= 3; k++) { const v = max * k / 3; g.append(svg("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: GRID }), svg("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end", "font-size": 11, fill: MUTED }, compact(v))); }
+  pts.forEach((r, i) => {
+    const cx = L + band * i + band / 2;
+    g.append(svg("g", { "data-tip": `${r.week}\n${kg(r.offered_kg)} offered\n${kg(r.sold_kg)} sold (${r.offered_kg ? Math.round(r.sold_kg / r.offered_kg * 100) : 0}%)\n${r.farmers} farmers` },
+      svg("rect", { x: cx - band / 2, y: T, width: band, height: H - T - B, fill: "transparent" }),
+      svg("path", { d: colPath(cx - bw - 1, y0, bw, y0 - Y(r.offered_kg)), fill: "#e9d9b4" }),
+      svg("path", { d: colPath(cx + 1, y0, bw, y0 - Y(r.sold_kg)), fill: ACCENT }),
+      svg("text", { x: cx, y: H - 6, "text-anchor": "middle", "font-size": 11, fill: MUTED }, r.week)));
   });
-  const line = (key, color, dash) => {
-    const pts = rows.map((r, i) => r[key] ? [L + i * bw + bw / 2, yp(r[key])] : null).filter(Boolean);
-    if (pts.length < 1) return null;
-    return svg("g", {}, svg("polyline", { points: pts.map(p => p.join(",")).join(" "), fill: "none", stroke: color, "stroke-width": 2.5, "stroke-dasharray": dash || null }),
-      pts.map(p => svg("circle", { cx: p[0], cy: p[1], r: 3.5, fill: color })));
-  };
-  g.append(line("reference", "#8fa39a", "5 4"), line("avg_price", "#2f6b4f"));
-  g.append(svg("text", { x: 4, y: T + 8, "font-size": 11, fill: "#9aa69e" }, kg(kmax / 1.1)),
-    svg("text", { x: W - 4, y: yp(pmax) + 10, "font-size": 11, fill: "#2f6b4f", "text-anchor": "end" }, money(pmax)),
-    svg("text", { x: W - 4, y: yp(pmin), "font-size": 11, fill: "#2f6b4f", "text-anchor": "end" }, money(pmin)));
-  return el("div", {}, g, el("div", { class: "legend" }, el("span", {}, el("i", { style: "background:#eadbbd" }), "offered"),
-    el("span", {}, el("i", { style: "background:#c9a66b" }), "sold"), el("span", {}, el("i", { style: "background:#2f6b4f" }), "average price paid to farmers"),
-    el("span", {}, el("i", { style: "background:#8fa39a" }), "reference price")));
+  const last = pts[pts.length - 1], lx = L + band * (pts.length - 1) + band / 2;
+  if (last.sold_kg) g.append(svg("text", { x: lx + 1 + bw / 2, y: Y(last.sold_kg) - 6, "text-anchor": "middle", "font-size": 12, fill: INK, "font-weight": 600 }, compact(last.sold_kg)));
+  return el("div", {}, g, el("div", { class: "legend" }, el("span", {}, el("i", { style: "background:#e9d9b4" }), "offered"), el("span", {}, el("i", { style: `background:${ACCENT}` }), "sold")));
+}
+// net result per week around zero (diverging: above = income covers costs)
+function netColumns(weeks, W = 1000) {
+  const rows = weeks.filter(w => w.fees || w.sms);
+  if (!rows.length) return el("p", { class: "muted" }, "Shows once deals have been invoiced.");
+  const ext = niceMax(Math.max(1, ...rows.map(r => Math.abs(r.net))));
+  const H = W > 700 ? 190 : 180, L = 62, R = 12, T = 10, B = 24, band = (W - L - R) / rows.length, bw = 22;
+  const Y = (v) => T + (1 - (v + ext) / (2 * ext)) * (H - T - B), y0 = Y(0);
+  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Dure's weekly result: income minus SMS cost" });
+  [-ext, 0, ext].forEach(v => g.append(svg("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: v === 0 ? "#cfc5b1" : GRID }), svg("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end", "font-size": 11, fill: MUTED }, money(v))));
+  rows.forEach((r, i) => {
+    const cx = L + band * i + band / 2, h = Math.abs(y0 - Y(r.net));
+    const d = r.net >= 0 ? colPath(cx - bw / 2, y0, bw, h) : `M${cx - bw / 2},${y0}V${y0 + h - 4}Q${cx - bw / 2},${y0 + h} ${cx - bw / 2 + 4},${y0 + h}H${cx + bw / 2 - 4}Q${cx + bw / 2},${y0 + h} ${cx + bw / 2},${y0 + h - 4}V${y0}Z`;
+    g.append(svg("g", { "data-tip": `${r.week}\nincome ${money(r.fees + r.subscriptions)} (fees ${money(r.fees)})\nSMS ${r.sms} = ${money(r.sms_cost)}\nresult ${money(r.net)}` },
+      svg("rect", { x: cx - band / 2, y: T, width: band, height: H - T - B, fill: "transparent" }),
+      svg("path", { d, fill: r.net >= 0 ? "#3a8a4c" : WARM }),
+      svg("text", { x: cx, y: H - 6, "text-anchor": "middle", "font-size": 11, fill: MUTED }, r.week)));
+  });
+  const net = rows.reduce((a, r) => a + r.net, 0);
+  return el("div", {}, g, el("div", { class: "small muted" }, `Over ${rows.length} weeks: ${money(net)} after SMS costs. Hover a week for income and costs.`));
+}
+// heatmap: grade C share by village and week (sequential, one hue)
+function qualityHeat(rows) {
+  const vill = [...new Set(rows.map(r => r.village))].sort(), weeks = [...new Set(rows.map(r => r.week))].sort().slice(-6);
+  if (!vill.length || !weeks.length) return el("p", { class: "muted" }, "Shows after the first intake checks.");
+  const ramp = ["#fbf3ea", "#f2d6c4", "#e3ab8c", "#c97a57", "#a8452a"];
+  const cell = (v) => v === null || v === undefined ? "#f6f1e7" : ramp[Math.min(4, Math.floor(v / 20))];
+  const W = 1000, L = 170, cw = Math.min(120, (W - L) / weeks.length), ch = 28, H = vill.length * ch + 24;
+  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Share of grade C lots by village and week" });
+  weeks.forEach((w, j) => g.append(svg("text", { x: L + j * cw + cw / 2, y: 12, "text-anchor": "middle", "font-size": 11.5, fill: MUTED }, w)));
+  vill.forEach((v, i) => {
+    g.append(svg("text", { x: L - 10, y: 20 + i * ch + 17, "text-anchor": "end", "font-size": 12.5, fill: INK2 }, v));
+    weeks.forEach((w, j) => {
+      const r = rows.find(x => x.village === v && x.week === w), val = r ? r.grade_C_pct : null;
+      g.append(svg("g", { "data-tip": `${v}, ${w}\n` + (r ? `${val === null ? "no lots checked" : val + "% of checked lots were grade C"}\n${r.offers} offers, ${kg(r.kg)}${r.photo_C_pct !== null ? `\n${r.photo_C_pct}% of photos looked like C` : ""}` : "no offers") },
+        svg("rect", { x: L + j * cw + 1, y: 20 + i * ch + 1, width: cw - 2, height: ch - 2, rx: 4, fill: cell(val) }),
+        val !== null && val !== undefined ? svg("text", { x: L + j * cw + cw / 2, y: 20 + i * ch + 17, "text-anchor": "middle", "font-size": 11.5, fill: val >= 60 ? "#fff" : INK }, val + "%") : null));
+    });
+  });
+  return el("div", {}, g, el("div", { class: "legend" }, el("span", {}, "grade C share"), ramp.map((c, k) => el("span", {}, el("i", { style: `background:${c}` }), `${k * 20}${k === 4 ? "+" : "-" + (k * 20 + 19)}%`))));
 }
 
-function weatherIcon(kind, night) {
-  const g = svg("svg", { viewBox: "0 0 120 120", width: 110, height: 110, role: "img", "aria-label": kind });
+function weatherIcon(kind, night, size = 84) {
+  const g = svg("svg", { viewBox: "0 0 120 120", width: size, height: size, role: "img", "aria-label": kind, class: size < 50 ? "still" : "" });
   if (kind === "sun") {
     if (night) g.append(svg("path", { d: "M74 30a34 34 0 1 0 18 52a28 28 0 1 1-18-52z", fill: "#f0d58a" }));
     else g.append(svg("g", { class: "sunrays" }, Array.from({ length: 8 }, (_, i) => svg("rect", { x: 57, y: 14, width: 6, height: 16, rx: 3, fill: "#f2b84b", transform: `rotate(${i * 45} 60 60)` }))),
       svg("circle", { cx: 60, cy: 60, r: 22, fill: "#f6c445" }));
   } else {
     if (kind === "cloud") g.append(svg("circle", { cx: 40, cy: 44, r: 16, fill: "#f6c445", opacity: night ? 0 : 1 }));
-    g.append(svg("g", { class: "cloud" }, svg("path", { d: "M30 78a18 18 0 0 1 4-35a24 24 0 0 1 45-6a17 17 0 0 1 12 33z", fill: kind === "storm" ? "#8e9aa6" : "#c8d3dc" })));
-    if (kind === "rain" || kind === "storm") g.append(svg("g", {}, [42, 56, 70, 84].map(x => svg("line", { class: "drop", x1: x, x2: x - 4, y1: 84, y2: 96, stroke: "#3e7cb1", "stroke-width": 3, "stroke-linecap": "round" }))));
+    g.append(svg("g", { class: "cloud" }, svg("path", { d: "M30 78a18 18 0 0 1 4-35a24 24 0 0 1 45-6a17 17 0 0 1 12 33z", fill: kind === "storm" ? "#8c979c" : "#d6dde0" })));
+    if (kind === "rain" || kind === "storm") g.append(svg("g", {}, [42, 56, 70, 84].map(x => svg("line", { class: "drop", x1: x, x2: x - 4, y1: 84, y2: 96, stroke: "#2c4f57", "stroke-width": 3, "stroke-linecap": "round" }))));
     if (kind === "storm") g.append(svg("path", { class: "bolt", d: "M62 80l-8 16h8l-4 14l14-20h-8l6-10z", fill: "#f2b84b" }));
   }
   return g;
@@ -365,13 +492,35 @@ function weatherIcon(kind, night) {
 function weatherPanel(w) {
   if (!w) return panel("Weather", "", el("p", { class: "muted" }, ST.mode === "sim" ? "The forecast appears once the simulated clock runs." :
     "Turn on the weather service in Settings, Network, to see the forecast for the market."));
-  const n = w.now;
-  return panel("Weather", w.source,
-    el("div", { class: "weather" }, weatherIcon(n.kind, n.night),
-      el("div", {}, el("div", { class: "now" }, n.temp !== null && n.temp !== undefined ? Math.round(n.temp) + "°" : ""),
-        el("div", {}, cap(n.text)), w.rain_soon ? el("div", { class: "tag warn" }, "Heavy rain likely within 48 h: lots at risk get storage advice") : null)),
-    el("div", { class: "wdays" }, w.days.map(d => el("div", { class: "wday" + (d.rain_prob >= 60 ? " wet" : "") },
-      el("b", {}, DAYS[(new Date(d.date).getDay() + 6) % 7]), `${Math.round(d.tmax)}° / ${Math.round(d.tmin)}°`, el("div", {}, `rain ${d.rain_prob}%`)))));
+  const n = w.now, hours = (w.hours || []).slice(0, 24);
+  // hourly temperature with rain chance underneath, like a phone weather card
+  let hourly = null;
+  if (hours.length > 3) {
+    const W = 300, H = 110, tl = Math.min(...hours.map(h => h.temp)) - 1, th = Math.max(...hours.map(h => h.temp)) + 1;
+    const X = (i) => 12 + i / (hours.length - 1) * (W - 24), Y = (t) => 18 + (1 - (t - tl) / (th - tl)) * 34;
+    const line = hours.map((h, i) => `${X(i)},${Y(h.temp)}`).join(" ");
+    hourly = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Temperature and rain chance, next 24 hours" },
+      svg("path", { d: `M${X(0)},56 L${line.replace(/ /g, " L")} L${X(hours.length - 1)},56 Z`, fill: "#e4b64c", opacity: 0.18 }),
+      svg("polyline", { points: line, fill: "none", stroke: "#c98a2b", "stroke-width": 2, "stroke-linejoin": "round" }),
+      hours.map((h, i) => svg("g", { "data-tip": `${h.t}
+${Math.round(h.temp)}°, rain ${h.rain}%` },
+        svg("rect", { x: X(i) - 6, y: 0, width: 12, height: H, fill: "transparent" }),
+        svg("rect", { x: X(i) - 3, y: 94 - h.rain / 100 * 28, width: 6, height: Math.max(1, h.rain / 100 * 28), rx: 2, fill: "#2c4f57", opacity: 0.3 + h.rain / 200 }),
+        i % 6 === 0 ? svg("text", { x: X(i), y: Y(h.temp) - 7, "text-anchor": "middle", "font-size": 12, fill: INK }, Math.round(h.temp) + "°") : null,
+        i % 6 === 0 ? svg("text", { x: X(i), y: H - 1, "text-anchor": "middle", "font-size": 11, fill: MUTED }, h.t) : null)));
+  }
+  return el("section", { class: "panel wx" },
+    el("div", { class: "wx-top" }, weatherIcon(n.kind, n.night),
+      el("div", {}, el("div", { class: "now" }, n.temp !== null && n.temp !== undefined ? Math.round(n.temp) + "°C" : ""),
+        el("div", { class: "muted" }, cap(n.text) + (n.wind ? `, wind ${Math.round(n.wind)} km/h` : ""))),
+      el("div", { class: "wx-where" }, el("b", {}, "Weather"), el("div", { class: "small muted" }, w.source === "simulated weather" ? "simulated" : "Letefoho, Ermera"))),
+    w.rain_soon ? el("div", { class: "wx-alert" }, "Heavy rain likely in the next 48 hours. Lots at risk get storage advice; Dure may suggest an express deal.") : null,
+    hourly,
+    el("div", { class: "wdays" }, w.days.map(d => el("div", { class: "wday" + (d.rain_prob >= 60 ? " wet" : ""), "data-tip": `${d.date}
+${Math.round(d.tmax)}° / ${Math.round(d.tmin)}°
+rain chance ${d.rain_prob}%, ${d.rain_mm} mm` },
+      el("b", {}, DAYS[(new Date(d.date).getDay() + 6) % 7]), weatherIcon(d.kind, false, 30), el("div", {}, `${Math.round(d.tmax)}° ${Math.round(d.tmin)}°`),
+      el("div", { class: "small" }, d.rain_prob + "%")))));
 }
 function dots(stage) { return el("div", { class: "dots", "aria-hidden": "true" }, Array.from({ length: 9 }, (_, i) => el("i", { class: i < stage ? "done" : i === stage ? "now" : "" }))); }
 
@@ -396,25 +545,32 @@ function sayNow(h) {
 const PAGES_today = async function () {
   const h = await api("/api/home");
   const cal = h.calendar, pool = h.pool;
-  const kpis = el("div", { class: "kpis" },
-    pool ? [kpi(kg(Object.values(pool.supply).reduce((a, b) => a + b, 0)), "in this week's pool"),
-      kpi(n0(Object.values(pool.demand).reduce((a, d) => a + (d.kg || 0), 0)) + " kg", "asked for by buyers")] : null,
-    kpi(money(h.money.escrow), "held for farmers and drivers"), kpi(money(h.money.owed_farmers), "owed to farmers"),
-    kpi(money(h.money.paid_this_week), "paid to farmers this week"));
+  const tw = h.trends.weeks;
+  const lastPrice = [...tw].reverse().find(w => w.avg_price);
+  const kpis = el("div", { class: "stats" },
+    statTile(kg(tw.length ? tw[tw.length - 1].offered_kg : 0), "Offered this week", tw.map(w => w.offered_kg)),
+    statTile(n0(tw.length ? tw[tw.length - 1].farmers : 0), "Farmers selling", tw.map(w => w.farmers)),
+    statTile(lastPrice ? money(lastPrice.avg_price) : "-", "Average price to farmers", tw.map(w => w.avg_price)),
+    statTile(money(h.money.owed_farmers), "Owed to farmers now", null),
+    statTile(money(h.money.escrow), "Held in escrow", null));
   const left = el("div", { class: "page" },
     el("div", { class: "hero" }, el("div", { class: "when" }, `${longDate(cal.now)}, week ${cal.week.replace("W", "")}`),
-      el("div", { class: "say" }, sayNow(h)), kpis),
+      el("div", { class: "say" }, sayNow(h))), kpis,
     panel("This week", "", weekStrip(cal)),
     el("div", { class: "grid3" },
-      el("div", { style: "grid-column: span 2" }, pool ? panel("Pool and demand", `auction needs ${kg(pool.min_auction_kg)}`, supplyDemand(pool), planChips(pool.plan))
+      el("div", { style: "grid-column: span 2" }, pool ? panel("Pool and demand", `the auction needs ${kg(pool.min_auction_kg)}`, poolSplit(pool), supplyDemand(pool), planChips(pool.plan))
         : panel("Deals this week", "", dealCards(h.current.concat(h.recent)))),
       weatherPanel(h.weather)),
-    el("div", { class: "grid3" },
+    el("div", { class: "grid2" },
       panel("Fair price today", "estimate per kg", priceBands(h.estimate), el("p", { class: "small muted" },
-        h.estimate.learned ? `Price response to supply learned from this market (${h.estimate.elasticity}).` : "Uses past clearing prices and buyers' survey answers. Hover a dot for the reasons.")),
-      pool ? panel("Deals", "", dealCards(h.current.concat(h.recent))) : panel("People", "", peopleCounts(h.people)),
-      panel("Money", "", moneyBars(h))),
-    el("div", { class: "grid2" }, panel("Coffee and prices by week", "", trendChart(h.trends.weeks)), panel("Does Dure pay for itself?", "fees and subscriptions minus SMS cost", econChart(h.economics))));
+        h.estimate.learned ? `Price response to supply learned from this market (${h.estimate.elasticity}).` : "From past clearing prices and buyers' survey answers. Hover a grade for the reasons.")),
+      panel("Deals", "", dealCards(h.current.concat(h.recent)))),
+    panel("Quality by village", "share of grade C at the intake check, last six weeks", qualityHeat(h.quality)),
+    el("div", { class: "grid2" },
+      panel("Price paid to farmers", "average per kg, against the reference price", lineChart(h.trends.weeks,
+        [{ key: "avg_price", label: "paid to farmers", color: ACCENT, emph: true }, { key: "reference", label: "reference price", color: "#a39b8a" }], money, { label: "Average price by week" })),
+      panel("Coffee offered and sold", "kg per week", volumeColumns(h.trends.weeks))),
+    panel("Does Dure pay for itself?", "Dure's fees and subscriptions minus SMS cost, per week", netColumns(h.economics)));
   const rail = el("aside", { class: "rail" },
     el("div", { class: "rail-head" }, el("h3", {}, "Needs you"), el("span", { class: "muted small" }, h.tasks.length ? `${ST.tasks} waiting` : "")),
     h.tasks.length ? h.tasks.map(t => taskCard(t, true)) : el("div", { class: "empty-rail" }, "Nothing waits for you. Dure will put decisions here."),
@@ -424,6 +580,12 @@ const PAGES_today = async function () {
     el("div", {}, el("h3", {}, "What Dure did"), journal(h.journal)));
   return el("div", { class: "cols" }, left, rail);
 };
+function poolSplit(pool) {
+  const tot = ["A", "B", "C"].reduce((a, g) => a + (pool.supply[g] || 0), 0);
+  if (!tot) return el("p", { class: "muted" }, "No coffee offered yet this week.");
+  return el("div", { class: "stack", style: "margin-bottom:14px" }, el("div", { class: "small muted" }, `${kg(tot)} in the pool, by the grade farmers or their photos gave`),
+    segBar(["A", "B", "C"].map(g => ({ label: "Grade " + g, v: pool.supply[g] || 0, color: GC[g], dark: g === "B" })), tot, "kg"));
+}
 function kpi(v, l) { return el("div", { class: "kpi" }, el("div", { class: "fig" }, v), el("div", { class: "lab" }, l)); }
 function planChips(plan) {
   if (!plan || !plan.books) return null;
@@ -440,33 +602,6 @@ function dealCards(list) {
 function peopleCounts(p) {
   return el("div", { class: "facts" }, [["farmer", "farmers"], ["buyer", "buyers"], ["driver", "drivers"]].map(([k, l]) =>
     el("a", { class: "fact", href: "#/people/" + k }, el("div", { class: "fig" }, p[k] || 0), el("div", { class: "lab" }, l))));
-}
-function moneyBars(h) {
-  const m = h.money;
-  const rows = [["Held in escrow", m.escrow, "#3e7cb1"], ["Owed to farmers", m.owed_farmers, "#b7791f"], ["Paid this week", m.paid_this_week, "#2f6b4f"]];
-  const max = Math.max(1, ...rows.map(r => r[1]));
-  return el("div", { class: "stack" }, rows.map(([l, v, c]) => el("div", {},
-    el("div", { class: "row", style: "justify-content:space-between" }, el("span", { class: "small" }, l), el("b", { class: "num" }, money(v))),
-    el("div", { style: `height:8px;border-radius:4px;background:#eef1ec` }, el("div", { style: `height:8px;border-radius:4px;background:${c};width:${Math.round(v / max * 100)}%` })))),
-    el("a", { href: "#/money", class: "small" }, "Open the money ledger"));
-}
-function econChart(weeks) {
-  const rows = weeks.filter(w => w.fees || w.sms);
-  if (!rows.length) return el("p", { class: "muted" }, "Shows once deals have been invoiced.");
-  const W = 520, H = 170, B = 24, bw = (W - 20) / rows.length, max = Math.max(1, ...rows.map(r => Math.max(r.fees + r.subscriptions, r.sms_cost)));
-  const y = (v) => (H - B) - v / max * (H - B - 10);
-  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart" });
-  rows.forEach((r, i) => {
-    const x = 10 + i * bw;
-    g.append(svg("rect", { x: x + bw * .15, y: y(r.fees + r.subscriptions), width: bw * .32, height: (H - B) - y(r.fees + r.subscriptions), fill: "#2f6b4f", rx: 3 },
-      svg("title", {}, `${r.week}: fees ${money(r.fees)}, subscriptions ${money(r.subscriptions)}`)),
-      svg("rect", { x: x + bw * .52, y: y(r.sms_cost), width: bw * .32, height: (H - B) - y(r.sms_cost), fill: "#b8322a", opacity: .7, rx: 3 },
-        svg("title", {}, `${r.week}: ${r.sms} SMS cost ${money(r.sms_cost)}`)),
-      svg("text", { x: x + bw / 2, y: H - 6, "text-anchor": "middle", "font-size": 12, fill: "#6b786f" }, r.week));
-  });
-  const net = rows.reduce((a, r) => a + r.net, 0);
-  return el("div", {}, g, el("div", { class: "legend" }, el("span", {}, el("i", { style: "background:#2f6b4f" }), "Dure income"),
-    el("span", {}, el("i", { style: "background:#b8322a" }), "SMS cost"), el("b", { class: "num" }, `net ${money(net)} over ${rows.length} weeks`)));
 }
 const ACTION_WORDS = {
   open_main_auction: "Opened the weekly auction", express_auction: "Started an express auction", send_storage_advice: "Sent storage advice",
@@ -498,7 +633,7 @@ async function openTasks() {
 function drawer(content, onclose) {
   closeDrawer();
   const scrim = el("div", { class: "scrim", onclick: () => closeDrawer() });
-  const d = el("aside", { class: "drawer", role: "dialog", "aria-modal": "true" },
+  const d = el("aside", { class: "drawer" + (content.classList && content.classList.contains("person") ? " wide" : ""), role: "dialog", "aria-modal": "true" },
     el("button", { class: "ghost close", onclick: () => closeDrawer(), "aria-label": "Close" }, "Close"), content);
   d._onclose = onclose;
   document.body.append(scrim, d);
@@ -508,7 +643,7 @@ function closeDrawer() {
   document.querySelectorAll(".drawer").forEach(d => { if (d._onclose) d._onclose(); d.remove(); });
   document.querySelectorAll(".scrim").forEach(s => s.remove());
 }
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (PHONE) closePhone(); else closeDrawer(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
 
 // ------------------------------------------------------------------ Deals
 const STAGES = ["Pooling", "Products", "Bidding", "Buyers confirm", "Farmers decide", "Trucks", "Pickup & check", "Payment", "Closed"];
@@ -560,7 +695,9 @@ function dealSummary(d) {
       panel("Products sold in this deal", d.plan.surveyed ? "sized to the buyers' survey" : "no survey answers", productChart(d)),
       panel("How the price compares", "best execution", bestExecution(d))),
     el("div", { class: "grid2" },
-      panel("Farmers' answers", "", voteBar(d.votes)),
+      panel("Farmers' answers", "", segBar([{ label: "sold", v: d.votes.yes || 0, color: "#3a8a4c" }, { label: "deciding", v: d.votes.priced || 0, color: "#d0951c", dark: true },
+        { label: "said no", v: d.votes.no || 0, color: "#9c4a28" }, { label: "no buyer", v: d.votes.unsold || 0, color: "#ddd4c2", dark: true }], 0, "lots"),
+        el("div", { class: "small muted", style: "margin-top:8px" }, "Farmers who say no keep their coffee, with no penalty. Unanswered prices count as no.")),
       panel("Money", "", el("div", { class: "facts" }, fact(money(d.money.invoiced), "invoiced to buyers"), fact(money(d.money.in), "received into escrow"),
         fact(money(d.money.out.payout_farmer), "paid to farmers"), fact(money(d.money.out.payout_driver), "paid to drivers"), fact(money(d.money.out.fee), "Dure fee"),
         fact(money(d.money.escrow), "still held")))),
@@ -574,7 +711,7 @@ function productChart(d) {
     bids: x.bids, reason: (x.plan || {}).reason }));
   return el("div", { class: "stack" }, rows.map(r => {
     const top = r.bids.length ? Math.max(...r.bids.map(b => b.price)) : null;
-    return el("div", { class: "stack", style: "gap:4px;padding-bottom:8px;border-bottom:1px solid #eef1ec" },
+    return el("div", { class: "stack", style: "gap:4px;padding-bottom:8px;border-bottom:1px solid #efe8da" },
       el("div", { class: "row", style: "justify-content:space-between" }, el("b", {}, r.b === "blended" ? "Mixed lot (all grades)" : "Grade " + r.b.slice(-1)),
         el("span", { class: "num" }, r.clear ? `cleared ${money(r.clear)}/kg` : top ? `best bid ${money(top)}` : "no bids")),
       el("div", { class: "small muted" }, `${kg(r.supply)} offered, ${r.demand ? kg(r.demand) + " asked for" : "no survey demand"}, ${new Set(r.bids.map(b => b.buyer_id)).size} bidder(s)${r.reserve ? `, reserve ${money(r.reserve)}` : ""}`),
@@ -588,13 +725,6 @@ function bestExecution(d) {
     { h: "Reserve", num: 1, f: ([, x]) => x.reserve ? money(x.reserve) : "-" },
     { h: "vs reserve", num: 1, f: ([, x]) => x.reserve ? signedPct(x.clearing / x.reserve - 1) : "-" },
     { h: "Bidders", num: 1, f: ([, x]) => new Set(x.bids.map(b => b.buyer_id)).size }], rows);
-}
-function voteBar(v) {
-  const tot = Object.values(v).reduce((a, b) => a + b, 0) || 1;
-  const parts = [["yes", "sold", "#2f6b4f"], ["priced", "still deciding", "#b7791f"], ["no", "said no", "#8a5a44"], ["unsold", "no buyer", "#c8d1c6"]];
-  return el("div", {}, el("div", { style: "display:flex;height:22px;border-radius:6px;overflow:hidden" },
-    parts.map(([k, , c]) => v[k] ? el("div", { style: `width:${v[k] / tot * 100}%;background:${c}`, title: `${v[k]} ${k}` }) : null)),
-    el("div", { class: "legend", style: "margin-top:8px" }, parts.map(([k, l, c]) => el("span", {}, el("i", { style: `background:${c}` }), `${v[k] || 0} ${l}`))));
 }
 function lotsTable(lots, withPhoto) {
   return table([
@@ -641,12 +771,12 @@ function receiptForm(dealId, inv) {
     amt, el("button", { type: "submit" }, "Record payment"));
 }
 function moneyFlow(m) {
-  const outs = [["Farmers", m.out.payout_farmer, "#2f6b4f"], ["Drivers", m.out.payout_driver, "#3e7cb1"], ["Dure fee", m.out.fee, "#c9a66b"],
-    ["Refunds", m.out.refund, "#8fa39a"], ["Deposit to farmers", m.out.forfeit, "#b8322a"], ["Still held", Math.max(0, m.escrow), "#e3e8e2"]].filter(r => r[1] > 0.004);
+  const outs = [["Farmers", m.out.payout_farmer, "#4e8b5c"], ["Drivers", m.out.payout_driver, "#2c4f57"], ["Dure fee", m.out.fee, "#d9a73e"],
+    ["Refunds", m.out.refund, "#9aa9a3"], ["Deposit to farmers", m.out.forfeit, "#a8452a"], ["Still held", Math.max(0, m.escrow), "#e9e2d3"]].filter(r => r[1] > 0.004);
   if (!m.in) return el("p", { class: "muted" }, "No money has come in for this deal yet.");
   const W = 620, H = Math.max(120, outs.length * 34 + 20), tot = m.in;
   const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": "Money flow of this deal" });
-  g.append(svg("rect", { x: 0, y: 10, width: 120, height: H - 20, rx: 8, fill: "#1d2a23" }),
+  g.append(svg("rect", { x: 0, y: 10, width: 120, height: H - 20, rx: 8, fill: "#1f3a40" }),
     svg("text", { x: 60, y: H / 2 - 4, "text-anchor": "middle", fill: "#fff", "font-size": 13 }, "From buyers"),
     svg("text", { x: 60, y: H / 2 + 14, "text-anchor": "middle", fill: "#fff", "font-size": 15, "font-weight": 600 }, money(tot)));
   let y0 = 10;
@@ -654,7 +784,7 @@ function moneyFlow(m) {
     const h = Math.max(3, (v / tot) * (H - 20)), yo = 10 + i * 34;
     g.append(svg("path", { d: `M120 ${y0} C 300 ${y0}, 300 ${yo}, 430 ${yo} L 430 ${yo + Math.min(26, h)} C 300 ${yo + Math.min(26, h)}, 300 ${y0 + h}, 120 ${y0 + h} Z`, fill: c, opacity: .55 }),
       svg("rect", { x: 430, y: yo, width: 8, height: 26, fill: c }),
-      svg("text", { x: 446, y: yo + 17, "font-size": 13, fill: "#1d2a23" }, `${l} ${money(v)}`));
+      svg("text", { x: 446, y: yo + 17, "font-size": 13, fill: "#1f3a40" }, `${l} ${money(v)}`));
     y0 += h;
   });
   return g;
@@ -726,8 +856,8 @@ async function PAGES_people(args) {
 }
 function repBar(v) {
   return el("span", { class: "row", style: "gap:6px;justify-content:flex-end;flex-wrap:nowrap" }, el("span", {}, Math.round(v)),
-    el("span", { style: "display:inline-block;width:46px;height:6px;border-radius:3px;background:#eef1ec" },
-      el("span", { style: `display:block;height:6px;border-radius:3px;width:${Math.max(0, Math.min(100, v))}%;background:${v >= 70 ? "#2f6b4f" : v >= 50 ? "#c9a66b" : "#b8322a"}` })));
+    el("span", { style: "display:inline-block;width:46px;height:6px;border-radius:3px;background:#efe8da" },
+      el("span", { style: `display:block;height:6px;border-radius:3px;width:${Math.max(0, Math.min(100, v))}%;background:${v >= 70 ? "#4e8b5c" : v >= 50 ? "#d9a73e" : "#a8452a"}` })));
 }
 function addPerson(role) {
   const f = { name: el("input", { maxlength: 60, required: true }), phone: el("input", { maxlength: 16, required: true, placeholder: ST.profile === "coffee-tl" ? "+670..." : "+260..." }),
@@ -753,7 +883,6 @@ async function openPerson(pid) {
     p.role === "buyer" ? [fact(n0(p.bids), "bids"), fact(kg(p.won_kg), "won"), fact(money(p.spend), "spent"), fact(Math.round(p.reputation), "reputation")] :
       p.role === "driver" ? [fact(n0(p.jobs), "jobs"), fact(n0(p.delivered), "delivered"), fact(money(p.earned), "earned"), fact(Math.round(p.reputation), "reputation")] : [];
   const actions = el("div", { class: "row" },
-    el("button", { class: "primary", onclick: () => openPhone(pid, p) }, "Messages"),
     p.role === "farmer" && !p.verified ? el("button", { onclick: () => act(() => api(`/api/people/${pid}/verify`, {}), "Approved; the selling code was texted", () => openPerson(pid)) }, "Approve registration") : null,
     p.role === "buyer" ? el("button", { onclick: () => confirm(`Record one month of subscription paid by ${p.name}?`) && act(() => api(`/api/people/${pid}/subscription`, { months: 1 }), "Subscription recorded", () => openPerson(pid)) }, "Subscription paid") : null,
     p.role !== "farmer" ? el("button", { onclick: async () => { if (!confirm("Issue a new PIN for " + p.name + "? The old PIN stops working.")) return;
@@ -768,21 +897,22 @@ async function openPerson(pid) {
         { h: "", f: a => a.dropped ? tag("dropped", "bad") : a.confirmed ? tag("confirmed", "good") : tag("waiting", "warn") }], d.awards, { empty: "No awards yet." })) :
       p.role === "driver" ? el("div", { class: "stack" }, truckProfileForm(pid, d.truck), el("h3", {}, "Jobs"), table([{ h: "Job", f: j => j.code }, { h: "Kg", num: 1, f: j => n0(j.total_kg) },
         { h: "Stops", num: 1, f: j => j.stops.length }, { h: "Price", num: 1, f: j => money(j.price) }, { h: "Status", f: j => tag(words(j.status)) }], d.jobs, { empty: "No jobs yet." })) : null;
-  drawer(el("div", { class: "stack" },
-    el("div", { class: "idcard" }, el("div", { class: "avatar", style: `background:${{ farmer: "#2f6b4f", buyer: "#7a4a33", driver: "#3e7cb1", inspector: "#6b786f" }[p.role]}` }, initials),
+  const chat = chatPane(pid, p);
+  drawer(el("div", { class: "person" }, el("div", { class: "stack" },
+    el("div", { class: "idcard" }, el("div", { class: "avatar", style: `background:${{ farmer: "#4e8b5c", buyer: "#6b4226", driver: "#2c4f57", inspector: "#7b7466" }[p.role]}` }, initials),
       el("div", {}, el("h2", {}, p.name), el("div", { class: "muted" }, [cap(p.role), p.code, p.village, p.phone].filter(Boolean).join(", ")),
         p.verified === false ? tag("registered by SMS: needs your check", "warn") : null)),
     actions, d.tasks.length ? el("div", { class: "stack" }, d.tasks.map(t => taskCard(t, true))) : null,
     el("div", { class: "facts" }, facts), d.reputation_events.length > 1 ? panel("Reputation over time", "", repChart(d.reputation_events, p.reputation)) : null,
-    hist));
+    hist), chat), () => chat._stop());
 }
 function repChart(ev, cur) {
   let v = cur; const pts = [];
   for (let i = ev.length - 1; i >= 0; i--) { pts.unshift([ev[i].created_at, v]); v -= ev[i].delta || 0; }
   const W = 600, H = 90, xs = (i) => 10 + i / Math.max(1, pts.length - 1) * (W - 20), ys = (r) => H - 10 - (Math.max(0, Math.min(100, r)) / 100) * (H - 20);
-  return svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart" }, svg("line", { x1: 0, x2: W, y1: ys(70), y2: ys(70), stroke: "#e3efe7", "stroke-dasharray": "4 4" }),
-    svg("polyline", { points: pts.map((p, i) => `${xs(i)},${ys(p[1])}`).join(" "), fill: "none", stroke: "#2f6b4f", "stroke-width": 2.5 }),
-    svg("text", { x: W - 4, y: ys(70) - 4, "text-anchor": "end", "font-size": 11, fill: "#6b786f" }, "premium pool from 70"));
+  return svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart" }, svg("line", { x1: 0, x2: W, y1: ys(70), y2: ys(70), stroke: "#e2ede2", "stroke-dasharray": "4 4" }),
+    svg("polyline", { points: pts.map((p, i) => `${xs(i)},${ys(p[1])}`).join(" "), fill: "none", stroke: "#4e8b5c", "stroke-width": 2.5 }),
+    svg("text", { x: W - 4, y: ys(70) - 4, "text-anchor": "end", "font-size": 11, fill: "#7b7466" }, "premium pool from 70"));
 }
 function truckProfileForm(pid, t) {
   t = t || { truck: "", capacity_kg: "", routes: [], rate_per_kg: "", min_charge: "", days: [] };
@@ -798,45 +928,47 @@ function truckProfileForm(pid, t) {
     el("button", { class: "primary", type: "submit" }, "Save")));
 }
 
-// ------------------------------------------------------------------ the phone (an SMS thread like a Galaxy messages app)
-function closePhone() { if (PHONE) { clearInterval(PHONE.timer); PHONE.node.remove(); PHONE = null; } }
-async function openPhone(pid, p) {
-  closePhone();
+// ------------------------------------------------------------------ SMS conversation (live, with a box to type)
+function chatPane(pid, p) {
   const thread = el("div", { class: "thread", "aria-live": "polite" });
-  let asPerson = ST.mode === "sim";
-  const input = el("input", { maxlength: 480, placeholder: "Text message", "aria-label": "message text" });
-  const asme = ST.mode === "sim" ? el("div", { class: "asme" }, el("span", { class: "muted" }, "Write as"),
-    el("button", { type: "button", "aria-pressed": "true", onclick: (e) => setAs(true, e) }, p.name.split(" ")[0]),
-    el("button", { type: "button", "aria-pressed": "false", onclick: (e) => setAs(false, e) }, "Dure operator")) : null;
-  function setAs(v) { asPerson = v; asme.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-pressed", String(i === 0 ? v : !v))); }
-  const node = el("div", { class: "phone-wrap" }, el("div", { class: "phone" }, el("div", { class: "screen" },
-    el("div", { class: "sbar" }, el("span", {}, hm(ST.now)), el("span", {}, ST.mode === "sim" ? "SIM (simulated)" : "Dure line")),
-    el("div", { class: "appbar" }, el("div", { class: "ava" }, p.name[0]), el("div", {}, el("div", { class: "nm" }, p.name), el("div", { class: "ph" }, p.phone)),
-      el("button", { onclick: closePhone, "aria-label": "Close messages" }, "×")),
-    thread,
-    el("div", { class: "phone-note" }, ST.mode === "sim" ? (asPerson ? "" : "") : "Messages you send here go to their phone from the Dure number."),
-    asme,
-    el("form", { class: "compose", onsubmit: async (e) => { e.preventDefault(); const text = input.value.trim(); if (!text) return;
-      input.value = ""; await act(() => api(`/api/people/${pid}/sms`, { text, as_person: asPerson }), null, load); } },
-      input, el("button", { type: "submit", "aria-label": "Send" }, "➤")))));
+  let asPerson = false;
+  const input = el("textarea", { rows: 2, maxlength: 480, placeholder: "Write an SMS", "aria-label": "message text" });
+  const count = el("span", { class: "small muted" }, "0 / 160");
+  input.oninput = () => { const n = input.value.length; count.textContent = `${n} / ${n <= 160 ? 160 : Math.ceil(n / 153) * 153} (${Math.max(1, Math.ceil(n / (n <= 160 ? 160 : 153)))} SMS)`; };
+  input.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } };
+  const who = ST.mode === "sim" ? el("div", { class: "seg small-seg", role: "group", "aria-label": "send as" },
+    el("button", { type: "button", "aria-pressed": "true", onclick: (e) => setAs(false) }, "Send from Dure"),
+    el("button", { type: "button", "aria-pressed": "false", onclick: (e) => setAs(true) }, `Reply as ${p.name.split(" ")[0]} (test)`)) : null;
+  function setAs(v) { asPerson = v; who.querySelectorAll("button").forEach((b, i) => b.setAttribute("aria-pressed", String(i === 1 ? v : !v)));
+    input.placeholder = v ? `Type what ${p.name.split(" ")[0]} would text to Dure` : "Write an SMS from the Dure number"; input.focus(); }
+  const form = el("form", { class: "composer", onsubmit: async (e) => { e.preventDefault(); const text = input.value.trim(); if (!text) return;
+    input.value = ""; input.oninput(); await act(() => api(`/api/people/${pid}/sms`, { text, as_person: asPerson }), null, load); } },
+    input, el("div", { class: "row", style: "justify-content:space-between" }, count, el("button", { class: "primary", type: "submit" }, "Send")));
   async function load() {
     const rows = await api(`/api/people/${pid}/sms`);
-    const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40;
+    const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 60;
     let lastDay = "";
-    thread.replaceChildren(...rows.flatMap(r => {
+    thread.replaceChildren(...(rows.length ? rows.flatMap(r => {
       const day = (r.created_at || "").slice(0, 10), out = [];
-      if (day !== lastDay) { lastDay = day; out.push(el("div", { class: "day" }, dt(r.created_at).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }))); }
-      const mine = r.direction === "in";      // from the person's phone = right side, like their own phone
-      const parsed = r.parsed && r.parsed.intent ? `Dure read: ${words(r.parsed.intent)}${r.parsed.kg ? ", " + n0(r.parsed.kg) + " kg" : ""}${r.parsed.price ? ", " + money(r.parsed.price) : ""}${r.parsed.grade ? ", grade " + r.parsed.grade : ""}${r.parser && r.parser !== "rules" ? " (" + r.parser + ")" : ""}` : "";
-      out.push(el("div", { class: "bub " + (mine ? "out" : "in") }, r.text, el("span", { class: "meta" }, hm(r.created_at) + (r.direction === "out" && r.status !== "sent" ? " " + r.status : "")),
-        parsed ? el("span", { class: "read", style: mine ? "color:#dbeafe" : "" }, parsed) : null));
+      if (day !== lastDay) { lastDay = day; out.push(el("div", { class: "day" }, dt(r.created_at).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }))); }
+      const fromDure = r.direction === "out";
+      const pr = r.parsed;
+      const read = pr && pr.intent && !fromDure ? `Read as ${words(pr.intent)}${pr.kg ? ", " + n0(pr.kg) + " kg" : ""}${pr.price ? ", " + money(pr.price) + "/kg" : ""}${pr.grade ? ", grade " + pr.grade : ""}${pr.items ? ", " + pr.items.map(i => `${i[0]} ${n0(i[1])}kg${i[2] ? " " + money(i[2]) : ""}`).join("; ") : ""}${r.parser && r.parser !== "rules" ? " (AI reader)" : ""}` : null;
+      out.push(el("div", { class: "msg " + (fromDure ? "dure" : "them") }, el("div", { class: "bub" }, r.text),
+        el("div", { class: "meta" }, hm(r.created_at), fromDure && r.status !== "sent" ? " " + r.status : "", read ? el("span", { class: "read" }, read) : null)));
       return out;
-    }));
+    }) : [el("p", { class: "muted small" }, "No messages yet.")]));
     if (atBottom) thread.scrollTop = thread.scrollHeight;
   }
-  document.body.append(node);
-  PHONE = { pid, node, timer: setInterval(() => load().catch(() => { }), 2500) };
-  await load(); thread.scrollTop = thread.scrollHeight; input.focus();
+  const pane = el("section", { class: "chat" },
+    el("header", {}, el("div", {}, el("b", {}, "SMS with " + p.name), el("div", { class: "small muted" }, p.phone + (ST.mode === "sim" ? ", simulated phone" : ""))),
+      el("span", { class: "live-dot", title: "updates live" }, "live")),
+    thread, who, form,
+    el("div", { class: "small muted" }, ST.mode === "sim" ? "Test replies go into the simulation as if this person sent them." : "Messages go out from the Dure number through the relay phone. PINs are never shown."));
+  const timer = setInterval(() => load().catch(() => { }), 2500);
+  pane._stop = () => clearInterval(timer);
+  load().then(() => { thread.scrollTop = thread.scrollHeight; });
+  return pane;
 }
 
 // ------------------------------------------------------------------ Registry and brief
@@ -891,22 +1023,12 @@ async function PAGES_money() {
     el("div", { class: "hero" }, el("div", { class: "say" }, "Money"), el("div", { class: "sub" }, "Buyers pay into escrow before pickup. Farmers are paid from it after the intake check, drivers after delivery. Dure keeps a fee from buyers; farmers pay nothing.")),
     el("div", { class: "kpis" }, kpi(money(m.escrow), "held in escrow now"), kpi(money(m.fees), "Dure income so far"),
       kpi((m.economics.fee_rate * 100).toFixed(1) + "%", "fee on goods, paid by buyers"), kpi(money(m.economics.monthly_fee), "buyer subscription per month")),
-    el("div", { class: "grid2" }, panel("Dure's income and SMS cost", "", econChart(m.economics.weeks)),
-      panel("Farmers' income by week", "", farmIncome(m.economics.weeks))),
+    el("div", { class: "grid2" }, panel("Dure's weekly result", "income minus SMS cost", netColumns(m.economics.weeks, 520)),
+      panel("Paid to farmers", "per week", lineChart(m.economics.weeks.filter(w => w.farmer_income), [{ key: "farmer_income", label: "paid to farmers", color: "#3a8a4c", emph: true, area: true }], money, { zero: true, empty: "Shows after two weeks of payments." }))),
     panel("Ledger", "every movement of money, newest first", table([{ h: "When", f: r => dayhm(r.created_at) }, { h: "What", f: r => kindWords[r.kind] || r.kind },
       { h: "From", f: r => ACCOUNT(r.credit, r.from) }, { h: "To", f: r => ACCOUNT(r.debit, r.to) }, { h: "Amount", num: 1, f: r => money(r.amount) }, { h: "Deal", f: r => r.wk ? r.wk + "-" + r.auction_id : "" },
       { h: "Ref", f: r => r.ref || "" }, { h: "By", f: r => r.by_user || "Dure" }], m.ledger, { max: 520, click: r => r.auction_id && go("deals", r.auction_id) })));
 }
-function farmIncome(weeks) {
-  const rows = weeks.filter(w => w.farmer_income);
-  if (!rows.length) return el("p", { class: "muted" }, "Shows after the first payments.");
-  const W = 520, H = 170, B = 24, bw = (W - 20) / rows.length, max = Math.max(...rows.map(r => r.farmer_income));
-  return svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart" }, rows.map((r, i) => [
-    svg("rect", { x: 10 + i * bw + bw * .2, y: (H - B) - r.farmer_income / max * (H - B - 18), width: bw * .6, height: r.farmer_income / max * (H - B - 18), fill: "#2f6b4f", rx: 4 }),
-    svg("text", { x: 10 + i * bw + bw / 2, y: (H - B) - r.farmer_income / max * (H - B - 18) - 4, "text-anchor": "middle", "font-size": 12, fill: "#1d2a23" }, money(r.farmer_income)),
-    svg("text", { x: 10 + i * bw + bw / 2, y: H - 6, "text-anchor": "middle", "font-size": 12, fill: "#6b786f" }, r.week)]));
-}
-
 // ------------------------------------------------------------------ Settings
 const SET_TABS = [["prices", "Prices"], ["ai", "AI"], ["network", "Network"], ["phones", "Phones"], ["accounts", "Accounts"], ["safety", "Backup & audit"]];
 async function PAGES_settings(args) {

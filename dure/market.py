@@ -703,7 +703,8 @@ class Market:
         price = (self.tr(p, "asking", p=money(offer["price"])) if offer.get("price")
                  else self.tr(p, "any_price") if offer.get("any") else self.tr(p, "no_min"))
         self.set_convo(ph, {"ask": "confirm", "offer": offer})
-        self.send(ph, self.tr(p, "check", kg=f"{kg:,.0f}", bags=bags, extra=extra, price=price, pickup=pickup))
+        self.send(ph, self.tr(p, "check", kg=f"{kg:,.0f}", bags=f"{bags} bag{'' if bags == 1 else 's'}" if self.lang_of(p) == "en"
+                              else f"saku {bags}", extra=extra, price=price, pickup=pickup))
 
     def _edit(self, p, it: Intent) -> None:
         l = self.lot(it.fields["lot"])

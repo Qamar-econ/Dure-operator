@@ -117,7 +117,7 @@ PROFILES = {
     # Timor-Leste parchment coffee (the hackathon build): Tetum and English SMS, photo grading,
     # fine-tuned SMS reader. Grades follow the SCA green coffee defect count per 350 g sample.
     "coffee-tl": {
-        "market_name": "Dure Ermera Coffee", "crop": "coffee", "currency": "$", "currency_name": "US dollars",
+        "market_name": "Dure", "crop": "coffee", "currency": "$", "currency_name": "US dollars",
         "bag_kg": 50.0, "timezone_label": "TLT", "timezone": "Asia/Dili", "languages": ["en"],
         "measures": {"moisture": "Moisture (%)", "foreign": "Foreign matter (%)", "splits": "Defects per 350 g (SCA)"},
         "grades": {"moisture": {"A": 11.5, "B": 12.0, "C": 12.5}, "foreign": {"A": 0.5, "B": 1.0, "C": 2.0},

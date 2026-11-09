@@ -37,6 +37,7 @@ def fetch_live(m) -> dict | None:
     n = m.s.network
     url = (f"https://{net.WEATHER_HOST}/v1/forecast?latitude={n.latitude:.3f}&longitude={n.longitude:.3f}"
            "&current=temperature_2m,weather_code,precipitation,wind_speed_10m"
+           "&hourly=temperature_2m,precipitation_probability,weather_code"
            "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max"
            "&timezone=auto&forecast_days=4")
     d = net.fetch_json(url)
@@ -46,7 +47,13 @@ def fetch_live(m) -> dict | None:
              "rain_mm": dl["precipitation_sum"][i] or 0, "rain_prob": dl["precipitation_probability_max"][i] or 0}
             for i in range(len(dl.get("time", [])))]
     code = int(cur.get("weather_code", 0))
-    return {"source": "Open-Meteo forecast", "at": m.nows(), "now": {"temp": cur.get("temperature_2m"), "code": code,
+    hl = d.get("hourly", {})
+    now_h = cur.get("time", "")[:13]
+    times = hl.get("time", [])
+    i0 = next((i for i, t in enumerate(times) if t[:13] >= now_h), 0)
+    hours = [{"t": times[i][11:16], "temp": hl["temperature_2m"][i], "rain": hl["precipitation_probability"][i] or 0,
+              "kind": kind(int(hl["weather_code"][i]))} for i in range(i0, min(len(times), i0 + 24))]
+    return {"source": "Open-Meteo forecast", "at": m.nows(), "hours": hours, "now": {"temp": cur.get("temperature_2m"), "code": code,
             "kind": kind(code), "text": CODES.get(code, "weather"), "wind": cur.get("wind_speed_10m"),
             "rain_mm": cur.get("precipitation")}, "days": days, "rain_soon": _rain_flag(days)}
 
@@ -67,7 +74,16 @@ def simulated(m) -> dict:
     t0 = days[0]
     temp = round(t0["tmin"] + (t0["tmax"] - t0["tmin"]) * max(0.0, math.sin((hour - 6) / 12 * math.pi)), 1)
     code = t0["code"] if 7 <= hour <= 19 or t0["kind"] == "rain" else 0
-    return {"source": "simulated weather", "at": m.nows(), "now": {"temp": temp, "code": code, "kind": kind(code),
+    hours = []
+    for k in range(24):
+        t = now + timedelta(hours=k)
+        dd = days[min(3, (t.date() - now.date()).days)]
+        hh = t.hour + 0.0
+        tk = round(dd["tmin"] + (dd["tmax"] - dd["tmin"]) * max(0.0, math.sin((hh - 6) / 12 * math.pi)), 1)
+        wet = dd["kind"] == "rain" and 11 <= hh <= 19
+        hours.append({"t": t.strftime("%H:00"), "temp": tk, "rain": dd["rain_prob"] if wet else max(5, dd["rain_prob"] // 4),
+                      "kind": "rain" if wet else ("sun" if dd["kind"] == "sun" else "cloud")})
+    return {"source": "simulated weather", "at": m.nows(), "hours": hours, "now": {"temp": temp, "code": code, "kind": kind(code),
             "text": CODES.get(code, ""), "wind": 8, "rain_mm": 1.2 if t0["kind"] == "rain" else 0, "night": not 6 <= hour <= 18},
             "days": days, "rain_soon": _rain_flag(days)}
 
