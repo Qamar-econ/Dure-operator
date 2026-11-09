@@ -135,7 +135,7 @@ def setup_code(data_dir: Path) -> str:
     return f.read_text().strip()
 
 
-def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> FastAPI:
+def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_window: bool = False) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.data_dir = str(data_dir)
     db, m, op = rt.db, rt.market, rt.operator
@@ -151,7 +151,8 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
         origin = request.headers.get("origin")
         if request.method not in ("GET", "HEAD") and origin is not None and origin not in allowed_origins:
             return PlainTextResponse("forbidden origin", status_code=403)
-        if int(request.headers.get("content-length") or 0) > 64 * 1024:
+        limit = 12 * 1024 * 1024 if request.url.path.endswith("/photo") else 64 * 1024
+        if int(request.headers.get("content-length") or 0) > limit:
             return PlainTextResponse("request too large", status_code=413)
         resp = await call_next(request)
         resp.headers["Content-Security-Policy"] = CSP
@@ -407,7 +408,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
     # -------------------------------------------------------------- writes
     @app.post("/api/approvals/{aid}")
     def decide(aid: int, body: Decision, s=Depends(session), _l=Depends(write_lock)):
-        res = op.resolve(aid, body.approve)
+        res = op.resolve(aid, body.approve, s["username"])
         db.x("UPDATE approvals SET resolved_by=? WHERE id=?", (s["username"], aid))
         audit(s["username"], "approval", {"id": aid, "approve": body.approve, "result": res})
         return {"result": res}
@@ -636,6 +637,10 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
         rt.step()
         return {"replies": rt.gateway.inbox_of.get(body.phone, [])[-3:]}
 
+    from .api2 import register
+    register(app, {"rt": rt, "data_dir": data_dir, "port": port, "sim": sim, "session": session,
+                   "write_lock": write_lock, "audit": audit, "no_window": no_window})
+
     # -------------------------------------------------------------- static
     @app.get("/")
     def index():
@@ -643,12 +648,12 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
 
     @app.get("/static/{name}")
     def static(name: str):
-        if not re.fullmatch(r"[a-z0-9_-]+\.(js|css|svg)", name):
+        if not re.fullmatch(r"[a-z0-9_-]+\.(js|css|svg|woff2|jpg)", name):
             raise HTTPException(404)
         f = STATIC / name
         if not f.is_file():
             raise HTTPException(404)
-        types = {"js": "text/javascript", "css": "text/css", "svg": "image/svg+xml"}
+        types = {"js": "text/javascript", "css": "text/css", "svg": "image/svg+xml", "woff2": "font/woff2", "jpg": "image/jpeg"}
         return FileResponse(f, media_type=types[name.rsplit(".", 1)[1]])
 
     @app.exception_handler(Exception)

@@ -6,52 +6,51 @@
 <title>Dure Market Operator</title>
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css">
-<script src="/static/app.js" defer></script>
 </head>
 <body>
 <div id="auth" class="auth hidden">
   <form id="auth-form" class="auth-card" autocomplete="off">
     <div class="brand"><img class="mark" src="/static/icon.svg" alt=""><span>Dure Market Operator</span></div>
-    <h1 id="auth-title">Sign in</h1>
+    <h2 id="auth-title">Sign in</h2>
     <p id="auth-help" class="muted"></p>
+    <div>
+      <p class="small muted">Open Dure in</p>
+      <div class="modepick" id="modepick">
+        <button type="button" data-mode="live"><b>Live market</b><span class="small muted">Real SMS through the phones</span></button>
+        <button type="button" data-mode="sim"><b>Simulation</b><span class="small muted">Practise with virtual farmers and buyers</span></button>
+      </div>
+    </div>
     <label>Username <input id="auth-user" required maxlength="32" autocomplete="username"></label>
     <label>Password <input id="auth-pass" type="password" required maxlength="128" autocomplete="current-password"></label>
     <label id="auth-pass2-wrap" class="hidden">Repeat password <input id="auth-pass2" type="password" maxlength="128" autocomplete="new-password"></label>
     <div id="auth-code-wrap" class="hidden">
       <label>Setup code <input id="auth-code" maxlength="100" autocomplete="off" spellcheck="false"></label>
-      <p id="auth-code-help" class="muted"></p>
+      <p id="auth-code-help" class="muted small"></p>
     </div>
     <p id="auth-error" class="error"></p>
     <button id="auth-btn" type="submit" class="primary">Sign in</button>
   </form>
+  <div class="auth-side">
+    <div class="big">A cooperative's work, done by text message.</div>
+    <p>Farmers offer coffee by SMS. Buyers bid. Dure runs the week and hands you only the decisions that need a person.</p>
+  </div>
 </div>
 
-<div id="app" class="app hidden">
-  <aside class="side">
+<div id="app" class="hidden">
+  <header class="top">
     <div class="brand"><img class="mark" src="/static/icon.svg" alt=""><span id="market-name">Dure</span></div>
-    <nav id="nav"></nav>
-    <div class="side-foot">
-      <div id="who" class="muted"></div>
-      <button id="logout" class="link">Sign out</button>
+    <nav class="nav" id="nav"></nav>
+    <div class="spacer"></div>
+    <div id="clock" class="clock"></div>
+    <div class="switch" id="modeswitch">
+      <button class="sim" data-mode="sim">Simulation</button><button class="live" data-mode="live">Live</button>
     </div>
-  </aside>
-  <main>
-    <header class="top">
-      <div class="top-left">
-        <span id="week-label" class="week"></span>
-        <span id="phase" class="chip"></span>
-        <span id="clock" class="muted"></span>
-      </div>
-      <div class="top-right">
-        <span id="sim-controls" class="hidden">
-          <span class="muted">Simulation</span>
-          <button data-adv="1">+1 h</button><button data-adv="6">+6 h</button><button data-adv="24">+1 day</button>
-        </span>
-        <span id="phones"></span>
-      </div>
-    </header>
-    <section id="view"></section>
-  </main>
+    <button id="pause" class="pausebtn" title="Stops every automatic decision until you resume">Pause market</button>
+    <button id="logout" class="ghost">Sign out</button>
+  </header>
+  <div id="banners"></div>
+  <main id="main"></main>
 </div>
+<script src="/static/app.js"></script>
 </body>
 </html>

@@ -31,6 +31,7 @@ class Runtime:
     brain_llm: LocalLLM
     lock: threading.Lock = field(default_factory=threading.Lock)
     _briefing_day: str = ""
+    weather: bool = False                  # refresh the forecast each step (the app turns it on)
 
     def step(self) -> None:
         """One pass: read phones, advance deadlines, make decisions, send texts.
@@ -39,6 +40,9 @@ class Runtime:
         minute on a laptop CPU, thinks outside the lock; its proposals are re-checked by the
         guardrails against the market as it is when they are executed."""
         with self.lock:
+            if self.weather:
+                from .weather import refresh
+                refresh(self.market, self.simulated)
             self.market.poll()
             self.market.tick()
             state = self.operator.state()

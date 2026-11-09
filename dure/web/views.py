@@ -60,7 +60,8 @@ def deal_summary(m, au: dict) -> dict:
     allocs = db.q("SELECT * FROM allocations WHERE auction_id=? AND dropped=0", (au["id"],))
     sold = [l for l in lots if l["status"] in ("yes", "picked", "inspected", "settled")]
     value = sum((l["final_kg"] or l["kg"]) * (l["offered_price"] or 0) for l in sold)
-    issues = db.val("SELECT COUNT(*) FROM approvals WHERE status='pending' AND payload LIKE ?", (f'%{m.auction_label(au)}%',)) or 0
+    issues = db.val("SELECT COUNT(*) FROM approvals WHERE status='pending' AND (params LIKE ? OR reason LIKE ?)",
+                    (f'%"auction_id": {au["id"]}%', f'%{m.auction_label(au)}%')) or 0
     w = db.one("SELECT * FROM weeks WHERE id=?", (au["week_id"],))
     return {"id": au["id"], "label": m.auction_label(au), "week": w["label"], "week_id": w["id"], "kind": au["kind"],
             "stage": idx, "stage_name": name, "status": au["status"], "lots": len(lots), "farmers": len({l["farmer_id"] for l in lots}),

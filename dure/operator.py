@@ -47,8 +47,8 @@ class Operator:
         a = self.m.db.one("SELECT * FROM approvals WHERE id=?", (approval_id,))
         if not a or a["status"] != "pending":
             return "not pending"
-        self.m.db.x("UPDATE approvals SET status=?, resolved_at=? WHERE id=?",
-                    ("approved" if approve else "rejected", self.m.nows(), approval_id))
+        self.m.db.x("UPDATE approvals SET status=?, resolved_at=?, resolved_by=? WHERE id=?",
+                    ("approved" if approve else "rejected", self.m.nows(), note[:40] or None, approval_id))
         p = json.loads(a["params"])
         act = a["action"]
         w = self.m.week()

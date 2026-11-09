@@ -57,6 +57,24 @@ def notify(msg: str) -> None:
         print(msg, file=sys.stderr)
 
 
+def carry_accounts(paths: list[Path]) -> list[dict]:
+    """Operator accounts from another Dure database (password hashes only), so one sign-in works in both modes."""
+    import sqlite3
+    for p in paths:
+        if not p.exists():
+            continue
+        try:
+            con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
+            con.row_factory = sqlite3.Row
+            rows = [dict(r) for r in con.execute("SELECT username, pw_hash, role, created_at FROM users")]
+            con.close()
+            if rows:
+                return rows
+        except sqlite3.Error:
+            continue
+    return []
+
+
 def default_data_dir() -> Path:
     base = os.environ.get("LOCALAPPDATA") or os.path.join(Path.home(), ".local", "share")
     return Path(base) / "Dure"
@@ -89,6 +107,8 @@ def main() -> None:
     ap.add_argument("--demo", action="store_true", help="run a simulated market with virtual farmers and buyers")
     ap.add_argument("--no-window", action="store_true", help="open in the web browser instead of an app window")
     ap.add_argument("--check-window", action="store_true", help=argparse.SUPPRESS)  # build self-test
+    ap.add_argument("--wait-port", action="store_true", help=argparse.SUPPRESS)     # restart after a mode switch
+    ap.add_argument("--profile", default="coffee-tl", help="crop profile for a new market: coffee-tl or soy-zm")
     ap.add_argument("--interval", type=float, default=20.0, help="seconds between market steps (live mode)")
     a = ap.parse_args()
     if a.check_window:
@@ -110,11 +130,16 @@ def main() -> None:
     data = a.data_dir / ("demo" if a.demo else "live")
     data.mkdir(parents=True, exist_ok=True)
     cfg = data / "settings.json"
-    settings = Settings.load(cfg)
+    settings = Settings.load(cfg, a.profile)
     if not cfg.exists():
         settings.save(cfg)
     restrict_file(cfg)
     url = f"http://{HOST}:{a.port}/"
+    if a.wait_port:                       # the previous Dure is closing after a switch of mode
+        for _ in range(100):
+            if port_free(a.port):
+                break
+            time.sleep(0.2)
     if not port_free(a.port):
         # Opened a second time before the account exists: pass the one-time code along again.
         code_file = data / "setup-code.txt"
@@ -125,13 +150,17 @@ def main() -> None:
             webbrowser.open(url)
         return
 
+    from . import net
+    net.configure(settings)
+    net.guard()                           # from here on, only this computer and allowed services can be reached
     sim = loop = None
+    accounts = carry_accounts([data / "demo.db", a.data_dir / "live" / "dure.db", a.data_dir / "demo" / "demo.db"])
     if a.demo:
         from .sim import Simulator
         db_file = data / "demo.db"
         if db_file.exists():
-            db_file.unlink()          # each demo starts from a clean Monday
-        sim = Simulator(seed=7, db_path=str(db_file), settings=settings)
+            db_file.unlink()          # each simulation starts from a clean Monday, with three past weeks
+        sim = Simulator(seed=7, db_path=str(db_file), settings=settings, history_weeks=3)
         rt = sim.rt
     else:
         from .app import Loop, build
@@ -149,9 +178,15 @@ def main() -> None:
         loop = Loop(rt, a.interval)
         loop.start()
 
+    rt.weather = True
+    if not rt.db.val("SELECT COUNT(*) FROM users") and accounts:
+        # one set of operator accounts for both modes: copy them into a database that has none yet
+        for u in accounts:
+            rt.db.x("INSERT OR IGNORE INTO users(username,pw_hash,role,created_at) VALUES(?,?,?,?)",
+                    (u["username"], u["pw_hash"], u["role"], u["created_at"]))
     import uvicorn
     from .web.server import create_app
-    app = create_app(rt, data, a.port, loop=loop, sim=sim)
+    app = create_app(rt, data, a.port, loop=loop, sim=sim, no_window=a.no_window)
     if rt.db.val("SELECT COUNT(*) FROM users") == 0:
         from .web.server import setup_code
         # A query string survives Windows' browser launch (a #fragment can be dropped). The code is

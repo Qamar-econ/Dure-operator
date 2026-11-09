@@ -1,0 +1,409 @@
+"""Dashboard API v2: home, deals, tasks, people with their SMS thread, registry and brief, money,
+pricing, network, weather, simulation speed and switching between simulation and live operation."""
+from __future__ import annotations
+
+import base64
+import csv
+import io
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from typing import Literal
+
+from fastapi import Depends, HTTPException, Response
+from pydantic import BaseModel, Field
+
+from .. import ledger, net
+from ..clock import iso
+from ..security import csv_safe
+from . import registry, views
+
+TASK_KIND = {
+    "accept_below_reserve": ("price", "Low price"), "award_truck_over_cap": ("truck", "Truck over budget"),
+    "apply_quality_penalty": ("people", "Quality penalty"), "resolve_dispute": ("people", "Grade dispute"),
+    "postpone_week": ("market", "Postpone the auction"), "early_auction": ("market", "Early auction"),
+    "pay_farmers": ("money", "Pay farmers"), "pay_drivers": ("money", "Pay drivers"), "refund_buyer": ("money", "Refund buyer"),
+    "buyer_not_prepaid": ("money", "Buyer has not prepaid"), "verify_farmer": ("people", "New farmer"),
+    "review_competition": ("market", "Check competition"), "express_auction": ("market", "Express auction"),
+}
+APPROVE_LABEL = {"pay_farmers": "Pay now", "pay_drivers": "Pay now", "refund_buyer": "Refund", "verify_farmer": "Approve farmer",
+                 "buyer_not_prepaid": "Allow on credit", "accept_below_reserve": "Accept price",
+                 "award_truck_over_cap": "Book truck", "apply_quality_penalty": "Apply penalty",
+                 "resolve_dispute": "Order re-test", "postpone_week": "Postpone", "early_auction": "Open auction",
+                 "review_competition": "Note on record"}
+REJECT_LABEL = {"buyer_not_prepaid": "Drop buyer", "verify_farmer": "Refuse", "accept_below_reserve": "Refuse price",
+                "resolve_dispute": "Keep result", "review_competition": "Normal", "pay_farmers": "Not yet",
+                "pay_drivers": "Not yet", "refund_buyer": "Not yet"}
+
+
+class SmsIn(BaseModel):
+    text: str = Field(min_length=1, max_length=480)
+    as_person: bool = False
+
+
+class Receipt(BaseModel):
+    buyer_id: int = Field(gt=0)
+    amount: float = Field(gt=0, le=10_000_000)
+    method: str = Field(default="bank transfer", max_length=40, pattern=r"^[\w .,'()-]{1,40}$")
+
+
+class Photo(BaseModel):
+    data: str = Field(min_length=100, max_length=12_000_000)      # base64 JPEG/PNG/WebP, decoded size checked again
+
+
+class Months(BaseModel):
+    months: int = Field(ge=1, le=12)
+
+
+class DriverProfile(BaseModel):
+    truck: str = Field(max_length=30, pattern=r"^[\w .,'()/-]{0,30}$")
+    capacity_kg: float = Field(gt=0, le=60000)
+    routes: list[str] = Field(default_factory=list, max_length=40)
+    rate_per_kg: float = Field(ge=0, le=1000)
+    min_charge: float = Field(ge=0, le=1_000_000)
+    days: list[int] = Field(default_factory=list, max_length=7)
+
+
+class NetworkIn(BaseModel):
+    enabled: bool
+    weather: bool = True
+    payments_host: str = Field(default="", max_length=80, pattern=r"^([a-z0-9-]+\.)+[a-z]{2,}$|^$")
+
+
+class Speed(BaseModel):
+    minutes_per_second: float = Field(ge=0, le=120)
+
+
+class Mode(BaseModel):
+    mode: Literal["sim", "live"]
+
+
+def register(app, ctx: dict) -> None:
+    rt, data_dir, port, sim = ctx["rt"], ctx["data_dir"], ctx["port"], ctx["sim"]
+    session, write_lock, audit = ctx["session"], ctx["write_lock"], ctx["audit"]
+    db, m, op = rt.db, rt.market, rt.operator
+    state = {"speed": 0.0, "restarting": False}
+
+    # ---------------------------------------------------------------- simulation clock runner
+    if sim is not None:
+        def run_sim():
+            acc = 0.0
+            while True:
+                time.sleep(0.5)
+                sp = state["speed"]
+                if sp <= 0:
+                    continue
+                acc += sp * 0.5
+                while acc >= 15:
+                    acc -= 15
+                    try:
+                        sim.step(15)
+                    except Exception as e:      # keep running; the error is shown on the dashboard
+                        m.alert(f"Simulation error: {e!r}", "critical")
+                        state["speed"] = 0
+                        break
+        threading.Thread(target=run_sim, daemon=True).start()
+
+    # ---------------------------------------------------------------- the header strip
+    @app.get("/api/state")
+    def state_(s=Depends(session)):
+        w = m.week()
+        return {"mode": "sim" if sim is not None else "live", "now": m.nows(), "speed": state["speed"],
+                "paused": bool(db.flag("paused")), "market": rt.settings.market_name, "crop": rt.settings.crop,
+                "currency": rt.settings.currency, "profile": rt.settings.profile, "week": w["label"], "phase": w["phase"],
+                "tasks": db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'"),
+                "critical": db.val("SELECT COUNT(*) FROM alerts WHERE seen=0 AND level='critical'"),
+                "phones": rt.gateway.status(), "weather": db.flag("weather"), "rain": bool(db.flag("rain_forecast")),
+                "network": rt.settings.network.enabled, "user": s["username"],
+                "ai": {"reader": rt.reader_llm.info(), "photo": bool(m.grader and m.grader.available),
+                       "coffee_reader": bool(getattr(m.reader.coffee_model, "available", False))}}
+
+    @app.get("/api/home")
+    def home(s=Depends(session)):
+        from ..pricing import estimate
+        w = m.week()
+        cal = views.calendar(m)
+        all_deals = views.deals(m)
+        current = all_deals[0]["deals"] if all_deals else []
+        recent = [d for wk in all_deals[1:3] for d in wk["deals"]]
+        pool = views.pool_detail(m, w) if w["phase"] in ("pre", "intake", "postponed") else None
+        if pool:
+            pool = {k: pool[k] for k in ("supply", "demand", "plan", "min_auction_kg")}
+        held = db.val("SELECT COALESCE(SUM(CASE WHEN debit='escrow' THEN amount ELSE -amount END),0) FROM ledger "
+                      "WHERE debit='escrow' OR credit='escrow'")
+        owed = db.val("SELECT COALESCE(SUM(amount),0) FROM settlements WHERE status<>'paid'")
+        paid_week = db.val("SELECT COALESCE(SUM(amount),0) FROM settlements WHERE status='paid' AND week_id=?", (w["id"],))
+        journal = db.q("SELECT id, created_at, source, action, reason, verdict, executed FROM decisions "
+                       "WHERE mode<>'shadow' ORDER BY id DESC LIMIT 12")
+        alerts = db.q("SELECT * FROM alerts WHERE seen=0 ORDER BY CASE level WHEN 'critical' THEN 0 WHEN 'warn' THEN 1 ELSE 2 END, "
+                      "id DESC LIMIT 12")
+        return {"calendar": cal, "current": current, "recent": recent, "pool": pool, "trends": views.trends(m),
+                "estimate": estimate(m), "money": {"escrow": round(held, 2), "owed_farmers": round(owed, 2),
+                                                   "paid_this_week": round(paid_week, 2)},
+                "economics": ledger.economics(m)["weeks"][-6:], "tasks": tasks_list(limit=5), "journal": journal,
+                "alerts": alerts, "weather": db.flag("weather"),
+                "people": {r["role"]: r["n"] for r in db.q("SELECT role, COUNT(*) n FROM participants WHERE active=1 GROUP BY role")}}
+
+    # ---------------------------------------------------------------- deals
+    @app.get("/api/deals")
+    def deals(s=Depends(session)):
+        return views.deals(m)
+
+    @app.get("/api/deals/{deal_id}")
+    def deal(deal_id: str, s=Depends(session)):
+        if not (deal_id.isdigit() or (deal_id.startswith("pool-") and deal_id[5:].isdigit())):
+            raise HTTPException(404)
+        d = views.deal_detail(m, deal_id)
+        if not d:
+            raise HTTPException(404)
+        if deal_id.isdigit():
+            d["money"] = ledger.deal_money(m, int(deal_id))
+            d["journal"] = db.q("SELECT created_at, source, action, reason, verdict FROM decisions WHERE params LIKE ? "
+                                "ORDER BY id DESC LIMIT 30", (f'%"auction_id": {int(deal_id)}%',))
+        return d
+
+    @app.post("/api/deals/{deal_id}/receipt")
+    def receipt(deal_id: int, body: Receipt, s=Depends(session), _l=Depends(write_lock)):
+        if not db.one("SELECT 1 FROM allocations WHERE auction_id=? AND buyer_id=?", (deal_id, body.buyer_id)):
+            raise HTTPException(400, "this buyer has no award in this deal")
+        ledger.record_receipt(m, deal_id, body.buyer_id, body.amount, body.method, s["username"])
+        audit(s["username"], "receipt", {"deal": deal_id, "buyer": body.buyer_id, "amount": body.amount})
+        return {"ok": True}
+
+    # ---------------------------------------------------------------- tasks (what the AI hands to a person)
+    def tasks_list(limit: int = 200, done: bool = False) -> list[dict]:
+        rows = db.q("SELECT * FROM approvals WHERE status" + ("<>'pending'" if done else "='pending'") +
+                    " ORDER BY id " + ("DESC" if done else "ASC") + " LIMIT ?", (limit,))
+        out = []
+        for a in rows:
+            p = json.loads(a["params"] or "{}")
+            cat, title = TASK_KIND.get(a["action"], ("market", a["action"].replace("_", " ").capitalize()))
+            deal_id = p.get("auction_id")
+            if not deal_id and p.get("lot"):
+                deal_id = db.val("SELECT auction_id FROM lots WHERE code=?", (p["lot"],))
+            person = p.get("farmer_id") or p.get("buyer_id") or p.get("driver_id")
+            out.append({"id": a["id"], "action": a["action"], "category": cat, "title": title, "reason": a["reason"],
+                        "created_at": a["created_at"], "status": a["status"], "resolved_by": a.get("resolved_by"),
+                        "deal_id": deal_id, "person_id": person, "params": p,
+                        "approve_label": APPROVE_LABEL.get(a["action"], "Approve"),
+                        "reject_label": REJECT_LABEL.get(a["action"], "Reject"),
+                        "money": a["action"] in ("pay_farmers", "pay_drivers", "refund_buyer", "buyer_not_prepaid")})
+        return out
+
+    @app.get("/api/tasks")
+    def tasks(s=Depends(session)):
+        return {"open": tasks_list(), "done": tasks_list(50, True)}
+
+    # ---------------------------------------------------------------- people
+    @app.get("/api/people")
+    def people(role: Literal["farmer", "buyer", "driver", "inspector"] = "farmer", s=Depends(session)):
+        rows = views.people(m, role)
+        if role == "farmer":
+            codes = {r["id"]: r for r in db.q("SELECT id, farmer_code, verified FROM participants WHERE role='farmer'")}
+            for r in rows:
+                r["code"] = codes[r["id"]]["farmer_code"]; r["verified"] = bool(codes[r["id"]]["verified"])
+        if role == "buyer":
+            subs = {r["id"]: r["subscription_until"] for r in db.q("SELECT id, subscription_until FROM participants WHERE role='buyer'")}
+            for r in rows:
+                r["subscription_until"] = subs.get(r["id"])
+                r["subscription_ok"] = m.subscription_ok(m.participant(r["id"]))
+        if role == "driver":
+            from ..dispatch import profiles
+            pr = profiles(m)
+            for r in rows:
+                r["profile"] = pr.get(r["id"])
+        return rows
+
+    @app.get("/api/people/{pid}")
+    def person(pid: int, s=Depends(session)):
+        d = views.person(m, pid)
+        if not d:
+            raise HTTPException(404)
+        p = m.participant(pid)
+        d["profile"]["code"] = p.get("farmer_code")
+        d["profile"]["verified"] = bool(p.get("verified", 1))
+        d["profile"]["subscription_until"] = p.get("subscription_until")
+        if p["role"] == "driver":
+            from ..dispatch import profiles
+            d["truck"] = profiles(m).get(pid)
+        d["tasks"] = [t for t in tasks_list() if t["person_id"] == pid]
+        return d
+
+    @app.get("/api/people/{pid}/sms")
+    def thread(pid: int, s=Depends(session)):
+        if not m.participant(pid):
+            raise HTTPException(404)
+        return views.conversation(m, pid)
+
+    @app.post("/api/people/{pid}/sms")
+    def send_sms(pid: int, body: SmsIn, s=Depends(session), _l=Depends(write_lock)):
+        p = m.participant(pid)
+        if not p:
+            raise HTTPException(404)
+        if body.as_person:
+            if sim is None:
+                raise HTTPException(400, "writing as the person is for simulation only")
+            ch = m.s.sell_channel if p["role"] == "farmer" else m.s.buy_channel
+            rt.gateway.inject(ch, p["phone"], body.text)
+            m.poll(); m.tick(); op.tick(); m.pump_outbox()
+        else:
+            m.send(p["phone"], body.text.strip(), m.channel_for(p))
+            m.pump_outbox()
+            audit(s["username"], "sms_to_person", {"id": pid})
+        return {"ok": True}
+
+    @app.post("/api/people/{pid}/verify")
+    def verify(pid: int, s=Depends(session), _l=Depends(write_lock)):
+        m.verify_farmer(pid)
+        for a in db.q("SELECT id FROM approvals WHERE status='pending' AND action='verify_farmer' AND params=?",
+                      (json.dumps({"farmer_id": pid}, sort_keys=True),)):
+            db.x("UPDATE approvals SET status='approved', resolved_at=?, resolved_by=? WHERE id=?", (m.nows(), s["username"], a["id"]))
+        audit(s["username"], "verify_farmer", {"id": pid})
+        return {"ok": True}
+
+    @app.post("/api/people/{pid}/subscription")
+    def subscription(pid: int, body: Months, s=Depends(session), _l=Depends(write_lock)):
+        p = m.participant(pid)
+        if not p or p["role"] != "buyer":
+            raise HTTPException(400, "subscriptions are for buyers")
+        until = m.extend_subscription(pid, body.months)
+        fee = rt.settings.billing.buyer_monthly_fee * body.months
+        if fee > 0:
+            ledger.post(m, "dure:fees", f"buyer:{pid}", fee, "subscription", None, f"{body.months} month(s)", s["username"])
+        audit(s["username"], "subscription", {"id": pid, "months": body.months})
+        return {"until": until}
+
+    @app.post("/api/drivers/{pid}/profile")
+    def driver_profile(pid: int, body: DriverProfile, s=Depends(session), _l=Depends(write_lock)):
+        p = m.participant(pid)
+        if not p or p["role"] != "driver":
+            raise HTTPException(400, "not a driver")
+        if any(d not in range(7) for d in body.days):
+            raise HTTPException(400, "days are 0 (Monday) to 6 (Sunday)")
+        db.x("INSERT OR REPLACE INTO driver_profiles(driver_id,truck,capacity_kg,routes,rate_per_kg,min_charge,days) "
+             "VALUES(?,?,?,?,?,?,?)", (pid, body.truck, body.capacity_kg, json.dumps([r[:40] for r in body.routes]),
+                                      body.rate_per_kg, body.min_charge, json.dumps(sorted(set(body.days)))))
+        db.x("UPDATE participants SET capacity_kg=? WHERE id=?", (body.capacity_kg, pid))
+        audit(s["username"], "driver_profile", {"id": pid})
+        return {"ok": True}
+
+    # ---------------------------------------------------------------- photos (coffee)
+    @app.post("/api/lots/{code}/photo")
+    def photo(code: str, body: Photo, s=Depends(session), _l=Depends(write_lock)):
+        import re
+        if not re.fullmatch(r"S-\d{4,5}", code):
+            raise HTTPException(404)
+        try:
+            data = base64.b64decode(body.data.split(",", 1)[-1], validate=True)
+            res = m.grade_photo(code, data, notify=True)
+        except (ValueError, OSError) as e:
+            raise HTTPException(400, str(e)[:160])
+        audit(s["username"], "photo", {"lot": code, "result": res.get("kind")})
+        m.pump_outbox()
+        return res
+
+    # ---------------------------------------------------------------- registry and brief
+    @app.get("/api/registry/{tab}")
+    def reg(tab: Literal["farmers", "trades", "villages", "market"], s=Depends(session)):
+        return registry.table(m, tab)
+
+    @app.get("/api/export/{tab}.csv")
+    def export(tab: Literal["farmers", "trades", "villages", "market"], s=Depends(session)):
+        rows = registry.table(m, tab)
+        buf = io.StringIO()
+        if rows:
+            w = csv.writer(buf)
+            w.writerow(list(rows[0].keys()))
+            for r in rows:
+                w.writerow([csv_safe(v) for v in r.values()])
+        audit(s["username"], "export", {"tab": tab})
+        return Response(buf.getvalue(), media_type="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="dure-{tab}.csv"'})
+
+    @app.get("/api/brief")
+    def brief_(s=Depends(session)):
+        return registry.brief(m)
+
+    # ---------------------------------------------------------------- money, pricing
+    @app.get("/api/money")
+    def money_(s=Depends(session)):
+        rows = db.q("SELECT l.*, (SELECT label FROM weeks w JOIN auctions a ON a.week_id=w.id WHERE a.id=l.auction_id) wk "
+                    "FROM ledger l ORDER BY l.id DESC LIMIT 300")
+        names = {f"{r['role']}:{r['id']}": r["name"] for r in db.q("SELECT id, role, name FROM participants")}
+        for r in rows:
+            r["from"] = names.get(r["credit"], r["credit"]); r["to"] = names.get(r["debit"], r["debit"])
+        return {"ledger": rows, "economics": ledger.economics(m),
+                "escrow": round(ledger.balance(m, "escrow"), 2), "fees": round(ledger.balance(m, "dure:fees"), 2)}
+
+    @app.get("/api/pricing")
+    def pricing(s=Depends(session)):
+        from ..pricing import estimate
+        return {"estimate": estimate(m), "reserve": m.reserve(), "reference": m.reference_price()}
+
+    @app.get("/api/journal")
+    def journal(s=Depends(session)):
+        return db.q("SELECT * FROM decisions ORDER BY id DESC LIMIT 300")
+
+    # ---------------------------------------------------------------- control: pause, network, speed, mode
+    @app.post("/api/pause")
+    def pause(body: dict, s=Depends(session), _l=Depends(write_lock)):
+        on = bool(body.get("on"))
+        db.set_flag("paused", on, m.nows())
+        m.alert(("Market paused by " if on else "Market resumed by ") + s["username"], "critical" if on else "info")
+        audit(s["username"], "pause", {"on": on})
+        return {"paused": on}
+
+    @app.get("/api/network")
+    def network(s=Depends(session)):
+        n = rt.settings.network
+        return {"enabled": n.enabled, "weather": n.weather, "payments_host": n.payments_host,
+                "allowed": sorted(net.allowed_hosts(rt.settings)), "log": net.log()[:60],
+                "weather_error": db.flag("weather_error")}
+
+    @app.post("/api/network")
+    def set_network(body: NetworkIn, s=Depends(session), _l=Depends(write_lock)):
+        n = rt.settings.network
+        n.enabled, n.weather, n.payments_host = body.enabled, body.weather, body.payments_host
+        rt.settings.save(data_dir / "settings.json")
+        net.configure(rt.settings)
+        audit(s["username"], "network", {"enabled": n.enabled, "weather": n.weather, "payments_host": n.payments_host})
+        return {"allowed": sorted(net.allowed_hosts(rt.settings))}
+
+    @app.post("/api/sim/speed")
+    def speed(body: Speed, s=Depends(session)):
+        if sim is None:
+            raise HTTPException(404, "not in simulation mode")
+        state["speed"] = body.minutes_per_second
+        return {"speed": state["speed"]}
+
+    @app.post("/api/mode")
+    def mode(body: Mode):
+        """Restart Dure in simulation or live mode. Allowed before sign-in (from the sign-in screen); the
+        middleware already refuses other sites, and each mode has its own database and accounts."""
+        cur = "sim" if sim is not None else "live"
+        if body.mode == cur:
+            return {"restarting": False}
+        if state["restarting"]:
+            return {"restarting": True}
+        state["restarting"] = True
+        args = [sys.executable] + ([] if getattr(sys, "frozen", False) else ["-m", "dure"])
+        args += (["--demo"] if body.mode == "sim" else []) + ["--port", str(port), "--wait-port"]
+        if ctx.get("no_window"):
+            args.append("--no-window")
+        flags = 0x00000008 if os.name == "nt" else 0          # DETACHED_PROCESS on Windows
+
+        def restart():
+            time.sleep(0.6)
+            subprocess.Popen(args, close_fds=True, creationflags=flags, start_new_session=os.name != "nt",
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(0.4)
+            os._exit(0)
+        threading.Thread(target=restart, daemon=True).start()
+        return {"restarting": True}
+
+    @app.get("/api/mode")
+    def mode_get():
+        return {"mode": "sim" if sim is not None else "live"}

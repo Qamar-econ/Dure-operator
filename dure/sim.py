@@ -267,7 +267,7 @@ class Simulator:
         for a in self.rt.db.q("SELECT * FROM approvals WHERE status='pending'"):
             if now - parse(a["created_at"]) >= timedelta(minutes=30):
                 approve = a["action"] != "accept_below_reserve" or self.rng.random() < 0.5
-                op.resolve(a["id"], approve)
+                op.resolve(a["id"], approve, "operator (simulated)")
                 self.events.append(f"{now:%a %H:%M} operator {'approved' if approve else 'rejected'} {a['action']}")
         # virtual buyers pay their invoices by bank transfer, most within a few hours
         from . import ledger
