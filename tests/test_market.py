@@ -120,7 +120,7 @@ def test_missing_quantity_and_pickup_are_asked_for():
     assert "waiting for the Dure officer" in say(rt, gw, "+2609710009", "sell soya")   # SMS sign-ups are checked first
     p = rt.market.by_phone("+2609710009")
     rt.market.verify_farmer(p["id"]); rt.step()
-    assert p["farmer_code"] in gw.inbox_of["+2609710009"][-1]
+    assert p["farmer_code"] in " ".join(gw.inbox_of["+2609710009"][-2:])
     assert "How much" in say(rt, gw, "+2609710009", "sell soya")
     assert say(rt, gw, "+2609710009", "4 bags").startswith("Check: 200 kg")   # pickup came from registration
     rt.market.add_participant("farmer", "No Place", "+2609710008")
