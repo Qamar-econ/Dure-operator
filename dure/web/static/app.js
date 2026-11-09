@@ -72,25 +72,31 @@ async function boot() {
   const sc = ((location.search + location.hash).match(/setup=([\w-]+)/) || [])[1];
   if (sc) { sessionStorage.setItem("dure_setup", sc); history.replaceState(null, "", "/"); }
   const a = await (await fetch("/api/auth", { credentials: "same-origin" })).json();
-  if (a.user) { CSRF = a.csrf; startApp(a.user); } else showAuth(a.setup);
+  if (a.user) { CSRF = a.csrf; startApp(a.user); } else showAuth(a.setup, a.mode);
 }
-function showAuth(setup) {
+function showCodeField(mode) {
+  $("auth-code-wrap").classList.remove("hidden");
+  $("auth-code-help").textContent = "Dure could not pass the setup code automatically. Press Win+R, run: notepad %LOCALAPPDATA%\\Dure\\" +
+    (mode === "demo" ? "demo" : "live") + "\\setup-code.txt  and paste the code here.";
+}
+function showAuth(setup, mode) {
   clearInterval(refreshTimer);
   $("app").classList.add("hidden"); $("auth").classList.remove("hidden");
   $("auth-title").textContent = setup ? "Create the operator account" : "Sign in";
   $("auth-help").textContent = setup ? "First start: choose a username and a password of at least 12 characters." : "";
   $("auth-btn").textContent = setup ? "Create account" : "Sign in";
   $("auth-pass2-wrap").classList.toggle("hidden", !setup);
+  if (setup && !sessionStorage.getItem("dure_setup")) showCodeField(mode);
   $("auth-form").onsubmit = async (ev) => {
     ev.preventDefault(); $("auth-error").textContent = "";
     const username = $("auth-user").value.trim(), password = $("auth-pass").value;
     try {
       if (setup) {
         if (password !== $("auth-pass2").value) throw new Error("Passwords do not match.");
-        const code = sessionStorage.getItem("dure_setup") || "";
+        const code = $("auth-code").value.trim() || sessionStorage.getItem("dure_setup") || "";
         await fetch("/api/setup", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ username, password, code }) }).then(async r => {
-            if (!r.ok) { const d = await r.json(); throw new Error(typeof d.detail === "string" ? d.detail : d.detail?.[0]?.msg || "Setup failed"); } });
+            if (!r.ok) { const d = await r.json(); if (r.status === 403) showCodeField(mode); throw new Error(typeof d.detail === "string" ? d.detail : d.detail?.[0]?.msg || "Setup failed"); } });
         sessionStorage.removeItem("dure_setup");
       }
       const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },

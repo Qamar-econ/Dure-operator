@@ -194,7 +194,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
             s = session(request)
             return {"setup": need_setup, "user": s["username"], "csrf": s["csrf"]}
         except HTTPException:
-            return {"setup": need_setup, "user": None}
+            return {"setup": need_setup, "user": None, "mode": "demo" if sim else "live"}
 
     @app.post("/api/setup")
     def setup(body: Setup):
@@ -203,7 +203,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None) -> F
             if db.val("SELECT COUNT(*) FROM users"):
                 raise HTTPException(403, "already set up")
             if not hmac.compare_digest(body.code, setup_code(data_dir)):
-                raise HTTPException(403, "setup code missing or wrong; open Dure from its own window or shortcut")
+                raise HTTPException(403, "The setup code is missing or wrong. Enter it below.")
             db.x("INSERT INTO users(username,pw_hash,role,created_at) VALUES(?,?,?,?)",
                  (body.username, hash_secret(body.password), "admin", iso(real_now())))
         (data_dir / "setup-code.txt").unlink(missing_ok=True)

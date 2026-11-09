@@ -4,9 +4,12 @@ from PyInstaller.utils.hooks import collect_all, collect_data_files
 
 datas = collect_data_files("dure", includes=["web/static/*", "ai/known_models.json"])
 binaries, hiddenimports = [], ["uvicorn.logging", "uvicorn.loops.auto", "uvicorn.protocols.http.auto",
-                               "uvicorn.lifespan.on"]
+                               "uvicorn.lifespan.on", "clr", "webview.platforms.winforms",
+                               "webview.platforms.edgechromium"]
 import importlib.util
-for pkg in ("llama_cpp", "webview"):          # both optional: Dure runs without them
+# llama_cpp is optional (Dure reads SMS by rules without it). The window stack (webview with
+# pythonnet/clr_loader) is checked after the build by `Dure.exe --check-window`.
+for pkg in ("llama_cpp", "webview", "pythonnet", "clr_loader", "proxy_tools", "bottle"):
     if importlib.util.find_spec(pkg) is None:
         print(f"[dure] {pkg} not installed: building without it")
         continue

@@ -16,6 +16,46 @@ from pathlib import Path
 HOST = "127.0.0.1"
 
 
+def window_engine():
+    """Load the native window library and return it, or raise with the reason.
+
+    Dure needs the Edge WebView2 engine (part of Windows 10/11). The old Internet Explorer engine
+    is refused: it cannot run the dashboard and is no longer safe.
+    """
+    import webview
+    from webview import guilib
+    lib = guilib.initialize("edgechromium") if os.name == "nt" else guilib.initialize()
+    if os.name == "nt" and getattr(lib, "renderer", "") != "edgechromium":
+        raise RuntimeError("Microsoft Edge WebView2 Runtime is not installed")
+    return webview
+
+
+def open_window(url: str, log: Path) -> bool:
+    """Show Dure in its own app window. Returns False (and records why) if that is impossible."""
+    try:
+        webview = window_engine()
+        webview.create_window("Dure Market Operator", url, width=1320, height=860, min_size=(900, 600))
+        webview.start(gui="edgechromium" if os.name == "nt" else None, private_mode=True)
+        return True
+    except Exception as e:
+        import traceback
+        try:
+            log.write_text(time.strftime("%Y-%m-%d %H:%M:%S ") + traceback.format_exc())
+        except OSError:
+            pass
+        notify(f"Dure could not open its own window ({e}).\n\nIt will open in your web browser instead. "
+               f"Details: {log}")
+        return False
+
+
+def notify(msg: str) -> None:
+    if os.name == "nt" and getattr(sys, "frozen", False):
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, msg, "Dure", 0x30)
+    else:
+        print(msg, file=sys.stderr)
+
+
 def default_data_dir() -> Path:
     base = os.environ.get("LOCALAPPDATA") or os.path.join(Path.home(), ".local", "share")
     return Path(base) / "Dure"
@@ -47,8 +87,21 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8710)
     ap.add_argument("--demo", action="store_true", help="run a simulated market with virtual farmers and buyers")
     ap.add_argument("--no-window", action="store_true", help="open in the web browser instead of an app window")
+    ap.add_argument("--check-window", action="store_true", help=argparse.SUPPRESS)  # build self-test
     ap.add_argument("--interval", type=float, default=20.0, help="seconds between market steps (live mode)")
     a = ap.parse_args()
+    if a.check_window:
+        # Used by the build: proves the packaged app can load its window engine, then exits.
+        out = a.data_dir / "window-check.txt"
+        a.data_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            window_engine()
+            out.write_text("ok")
+            return 0
+        except Exception:
+            import traceback
+            out.write_text(traceback.format_exc())
+            return 1
 
     from .config import Settings
     from .security import restrict_file
@@ -62,8 +115,13 @@ def main() -> None:
     restrict_file(cfg)
     url = f"http://{HOST}:{a.port}/"
     if not port_free(a.port):
+        # Opened a second time before the account exists: pass the one-time code along again.
+        code_file = data / "setup-code.txt"
+        if code_file.exists():
+            url += f"?setup={code_file.read_text().strip()}"
         print(f"Dure is already running at {url}")
-        webbrowser.open(url)
+        if a.no_window or not open_window(url, a.data_dir / "window-error.txt"):
+            webbrowser.open(url)
         return
 
     sim = loop = None
@@ -108,15 +166,10 @@ def main() -> None:
             break
         time.sleep(0.1)
 
-    if not a.no_window:
-        try:
-            import webview  # pywebview: a native window, no browser tabs or extensions
-            webview.create_window("Dure Market Operator", url, width=1320, height=860, min_size=(900, 600))
-            webview.start(private_mode=True)
-            server.should_exit = True
-            return
-        except Exception:
-            pass
+    # pywebview: Dure's own window (Edge WebView2), no browser tabs, extensions or translation bars
+    if not a.no_window and open_window(url, a.data_dir / "window-error.txt"):
+        server.should_exit = True
+        return
     print(f"Dure is running at {url}")
     print("If the browser did not open, copy the whole link above into Chrome or Edge.")
     print("Keep this window open while you use Dure; close it to stop.")

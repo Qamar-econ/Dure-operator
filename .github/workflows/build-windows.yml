@@ -55,6 +55,14 @@ jobs:
           $env:PYTHONPATH = "$env:GITHUB_WORKSPACE;$env:GITHUB_WORKSPACE\packaging\stubs"
           pyinstaller --noconfirm --distpath ../dist --workpath ../build/pyi dure.spec
 
+      - name: Check that Dure.exe opens its own window (not a browser)
+        shell: pwsh
+        run: |
+          $d = "$env:RUNNER_TEMP\dure-check"
+          $p = Start-Process dist\Dure\Dure.exe -ArgumentList "--check-window","--data-dir",$d -PassThru -Wait
+          Get-Content "$d\window-check.txt"
+          if ($p.ExitCode -ne 0) { throw "Dure.exe cannot load its window engine" }
+
       - name: Smoke-test the built Dure.exe
         shell: pwsh
         run: |

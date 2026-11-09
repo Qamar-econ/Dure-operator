@@ -8,4 +8,12 @@ anyio==4.15.1
 cryptography==50.0.1
 llama-cpp-python==0.3.16
 pywebview==5.4
+# Dure's own window on Windows: pywebview drives Edge WebView2 through .NET (pythonnet)
+pythonnet==3.0.5 ; sys_platform == "win32"
+clr_loader==0.2.10 ; sys_platform == "win32"
+cffi==2.1.1 ; sys_platform == "win32"
+pycparser==3.12 ; sys_platform == "win32"
+proxy_tools==0.1.0
+bottle==0.13.4
+typing_extensions==4.16.0
 tzdata==2025.2

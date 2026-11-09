@@ -17,6 +17,10 @@
     <label>Username <input id="auth-user" required maxlength="32" autocomplete="username"></label>
     <label>Password <input id="auth-pass" type="password" required maxlength="128" autocomplete="current-password"></label>
     <label id="auth-pass2-wrap" class="hidden">Repeat password <input id="auth-pass2" type="password" maxlength="128" autocomplete="new-password"></label>
+    <div id="auth-code-wrap" class="hidden">
+      <label>Setup code <input id="auth-code" maxlength="100" autocomplete="off" spellcheck="false"></label>
+      <p id="auth-code-help" class="muted"></p>
+    </div>
     <p id="auth-error" class="error"></p>
     <button id="auth-btn" type="submit" class="primary">Sign in</button>
   </form>
