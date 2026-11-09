@@ -269,15 +269,31 @@ READER_SYSTEM = (
 )
 
 
-class Reader:
-    """Rules first for commands; the local model for free text; rules again as fallback."""
+COMMAND_INTENTS = {"yes", "no", "ok", "cancel", "status", "edit", "dispute", "register", "received", "not_received", "help"}
 
-    def __init__(self, llm: LocalLLM | None = None, min_confidence: float = 0.6):
+
+class Reader:
+    """Rules first for commands; the local model for free text; rules again as fallback.
+
+    For a coffee market, farmers' free text is read by the hackathon's coffee reader instead:
+    the Tetum/English rules engine v2.1, the fine-tuned Qwen2.5-0.5B when the rules engine is not
+    sure, and routing v2 between them (dure.ai.coffee_rules)."""
+
+    def __init__(self, llm: LocalLLM | None = None, min_confidence: float = 0.6, coffee_model=None,
+                 crop: str = "soybean"):
         self.rules = RuleReader()
         self.llm = llm
         self.min_conf = min_confidence
+        self.coffee_model = coffee_model
+        self.crop = crop
+        self.buyer_llm = None          # optional LocalLLM for buyer messages when no coffee model is loaded
+        self.bag_kg = 50.0
 
-    def read(self, text: str, role: str) -> Intent:
+    def read(self, text: str, role: str, expect: str | None = None) -> Intent:
+        if role == "farmer" and self.crop == "coffee":
+            return self._coffee(text, expect)
+        if role == "buyer":
+            return self._buyer(text)
         r = self.rules.read(text, role)
         if role != "farmer" or r.confidence >= 0.9 or not (self.llm and self.llm.available):
             return r
@@ -288,6 +304,80 @@ class Reader:
         if it and it.confidence >= self.min_conf:
             return it
         return r
+
+    # ---------------- buyers: commands, then the demand-survey reader ----------------
+    def _buyer(self, text: str) -> Intent:
+        from .buyer_reader import BuyerReader
+        r = self.rules.read(text, "buyer")
+        if r.intent == "demand" and r.fields.get("kg"):
+            return Intent("demand", {"items": [["any", r.fields["kg"], r.fields.get("price")]]})
+        if r.intent in ("bid", "confirm", "help") or (r.intent == "status" and r.confidence >= 1):
+            return r
+        llm = getattr(self.coffee_model, "llm", None) or self.buyer_llm
+        body = re.sub(r"^\s*demand\b[:\s]*", "", text, flags=re.I)
+        d = BuyerReader(llm, self.bag_kg).read(body)
+        if d["intent"] == "demand" and d["items"]:
+            return Intent("demand", {"items": d["items"]}, 1.0 if d.get("sure") else 0.7, d["parser"])
+        if d["intent"] in ("status", "help"):
+            return Intent(d["intent"], {}, 0.9, d["parser"])
+        return Intent("unknown", {}, 0.0, d["parser"])
+
+    # ---------------- coffee (Tetum / English) ----------------
+    def _coffee(self, text: str, expect: str | None) -> Intent:
+        from . import coffee_rules as cr
+        r = self.rules.read(text, "farmer")
+        if r.intent in COMMAND_INTENTS and not (r.intent in ("yes", "no") and expect == "kg"):
+            if r.intent in ("yes", "no", "ok", "help"):
+                r.fields["lang"] = "en"
+            return r
+        e = {"kg": "kg", "vote": "decide", "confirm": "decide"}.get(expect or "")
+        p = cr.parse(text, e)
+        lot = r.fields.get("lot") or (_lot("s" + m.group(1)) if (m := re.search(r"\bs-?(\d{3,5})\b", text.lower())) else None)
+        # Tetum or English yes / no (LOOS, LAE, "sin, hau konkorda", "lae, hein uluk")
+        if p["kg"] is None and p["ask"] is None and not p["q"]:
+            yn = cr.yes_no(text)
+            if yn and (e == "decide" or len(text.split()) <= 4):
+                lang = "tet" if re.search(r"\b(lae|la|loos|los|sin|sim|diak|bele|konkorda|seidauk|hein|keta|simu)\b",
+                                          cr.norm(text), re.A) else "en"
+                if expect == "confirm":
+                    return Intent("ok" if yn == "yes" else "cancel", {"lang": lang})
+                return Intent(yn, {"lot": lot, "lang": lang})
+        rd = cr.reading(p, e)
+        m = None
+        if not rd["_sure"] and self.coffee_model is not None and getattr(self.coffee_model, "available", False):
+            m = self.coffee_model.read(text, e or "none")
+        h = cr.route_v2(rd, m)
+        parser = "rules" if m is None or h == {k: v for k, v in rd.items() if not k.startswith("_")} else "rules+model"
+        lang = h.get("lang") if h.get("lang") in ("tet", "en") else None
+        if h.get("lang") == "unknown":
+            return Intent("other_language", {}, 1.0, parser)
+        f: dict = {"lang": lang} if lang else {}
+        # Grounding: a value from the model must be a number the message states (or cents written as a whole number).
+        stated = {float(x) for x in re.findall(r"\d+(?:\.\d+)?", cr.money(cr.words2num(cr.norm(text))))}
+        for k, fk in (("kg", "kg"), ("ask", "price")):
+            v = h.get(k)
+            if v is None:
+                continue
+            if v == rd.get(k) or float(v) in stated or round(float(v) * 100, 6) in stated:
+                f[fk] = float(v)
+        if f.get("kg") and not (0 < f["kg"] <= 50000):
+            f.pop("kg")
+        if h.get("grade") in ("A", "B", "C"):
+            f["grade"] = h["grade"]
+        if h.get("any"):
+            f["any"] = True
+        if p["q"] and "kg" not in f and "price" not in f and not h.get("any"):
+            return Intent("question", {**f, "topics": p["q"]}, 0.9, parser)
+        if h.get("crop") == "other":
+            return Intent("other_crop", f, 0.9, parser)
+        if "kg" in f or "price" in f or h.get("crop") == "coffee" or h.get("any"):
+            if lot:
+                f["lot"] = lot
+            return Intent("sell", f, 0.9 if "kg" in f else 0.6, parser)
+        if r.intent != "unknown":
+            r.fields.update(f)
+            return r
+        return Intent("unknown", f, 0.0, parser)
 
     def _validate(self, out: dict | None, text: str) -> Intent | None:
         if not isinstance(out, dict) or out.get("intent") not in FARMER_INTENTS:

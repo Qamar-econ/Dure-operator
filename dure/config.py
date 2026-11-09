@@ -1,7 +1,7 @@
 """Settings for one Dure market. Every number here is a default the operator can change.
 
-Values are initial assumptions for a Zambia soybean pilot and must be checked with the
-partner processor (grade limits) and the field team (times, costs).
+Values come from a crop profile (PROFILES) and are initial assumptions that must be checked with
+the partner buyers (grade limits) and the field team (times, costs).
 """
 from __future__ import annotations
 
@@ -49,6 +49,8 @@ class Guardrails:
     express_risk: float = 70.0              # lot risk that triggers an express auction proposal
     advice_risk: float = 50.0               # lot risk that triggers storage advice
     premium_reputation: float = 70.0        # farmer reputation for the premium pool
+    min_book_kg: float = 1000.0             # smallest product (book) worth auctioning on its own
+    demand_fit: float = 1.3                 # premium supply above demand x this moves to the blended product
     deposit_rate: float = 0.10              # share of awarded value buyers deposit
     stale_price_days: int = 14
     max_sms_per_minute: int = 20
@@ -62,6 +64,7 @@ class AIConfig:
     # In active mode only these actions may come from the brain; others stay rule-based.
     brain_actions_enabled: list = field(default_factory=list)
     reader_min_confidence: float = 0.6
+    photo_model: str = ""                   # CLIP int8 ONNX for coffee photo grading, empty = no photo grading
     n_threads: int = 0                      # 0 = let llama.cpp decide
 
 
@@ -75,19 +78,54 @@ class Security:
     max_sms_chars: int = 480
     reader_model_sha256: str = ""           # model files load only if their hash matches
     brain_model_sha256: str = ""
+    photo_model_sha256: str = ""
     session_hours: int = 12
     login_max_failures: int = 5             # then login is locked for 15 minutes
     sms_retention_days: int = 180           # raw SMS text is erased after this; trade records stay
 
 
+# Crop profiles: what the market trades, where, in which money and language, and how the intake
+# check grades it. A new market starts from one profile; every value can then be edited.
+PROFILES = {
+    # Timor-Leste parchment coffee (the hackathon build): Tetum and English SMS, photo grading,
+    # fine-tuned SMS reader. Grades follow the SCA green coffee defect count per 350 g sample.
+    "coffee-tl": {
+        "market_name": "Dure Ermera Coffee", "crop": "coffee", "currency": "$", "currency_name": "US dollars",
+        "bag_kg": 50.0, "timezone_label": "TLT", "timezone": "Asia/Dili", "languages": ["en"],
+        "measures": {"moisture": "Moisture (%)", "foreign": "Foreign matter (%)", "splits": "Defects per 350 g (SCA)"},
+        "grades": {"moisture": {"A": 11.5, "B": 12.0, "C": 12.5}, "foreign": {"A": 0.5, "B": 1.0, "C": 2.0},
+                   "splits": {"A": 5.0, "B": 23.0, "C": 86.0},
+                   "cold_start_weights": {"A": 1.12, "B": 1.00, "C": 0.76},
+                   "reserve_factor": {"A": 1.10, "B": 0.97, "C": 0.72}},
+        "guardrails": {"min_auction_kg": 1500.0, "haul_cost_per_kg": 0.05, "truck_cap_per_kg": 0.08, "min_book_kg": 300.0},
+        "example_offer": "coffee 50 kg A 2.60",
+    },
+    # Zambia soybean (Chris Lindinger's suggestion): English SMS, moisture meter and sieve.
+    "soy-zm": {
+        "market_name": "Dure Soy Pilot", "crop": "soybean", "currency": "K", "currency_name": "kwacha",
+        "bag_kg": 50.0, "timezone_label": "CAT", "timezone": "Africa/Lusaka", "languages": ["en"],
+        "measures": {"moisture": "Moisture (%)", "foreign": "Foreign matter (%)", "splits": "Split beans (%)"},
+        "grades": {"moisture": {"A": 12.0, "B": 13.0, "C": 14.0}, "foreign": {"A": 1.0, "B": 2.0, "C": 3.0},
+                   "splits": {"A": 10.0, "B": 20.0, "C": 30.0}},
+        "guardrails": {"min_auction_kg": 5000.0, "haul_cost_per_kg": 0.30, "truck_cap_per_kg": 0.45},
+        "example_offer": "6 bags dry K9 per kg",
+    },
+}
+
+
 @dataclass
 class Settings:
+    profile: str = "soy-zm"
     market_name: str = "Dure Soy Pilot"
     crop: str = "soybean"
     currency: str = "K"                     # Zambian kwacha
+    currency_name: str = "kwacha"
     bag_kg: float = 50.0
     timezone_label: str = "CAT"
     timezone: str = "Africa/Lusaka"        # schedule runs on this zone, not the laptop's
+    languages: list = field(default_factory=lambda: ["en"])
+    measures: dict = field(default_factory=lambda: dict(PROFILES["soy-zm"]["measures"]))
+    example_offer: str = "6 bags dry K9 per kg"
     sell_channel: str = "sell"
     buy_channel: str = "buy"
     schedule: Schedule = field(default_factory=Schedule)
@@ -98,14 +136,37 @@ class Settings:
     # Android relay phones: {"sell": {"serial": "...", "port": 18765, "token": "..."}, "buy": {...}}
     phones: dict = field(default_factory=dict)
 
+    @classmethod
+    def for_profile(cls, name: str) -> "Settings":
+        """New settings for a crop profile (PROFILES)."""
+        prof = PROFILES[name]
+        s = cls(profile=name)
+        for k, v in prof.items():
+            if k == "grades":
+                for g, lim in v.items():
+                    setattr(s.grades, g, dict(lim))
+            elif k == "guardrails":
+                for g, val in v.items():
+                    setattr(s.guardrails, g, val)
+            else:
+                setattr(s, k, v if not isinstance(v, (dict, list)) else json.loads(json.dumps(v)))
+        return s
+
+    @property
+    def coffee(self) -> bool:
+        return self.crop == "coffee"
+
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2)
 
     @classmethod
-    def load(cls, path: Path) -> "Settings":
-        s = cls()
+    def load(cls, path: Path, profile: str = "soy-zm") -> "Settings":
+        """Settings from path; a new market (no file yet) starts from `profile`."""
+        s = cls.for_profile(profile)
         if path.exists():
             raw = json.loads(path.read_text())
+            if raw.get("profile") in PROFILES:
+                s = cls.for_profile(raw["profile"])
             for section, klass in (("schedule", Schedule), ("grades", Grades),
                                    ("guardrails", Guardrails), ("ai", AIConfig),
                                    ("security", Security)):

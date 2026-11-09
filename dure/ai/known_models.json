@@ -12,5 +12,21 @@
     "source": "https://huggingface.co/Qwen/Qwen3-4B-GGUF",
     "license": "Apache-2.0",
     "note": "Tested with Dure in shadow mode only. For 8 GB RAM laptops."
+  },
+  "dure-coffee-reader-v2-q8_0.gguf": {
+    "tier": "reader",
+    "crop": "coffee",
+    "sha256": "5b486219921aa1237591a34e925db91b0c6dad851af5abf6ea8e76124ad6301b",
+    "source": "Built from Qwen/Qwen2.5-0.5B-Instruct + Dure LoRA v2 (Qamar-econ/Dure ai/coffee/lora_v2), merged, Q8_0",
+    "license": "Apache-2.0",
+    "note": "Coffee SMS reader (Tetum/English). Held-out test 6: model 53/64, with rules engine and routing v2 55/64 (86%)."
+  },
+  "clip_vision_int8.onnx": {
+    "tier": "photo",
+    "crop": "coffee",
+    "sha256": "583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299",
+    "source": "https://huggingface.co/Xenova/clip-vit-base-patch32 (onnx/vision_model_quantized.onnx)",
+    "license": "MIT",
+    "note": "Image encoder for the coffee photo grader v3 (heads in dure/ai/coffee_grader_head.json)."
   }
 }

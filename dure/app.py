@@ -1,6 +1,8 @@
 """Wires the parts together and runs the market loop."""
 from __future__ import annotations
 
+import json
+import os
 import threading
 import time
 from dataclasses import dataclass, field
@@ -58,15 +60,46 @@ class Runtime:
         return isinstance(self.clock, SimClock)
 
 
+KNOWN_MODELS = json.loads((Path(__file__).parent / "ai" / "known_models.json").read_text())
+
+
+def bundled_model(name: str) -> tuple[str, str]:
+    """(path, sha256) of a model shipped with Dure (installer's models folder), or ("", "")."""
+    import sys
+    dirs = [os.environ.get("DURE_MODELS", ""), str(Path(sys.executable).parent / "models"),
+            str(Path(__file__).resolve().parents[1] / "models")]
+    for d in dirs:
+        f = Path(d) / name if d else None
+        if f and f.is_file() and not f.is_symlink():
+            return str(f), KNOWN_MODELS[name]["sha256"]
+    return "", ""
+
+
 def build(settings: Settings, db_path: str | Path, clock: Clock, gateway: Gateway) -> Runtime:
     db = DB(db_path)
     ai = settings.ai
     sec = settings.security
-    reader_llm = LocalLLM(ai.reader_model, n_ctx=1024, n_threads=ai.n_threads, max_tokens=160,
-                          expected_sha256=sec.reader_model_sha256)
+    coffee_model = grader = None
+    if settings.coffee:
+        from .ai.coffee_reader import CoffeeModel
+        from .ai.photo_grader import PhotoGrader, MODEL_NAME
+        if not ai.reader_model:            # the fine-tuned coffee reader that ships with Dure
+            ai.reader_model, sec.reader_model_sha256 = bundled_model("dure-coffee-reader-v2-q8_0.gguf")
+        if ai.reader_model:
+            coffee_model = CoffeeModel(ai.reader_model, sec.reader_model_sha256, ai.n_threads)
+        if not ai.photo_model:
+            ai.photo_model, sec.photo_model_sha256 = bundled_model(MODEL_NAME)
+        if ai.photo_model:
+            grader = PhotoGrader(ai.photo_model, sec.photo_model_sha256)
+    reader_llm = (coffee_model.llm if coffee_model else
+                  LocalLLM(ai.reader_model, n_ctx=1024, n_threads=ai.n_threads, max_tokens=160,
+                           expected_sha256=sec.reader_model_sha256))
     brain_llm = LocalLLM(ai.brain_model, n_ctx=4096, n_threads=ai.n_threads, max_tokens=400,
                          expected_sha256=sec.brain_model_sha256)
-    market = Market(db, settings, clock, gateway, Reader(reader_llm, ai.reader_min_confidence))
+    market = Market(db, settings, clock, gateway, Reader(None if settings.coffee else reader_llm, ai.reader_min_confidence,
+                                                         coffee_model=coffee_model, crop=settings.crop))
+    market.grader = grader
+    market.photo_dir = Path(db_path).parent / "photos"
     op = Operator(market, Brain(brain_llm))
     return Runtime(settings, db, clock, gateway, market, op, reader_llm, brain_llm)
 

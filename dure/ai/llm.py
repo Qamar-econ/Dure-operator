@@ -68,6 +68,21 @@ class LocalLLM:
             finally:
                 self.last_latency_s = round(time.time() - t0, 2)
 
+    def chat(self, messages: list[dict], max_tokens: int = 60) -> str | None:
+        """Plain greedy chat completion, for a model fine-tuned to answer in its own format."""
+        if not self.available:
+            return None
+        with self._lock:
+            t0 = time.time()
+            try:
+                out = self._llm.create_chat_completion(messages=messages, temperature=0, max_tokens=max_tokens)
+                return out["choices"][0]["message"]["content"]
+            except Exception as e:
+                self.error = f"inference failed: {e}"
+                return None
+            finally:
+                self.last_latency_s = round(time.time() - t0, 2)
+
     def info(self) -> dict:
         return {"available": self.available, "model": Path(self.model_path).name if self.model_path else None,
                 "error": self.error or None, "last_latency_s": self.last_latency_s}

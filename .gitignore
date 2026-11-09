@@ -14,3 +14,4 @@ android-relay/local.properties
 .venv-build/
 Dure-windows.zip
 build-pt.zip
+models/

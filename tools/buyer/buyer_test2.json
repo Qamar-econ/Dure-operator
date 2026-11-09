@@ -1,0 +1,22 @@
+[
+{"msg":"Dear Dure, this week we take 3 tonnes grade B at 2.45 and 500kg A at 3.20", "label":{"intent":"demand","items":[["B",3000,2.45],["A",500,3.2]]}},
+{"msg":"Grade A only. 1200 kg. Max $3.15 per kilo.", "label":{"intent":"demand","items":[["A",1200,3.15]]}},
+{"msg":"we need about 4t commercial coffee, price 2.40", "label":{"intent":"demand","items":[["B",4000,2.4]]}},
+{"msg":"C 2.5t 1.85", "label":{"intent":"demand","items":[["C",2500,1.85]]}},
+{"msg":"Hi Dure! 15 bags of grade A please (60kg bags), up to 3.10", "label":{"intent":"demand","items":[["A",900,3.1]]}},
+{"msg":"No purchase this week", "label":{"intent":"other","items":[]}},
+{"msg":"what time does round 2 close?", "label":{"intent":"status","items":[]}},
+{"msg":"Blended lot 6000kg, we pay 2.30", "label":{"intent":"demand","items":[["any",6000,2.3]]}},
+{"msg":"B 2000kg max 2.50; C 1000kg max 1.80", "label":{"intent":"demand","items":[["B",2000,2.5],["C",1000,1.8]]}},
+{"msg":"premium grade, 700kg", "label":{"intent":"demand","items":[["A",700,null]]}},
+{"msg":"2,000kg B at 255 cents", "label":{"intent":"demand","items":[["B",2000,2.55]]}},
+{"msg":"Our roastery wants 400 kilos specialty, budget $3.60/kg", "label":{"intent":"demand","items":[["A",400,3.6]]}},
+{"msg":"how do I put a bid?", "label":{"intent":"help","items":[]}},
+{"msg":"Thanks, received", "label":{"intent":"other","items":[]}},
+{"msg":"7 tons any grade", "label":{"intent":"demand","items":[["any",7000,null]]}},
+{"msg":"grade A 1000kg 3.00 grade B 3000kg 2.50 grade C 1500kg 1.90", "label":{"intent":"demand","items":[["A",1000,3.0],["B",3000,2.5],["C",1500,1.9]]}},
+{"msg":"Need 5000 kg standard quality coffee around 2.35", "label":{"intent":"demand","items":[["B",5000,2.35]]}},
+{"msg":"any update on the pickup?", "label":{"intent":"status","items":[]}},
+{"msg":"1 MT top grade at $3.40", "label":{"intent":"demand","items":[["A",1000,3.4]]}},
+{"msg":"mix 2500kg at most 2.20", "label":{"intent":"demand","items":[["any",2500,2.2]]}}
+]

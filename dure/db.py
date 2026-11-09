@@ -207,7 +207,15 @@ class DB:
     def migrate(self) -> None:
         """Add columns introduced after a database was created (older installs keep their data)."""
         added = [("truck_jobs", "urgent", "INTEGER NOT NULL DEFAULT 0"),
-                 ("audit", "hash", "TEXT")]
+                 ("audit", "hash", "TEXT"),
+                 ("participants", "lang", "TEXT"),            # language of the farmer's last message (tet/en)
+                 ("lots", "stated_grade", "TEXT"),            # grade the farmer stated in the offer (coffee)
+                 ("lots", "photo_grade", "TEXT"),             # first-look grade from the photo grader
+                 ("lots", "photo_conf", "REAL"),
+                 ("lots", "photo_file", "TEXT"),
+                 ("demand", "grade", "TEXT"),                 # A | B | C | any (demand survey)
+                 ("demand", "text", "TEXT"),
+                 ("auctions", "plan", "TEXT")]                # product plan: which books, why (json)
         with self.lock:
             for table, col, decl in added:
                 cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}

@@ -487,7 +487,10 @@ def test_spoofed_or_accidental_no_can_be_taken_back():
     assert db.one("SELECT status FROM lots WHERE id=?", (l["id"],))["status"] == "yes"
     # after the vote closes, a NO is final
     l2 = db.one("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.status='priced' LIMIT 1")
+    for p in s.people:                 # the virtual farmer must not answer on their own in this test
+        if p.phone == l2["phone"]:
+            p.plans.clear(); p.traits["answers"] = False
     s.gw.inject("sell", l2["phone"], "NO"); s.rt.step()
-    s.run_until(datetime(2026, 11, 12, 21, 0))
+    s.run_until(datetime(2026, 11, 12, 23, 0))      # after the vote and any 90-minute backfill window
     s.gw.inject("sell", l2["phone"], f"YES {l2['code']}"); s.rt.step()
     assert db.one("SELECT status FROM lots WHERE id=?", (l2["id"],))["status"] == "no"

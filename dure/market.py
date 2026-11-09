@@ -16,6 +16,7 @@ from .db import DB
 from .sms.gateway import Gateway
 from .sms.text import split
 from .ai.reader import Reader, Intent, _lot
+from . import messages
 from .security import (sanitize_sms, split_pin, redact, verify_secret, hash_secret, new_pin, new_code,
                        valid_phone)
 
@@ -29,14 +30,23 @@ COMMANDS = ("yes", "no", "ok", "cancel", "status", "price", "edit", "dispute", "
             "missing", "inspect", "received", "not")
 
 
+CURRENCY = ["K"]          # set from the market's settings when the Market is created
+
+
 def money(v: float) -> str:
-    return f"K{v:,.0f}" if v >= 100 else f"K{v:,.2f}"
+    c = CURRENCY[0]
+    if c == "$":
+        return f"${v:,.0f}" if v >= 1000 else f"${v:,.2f}"
+    return f"{c}{v:,.0f}" if v >= 100 else f"{c}{v:,.2f}"
 
 
 class Market:
     def __init__(self, db: DB, settings: Settings, clock: Clock, gateway: Gateway, reader: Reader):
         self.db, self.s, self.clock, self.gw, self.reader = db, settings, clock, gateway, reader
         self.operator = None          # set by Operator
+        self.grader = None            # coffee photo grader, set by build() when the model is loaded
+        self.photo_dir = None
+        CURRENCY[0] = settings.currency
         self._sent_this_minute: tuple[str, int] = ("", 0)
 
     # ------------------------------------------------------------------ basics
@@ -99,6 +109,19 @@ class Market:
         for part in split(text):
             self.db.x("INSERT INTO messages(direction,channel,phone,text,status,created_at) "
                       "VALUES('out',?,?,?,'queued',?)", (channel, phone, part, self.nows()))
+
+    def lang_of(self, who) -> str:
+        p = who if isinstance(who, dict) else (self.participant(who) if isinstance(who, int) else self.by_phone(who))
+        lang = (p or {}).get("lang")
+        if lang in self.s.languages:
+            return lang
+        return self.s.languages[0] if (p or {}).get("role", "farmer") == "farmer" and len(self.s.languages) == 1 else "en"
+
+    def tr(self, who, key: str, **kw) -> str:
+        """A farmer-facing text in that farmer's language."""
+        kw.setdefault("crop", self.s.crop)
+        kw.setdefault("example", self.s.example_offer)
+        return messages.text(self.lang_of(who), key, **kw)
 
     def send_to(self, pid: int, text: str) -> None:
         p = self.participant(pid)
@@ -175,16 +198,14 @@ class Market:
                       "updated_at=? WHERE id=?", (w["id"], self.nows(), l["id"]))
         self.set_phase(w["id"], "intake")
         ref = self.reference_price()
-        ref_txt = f" Last reference price {money(ref)}/kg." if ref else ""
         close = self.times(w)["intake_close"]
         for f in self.db.q("SELECT * FROM participants WHERE role='farmer' AND active=1"):
             if self.suspended(f):
                 continue
-            self.send(f["phone"], f"Dure {w['label']} open. Sell soybean until {close:%a %H:%M}.{ref_txt} "
-                                  f"Text e.g. '6 bags dry K9 per kg'. HELP for commands.", self.s.sell_channel)
-        for b in self.db.q("SELECT * FROM participants WHERE role='buyer' AND active=1"):
-            self.send(b["phone"], f"Dure {w['label']} intake open. Auction Thu. Tell us your need: "
-                                  f"DEMAND <kg> <max price>.", self.s.buy_channel)
+            ref_txt = self.tr(f, "open_ref", p=money(ref)) if ref else ""
+            self.send(f["phone"], self.tr(f, "open", week=w["label"], close=f"{close:%a %H:%M}", ref=ref_txt),
+                      self.s.sell_channel)
+        self.demand_survey(w)
 
     # ------------------------------------------------------------------ prices and risk
     def reference_price(self) -> float | None:
@@ -304,7 +325,10 @@ class Market:
         n = (self.db.val("SELECT MAX(id) FROM lots") or 0) + 1
         return f"S-{n:04d}"
 
-    def prelim_grade(self, farmer: dict, dryness: str) -> str:
+    def prelim_grade(self, farmer: dict, dryness: str, stated: str | None = None) -> str:
+        if self.s.coffee:
+            # Coffee: the farmer's own word until a photo is graded; the intake check decides the pay.
+            return stated if stated in GRADES else "B"
         if dryness == "not_dry":
             return "C"
         if farmer["reputation"] >= self.s.guardrails.premium_reputation and dryness == "dry":
@@ -316,13 +340,61 @@ class Market:
         bags = f.get("bags") or max(1, round(kg / self.s.bag_kg))
         dry = f.get("dryness", "unknown")
         code = self.next_lot_code()
-        self.db.x("INSERT INTO lots(code,week_id,farmer_id,kg,bags,dryness,ask_price,prelim_grade,status,"
-                  "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'offered',?,?)",
+        stated = f.get("grade") if f.get("grade") in GRADES else None
+        self.db.x("INSERT INTO lots(code,week_id,farmer_id,kg,bags,dryness,ask_price,prelim_grade,stated_grade,status,"
+                  "created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'offered',?,?)",
                   (code, w["id"], farmer["id"], kg, bags, dry, f.get("price"),
-                   self.prelim_grade(farmer, dry), self.nows(), self.nows()))
+                   self.prelim_grade(farmer, dry, stated), stated, self.nows(), self.nows()))
         if f.get("pickup") and f["pickup"] != farmer.get("pickup_point"):
             self.db.x("UPDATE participants SET pickup_point=? WHERE id=?", (f["pickup"], farmer["id"]))
         return self.lot(code)
+
+    # ------------------------------------------------------------------ photos (coffee)
+    def grade_photo(self, code: str, data: bytes, notify: bool = True) -> dict:
+        """Grade a photo of a lot's beans. The result is a first look: it sets the lot's preliminary grade
+        while the lot is still on offer; the intake check at pickup decides what the farmer is paid."""
+        import secrets
+        l = self.lot(code)
+        if not l:
+            raise ValueError("lot not found")
+        if not self.grader or not self.grader.available:
+            raise ValueError("photo grader not loaded (see the AI page)")
+        res = self.grader.grade_bytes(data)          # validates size and format before decoding
+        fname = None
+        if self.photo_dir:
+            self.photo_dir.mkdir(parents=True, exist_ok=True)
+            fname = f"{l['code']}-{secrets.token_hex(6)}.jpg"
+            self.grader.open_image(data).save(self.photo_dir / fname, "JPEG", quality=85)   # re-encoded: no metadata kept
+        if res["kind"] == "graded":
+            upd = "prelim_grade=?, " if l["status"] == "offered" else ""
+            args = ([res["grade"]] if upd else []) + [res["grade"], res["conf"], fname, self.nows(), l["id"]]
+            self.db.x(f"UPDATE lots SET {upd}photo_grade=?, photo_conf=?, photo_file=?, updated_at=? WHERE id=?", args)
+            if notify:
+                self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "photo_graded", code=l["code"], g=res["grade"],
+                                                     conf=round(res["conf"] * 100)))
+        elif notify:
+            key = "photo_roasted" if res["kind"] == "roasted" else "photo_retake"
+            self.send_to(l["farmer_id"], self.tr(l["farmer_id"], key, why=res.get("reason", "")))
+        self.alert(f"Photo for {l['code']}: " + (f"grade {res['grade']} ({res['conf']:.0%})" if res["kind"] == "graded"
+                                                  else res.get("reason", res["kind"])), "info")
+        return res
+
+    def handle_photo(self, channel: str, phone: str, data: bytes) -> None:
+        """A photo a farmer sent (MMS): it is graded for their newest lot on offer."""
+        p = self.by_phone(phone)
+        if not p or p["role"] != "farmer" or channel != self.s.sell_channel or not self.s.coffee:
+            return
+        self.db.x("INSERT INTO messages(direction,channel,phone,text,status,created_at) VALUES('in',?,?,?,?,?)",
+                  (channel, phone, "[photo]", "handled", self.nows()))
+        l = self.db.one("SELECT * FROM lots WHERE farmer_id=? AND status IN ('offered','unsold') ORDER BY id DESC LIMIT 1",
+                        (p["id"],))
+        if not l:
+            self.send(phone, self.tr(p, "photo_no_lot"))
+            return
+        try:
+            self.grade_photo(l["code"], data)
+        except ValueError:
+            self.send(phone, self.tr(p, "photo_retake", why="the photo could not be read"))
 
     def pool_totals(self, week_id: int) -> dict:
         rows = self.db.q("SELECT prelim_grade g, SUM(kg) kg, COUNT(*) n FROM lots WHERE week_id=? "
@@ -367,14 +439,19 @@ class Market:
         first = text.strip().lower().split(" ")[0] if text.strip() else ""
 
         # Answers to a question we just asked are read in that context.
+        expect = None
+        if p and role == "farmer":
+            expect = {"kg": "kg", "confirm": "confirm"}.get(state.get("ask"))
+            if not expect and self.db.val("SELECT COUNT(*) FROM lots WHERE farmer_id=? AND status='priced'", (p["id"],)):
+                expect = "vote"
         if p and role == "farmer" and state.get("ask") == "pickup" and first not in COMMANDS:
             it = Intent("sell", {"pickup": text.strip()[:40]})
         elif p and role == "farmer" and state.get("ask") == "kg" and first not in COMMANDS:
-            it = self.reader.read(text, role)
+            it = self.reader.read(text, role, expect)
             if it.intent == "unknown":
                 it = Intent("sell", {})
         else:
-            it = self.reader.read(text, role if role != "unknown" else "farmer")
+            it = self.reader.read(text, role if role != "unknown" else "farmer", expect)
         self.db.x("UPDATE messages SET parsed=?, parser=?, status='handled' WHERE id=?",
                   (json.dumps({"intent": it.intent, **it.fields, "confidence": it.confidence}), it.parser, mid))
 
@@ -411,11 +488,13 @@ class Market:
                 return
             if it.intent == "register" and it.fields.get("name"):
                 pid = self.add_participant("farmer", it.fields["name"][:60], phone, (it.fields.get("village") or "")[:40] or None)
-                self.send(phone, f"Welcome {it.fields['name'][:30]}. You are registered with Dure. "
-                                 f"Text what you want to sell, e.g. '6 bags dry K9 per kg'.", channel)
+                if it.fields.get("lang") in self.s.languages:
+                    self.db.x("UPDATE participants SET lang=? WHERE id=?", (it.fields["lang"], pid))
+                self.send(phone, self.tr(pid, "welcome", name=it.fields["name"][:30]), channel)
                 self.rep(pid, "registered", 0)
             else:
-                self.send(phone, "Welcome to Dure. To register reply: REG <your name>, <village>", channel)
+                lang = it.fields.get("lang") if it.fields.get("lang") in self.s.languages else self.s.languages[0]
+                self.send(phone, messages.text(lang, "register"), channel)
             return
         getattr(self, f"_in_{role}")(p, it, state)
 
@@ -424,21 +503,31 @@ class Market:
         w = self.week()
         ph = p["phone"]
         i = it.intent
+        if it.fields.get("lang") in self.s.languages and it.fields["lang"] != p.get("lang"):
+            self.db.x("UPDATE participants SET lang=? WHERE id=?", (it.fields["lang"], p["id"]))
+            p = self.participant(p["id"])
         if i == "help":
-            self.send(ph, "Dure: text what you sell (e.g. '6 bags dry K9'). STATUS, PRICE, CANCEL S-0412, "
-                          "YES/NO to a price, DISPUTE S-0412 <reason>.")
+            self.send(ph, self.tr(p, "help"))
             return
         if i == "price":
             ref = self.reference_price()
             tot = sum(v["kg"] for v in self.pool_totals(w["id"]).values())
-            self.send(ph, (f"Reference price {money(ref)}/kg. " if ref else "No reference price yet. ")
-                      + f"Soybean offered this week: {tot:,.0f} kg.")
+            self.send(ph, self.tr(p, "price", ref=self.tr(p, "price_ref", p=money(ref)) if ref else self.tr(p, "price_none"),
+                                  kg=f"{tot:,.0f}"))
+            return
+        if i == "question":
+            return self._questions(p, it.fields.get("topics") or ["help"])
+        if i == "other_language":
+            self.send(ph, self.tr(p, "other_language"))
+            return
+        if i == "other_crop":
+            self.send(ph, self.tr(p, "only_crop"))
             return
         if i == "status":
             ls = self.db.q("SELECT * FROM lots WHERE farmer_id=? AND status NOT IN ('cancelled','settled','rejected') "
                            "ORDER BY id DESC LIMIT 3", (p["id"],))
             if not ls:
-                self.send(ph, "You have no open lots. Text what you want to sell.")
+                self.send(ph, self.tr(p, "no_lots"))
             else:
                 self.send(ph, "; ".join(f"{l['code']} {l['kg']:.0f}kg {l['status']}"
                                         + (f" {money(l['offered_price'])}/kg" if l["offered_price"] else "")
@@ -451,7 +540,7 @@ class Market:
         if i == "ok":
             if state.get("ask") == "confirm":
                 return self._confirm_offer(p, state)
-            self.send(ph, "Nothing to confirm. Text STATUS to see your lots.")
+            self.send(ph, self.tr(p, "nothing_confirm"))
             return
         if i == "cancel":
             code = it.fields.get("lot")
@@ -459,15 +548,15 @@ class Market:
                 "SELECT * FROM lots WHERE farmer_id=? AND status='offered' ORDER BY id DESC LIMIT 1", (p["id"],))
             if state.get("ask"):
                 self.set_convo(ph, {})
-                self.send(ph, "OK, cancelled. Nothing was saved.")
+                self.send(ph, self.tr(p, "draft_cancelled"))
                 return
             if not l or l["farmer_id"] != p["id"]:
-                self.send(ph, "Lot not found. Text STATUS to see your lots.")
+                self.send(ph, self.tr(p, "lot_not_found"))
             elif l["status"] in ("offered", "unsold"):
                 self.db.x("UPDATE lots SET status='cancelled', updated_at=? WHERE id=?", (self.nows(), l["id"]))
-                self.send(ph, f"{l['code']} withdrawn. No penalty.")
+                self.send(ph, self.tr(p, "withdrawn", code=l["code"]))
             else:
-                self.send(ph, f"{l['code']} is already in the auction. Reply NO when you get the price to keep your soybean.")
+                self.send(ph, self.tr(p, "in_auction", code=l["code"]))
             return
         if i in ("received", "not_received"):
             code = it.fields.get("lot")
@@ -499,48 +588,58 @@ class Market:
         if i in ("sell", "edit") or state.get("ask") in ("kg", "pickup"):
             return self._sell(p, it, state, w)
         if i == "register":
-            self.send(ph, "You are already registered. Text what you want to sell.")
+            self.send(ph, self.tr(p, "already_registered"))
             return
-        self.send(ph, "Sorry, I did not understand. Text e.g. '6 bags dry K9 per kg' or HELP.")
+        self.send(ph, self.tr(p, "not_understood"))
+
+    def _questions(self, p, topics: list) -> None:
+        """Answer farmers' questions (coffee reader) from live market data, one line per topic."""
+        ref = self.reference_price()
+        keys = {"price": ("q_price", {"p": money(ref)}) if ref else ("q_price_none", {}), "weather": ("q_weather", {}),
+                "pickup": ("q_pickup", {}), "pay": ("q_pay", {}), "help": ("q_help", {})}
+        lines = [self.tr(p, *[keys[t][0]], **keys[t][1]) for t in topics if t in keys][:2]
+        self.send(p["phone"], "\n".join(lines) or self.tr(p, "not_understood"))
 
     def _sell(self, p, it: Intent, state: dict, w: dict) -> None:
         ph = p["phone"]
         if self.suspended(p):
-            self.send(ph, f"You can sell again from {parse(p['suspended_until']):%d %b}.")
+            self.send(ph, self.tr(p, "suspended", date=f"{parse(p['suspended_until']):%d %b}"))
             return
         offer = dict(state.get("offer", {}))
         offer.update({k: v for k, v in it.fields.items() if k != "lot"})
         ref = self.reference_price()
         if offer.get("price") and ref and not (ref / 3 <= offer["price"] <= ref * 3):
             bad = offer.pop("price")
-            self.send(ph, f"K{bad:g}/kg looks unusual (this week about {money(ref)}/kg). Your offer has no "
-                          f"minimum price; send 'EDIT <lot> K<price>' to set one.")
+            self.send(ph, self.tr(p, "unusual_price", bad=money(bad), ref=money(ref)))
         if offer.get("kg") and offer["kg"] > 50000 or offer.get("bags") and offer["bags"] > 1000:
             self.set_convo(ph, {"ask": "kg", "offer": {}})
-            self.send(ph, "That amount looks too large. How much soybean? Reply e.g. '300 kg' or '6 bags'.")
+            self.send(ph, self.tr(p, "too_large"))
             return
         if not offer.get("kg") and not offer.get("bags"):
             self.set_convo(ph, {"ask": "kg", "offer": offer})
-            self.send(ph, "How much soybean? Reply e.g. '300 kg' or '6 bags'.")
+            self.send(ph, self.tr(p, "how_much"))
             return
         pickup = offer.get("pickup") or p.get("pickup_point")
         if not pickup:
             self.set_convo(ph, {"ask": "pickup", "offer": offer})
-            self.send(ph, "Where should the truck pick up? Reply with your village or a landmark.")
+            self.send(ph, self.tr(p, "ask_pickup"))
             return
         offer["pickup"] = pickup
         kg = offer.get("kg") or offer["bags"] * self.s.bag_kg
         bags = offer.get("bags") or max(1, round(kg / self.s.bag_kg))
-        dry = {"dry": "dry", "not_dry": "not dry"}.get(offer.get("dryness"), "dryness not given")
-        price = f"asking {money(offer['price'])}/kg" if offer.get("price") else "no minimum price"
+        if self.s.coffee:
+            extra = self.tr(p, "check_grade", g=offer["grade"]) if offer.get("grade") else ""
+        else:
+            extra = self.tr(p, "check_dry", dry={"dry": "dry", "not_dry": "not dry"}.get(offer.get("dryness"), "dryness not given"))
+        price = (self.tr(p, "asking", p=money(offer["price"])) if offer.get("price")
+                 else self.tr(p, "any_price") if offer.get("any") else self.tr(p, "no_min"))
         self.set_convo(ph, {"ask": "confirm", "offer": offer})
-        self.send(ph, f"Check: {kg:,.0f} kg soybean ({bags} bags), {dry}, {price}, pickup {pickup}. "
-                      f"Reply OK to save, or send corrections.")
+        self.send(ph, self.tr(p, "check", kg=f"{kg:,.0f}", bags=bags, extra=extra, price=price, pickup=pickup))
 
     def _edit(self, p, it: Intent) -> None:
         l = self.lot(it.fields["lot"])
         if not l or l["farmer_id"] != p["id"]:
-            self.send(p["phone"], "Lot not found. Text STATUS to see your lots.")
+            self.send(p["phone"], self.tr(p, "lot_not_found"))
             return
         if l["status"] != "offered":
             self.send(p["phone"], f"{l['code']} can no longer be changed.")
@@ -550,7 +649,7 @@ class Market:
         bags = f.get("bags") or (max(1, round(kg / self.s.bag_kg)) if f.get("kg") else l["bags"])
         dry = f.get("dryness", l["dryness"])
         price = f.get("price", l["ask_price"])
-        grade = self.prelim_grade(p, dry)
+        grade = l.get("photo_grade") or self.prelim_grade(p, dry, f.get("grade") or l.get("stated_grade"))
         self.db.x("UPDATE lots SET kg=?, bags=?, dryness=?, ask_price=?, prelim_grade=?, advice_sent=0, updated_at=? "
                   "WHERE id=?", (kg, bags, dry, price, grade, self.nows(), l["id"]))
         self.send(p["phone"], f"{l['code']} updated: {kg:,.0f} kg, {dry.replace('_', ' ')}"
@@ -562,12 +661,11 @@ class Market:
         self.set_convo(p["phone"], {})
         if w["phase"] not in ("intake", "pre"):
             # Offers are welcome any day; after intake close they wait for next week's auction.
-            self.send(p["phone"], f"Lot {l['code']} saved for next week's auction (this week's intake is closed). "
-                                  f"Reply CANCEL {l['code']} to withdraw any time before the auction.")
+            self.send(p["phone"], self.tr(p, "saved_next", code=l["code"]))
             return
         tot = sum(v["kg"] for v in self.pool_totals(w["id"]).values())
-        self.send(p["phone"], f"Lot {l['code']} saved. Total soybean offered this week: {tot:,.0f} kg. "
-                              f"Reply CANCEL {l['code']} to withdraw any time before the auction.")
+        self.send(p["phone"], self.tr(p, "saved", code=l["code"], kg=f"{tot:,.0f}")
+                  + (self.tr(p, "saved_photo") if self.s.coffee and self.grader and not l.get("photo_grade") else ""))
 
     def _vote_open(self, l: dict) -> datetime | None:
         """The vote close time if this lot's vote is still open, else None."""
@@ -586,21 +684,20 @@ class Market:
             l = self.db.one("SELECT * FROM lots WHERE farmer_id=? AND status='no' AND auction_id IS NOT NULL "
                             "ORDER BY updated_at DESC LIMIT 1", (p["id"],))
         if not l or l["farmer_id"] != p["id"]:
-            self.send(p["phone"], "No price is waiting for your answer. Text STATUS to see your lots.")
+            self.send(p["phone"], self.tr(p, "no_price_waiting"))
             return
         vc = self._vote_open(l)
         if l["status"] not in ("priced", "no") or (l["status"] == "no" and (it.intent != "yes" or not vc)):
-            self.send(p["phone"], "No price is waiting for your answer. Text STATUS to see your lots.")
+            self.send(p["phone"], self.tr(p, "no_price_waiting"))
             return
         if it.intent == "yes":
             code_pin = new_code(4)
             self.db.x("UPDATE lots SET status='yes', pickup_code=?, updated_at=? WHERE id=?", (code_pin, self.nows(), l["id"]))
-            self.send(p["phone"], f"Confirmed {l['code']} at {money(l['offered_price'])}/kg. Pickup time and code follow "
-                                  f"once a truck is booked. Your pickup code is {code_pin}.")
+            self.send(p["phone"], self.tr(p, "vote_yes", code=l["code"], p=money(l["offered_price"]), pin=code_pin))
         else:
             self.db.x("UPDATE lots SET status='no', updated_at=? WHERE id=?", (self.nows(), l["id"]))
-            until = f" If you did not send NO, reply YES {l['code']} before {vc:%a %H:%M}." if vc else ""
-            self.send(p["phone"], f"OK, {l['code']} is not sold. No penalty. You are free to sell elsewhere.{until}")
+            until = self.tr(p, "vote_no_until", code=l["code"], t=f"{vc:%a %H:%M}") if vc else ""
+            self.send(p["phone"], self.tr(p, "vote_no", code=l["code"], until=until))
 
     # ---------------- buyer messages
     def _in_buyer(self, p, it: Intent, state: dict) -> None:
@@ -610,11 +707,8 @@ class Market:
             self.send(ph, "Dure buyer: DEMAND <kg> <max price>; BID <A|B|C|BLEND> <price/kg> <kg>; "
                           "CONFIRM <auction>; STATUS.")
             return
-        if it.intent == "demand" and it.fields.get("kg"):
-            self.db.x("INSERT INTO demand(week_id,buyer_id,kg,price,created_at) VALUES(?,?,?,?,?)",
-                      (w["id"], p["id"], it.fields["kg"], it.fields.get("price"), self.nows()))
-            self.send(ph, f"Noted: you may buy {it.fields['kg']:,.0f} kg this week. Auction opens Thu 08:00.")
-            return
+        if it.intent == "demand" and it.fields.get("items"):
+            return self.record_demand(p, it.fields["items"])
         if it.intent == "bid" and it.fields.get("book"):
             return self._bid(p, it.fields)
         if it.intent == "confirm":
@@ -637,6 +731,34 @@ class Market:
             return
         self.send(ph, "Not understood. Reply HELP for buyer commands.")
 
+    def record_demand(self, p, items: list, text: str = "") -> None:
+        """A buyer's answer to the demand survey. A new answer replaces the buyer's earlier one this week."""
+        w = self.week()
+        self.db.x("DELETE FROM demand WHERE week_id=? AND buyer_id=?", (w["id"], p["id"]))
+        for g, kg, price in items[:6]:
+            self.db.x("INSERT INTO demand(week_id,buyer_id,grade,kg,price,text,created_at) VALUES(?,?,?,?,?,?,?)",
+                      (w["id"], p["id"], g, float(kg), price, text[:200], self.nows()))
+        desc = "; ".join(f"{'any grade' if g == 'any' else 'grade ' + g} {float(kg):,.0f} kg"
+                         + (f" up to {money(price)}/kg" if price else "") for g, kg, price in items[:6])
+        au_day = self.times(w)["round1_close"]
+        self.send(p["phone"], f"Noted for {w['label']}: {desc}. Reply again to change it. Auction {au_day:%a}.")
+
+    def demand_by_grade(self, week_id: int) -> dict:
+        rows = self.db.q("SELECT COALESCE(grade,'any') g, SUM(kg) kg, COUNT(DISTINCT buyer_id) n, MAX(price) top "
+                         "FROM demand WHERE week_id=? GROUP BY g", (week_id,))
+        return {r["g"]: {"kg": r["kg"], "buyers": r["n"], "top_price": r["top"]} for r in rows}
+
+    def demand_survey(self, w: dict, reminder: bool = False) -> None:
+        ex = "A 2000kg 2.90, B 1000kg 2.50" if self.s.coffee else "A 20t 9.5, B 10t 9.0"
+        answered = {r["buyer_id"] for r in self.db.q("SELECT DISTINCT buyer_id FROM demand WHERE week_id=?", (w["id"],))}
+        for b in self.db.q("SELECT * FROM participants WHERE role='buyer' AND active=1"):
+            if reminder and b["id"] in answered:
+                continue
+            lead = f"Reminder: what {self.s.crop} do you want in {w['label']}?" if reminder else \
+                f"Dure {w['label']} demand survey: what {self.s.crop} do you want this week?"
+            self.send(b["phone"], f"{lead} Reply grade, kg and your top price, e.g. '{ex}'. It shapes the lots we auction "
+                                  f"on {self.times(w)['round1_close']:%a}.", self.s.buy_channel)
+
     def _bid(self, p, f: dict) -> None:
         au = self.db.one("SELECT * FROM auctions WHERE status IN ('round1','round2') ORDER BY id DESC LIMIT 1")
         if not au:
@@ -645,7 +767,7 @@ class Market:
         book = f["book"]
         supply = self.book_supply(au["id"])
         if book not in supply:
-            self.send(p["phone"], f"No soybean in book {book} this auction. Open books: {', '.join(supply) or 'none'}.")
+            self.send(p["phone"], f"No {self.s.crop} in book {book} this auction. Open books: {', '.join(supply) or 'none'}.")
             return
         # Buyers can set conditions, but cannot block individual farmers.
         if p.get("min_grade"):
@@ -677,13 +799,56 @@ class Market:
         w = self.db.one("SELECT label FROM weeks WHERE id=?", (au["week_id"],))
         return f"{w['label']}-{au['id']}"
 
-    def assign_pools(self, lot_ids: list[int]) -> None:
-        thr = self.s.guardrails.premium_reputation
-        for lid in lot_ids:
-            l = self.db.one("SELECT l.*, p.reputation rep FROM lots l JOIN participants p ON p.id=l.farmer_id "
-                            "WHERE l.id=?", (lid,))
-            pool = "premium" if l["rep"] >= thr else "blended"
-            self.db.x("UPDATE lots SET pool=? WHERE id=?", (pool, lid))
+    def assign_pools(self, lot_ids: list[int], week_id: int | None = None) -> dict:
+        """Design the products (books) of a deal from what was pooled and what buyers asked for.
+
+        Premium lots (farmers with a reputation at or above the threshold) are sold by grade, but a grade gets its
+        own product only if there is enough of it and, once buyers have answered the demand survey, someone asked
+        for it. If premium supply of a grade is well above the demand for it, the surplus (lowest reputation first)
+        joins the blended product, so each product is about the size buyers want. Everything else is blended.
+        Returns the plan, which is stored with the deal and shown on the dashboard."""
+        g = self.s.guardrails
+        lots = [self.db.one("SELECT l.*, p.reputation rep FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.id=?",
+                            (lid,)) for lid in lot_ids]
+        wid = week_id or (lots[0]["week_id"] if lots else None)
+        demand = self.demand_by_grade(wid) if wid else {}
+        surveyed = bool(demand)
+        pool = {l["id"]: "blended" for l in lots}
+        plan = {"surveyed": surveyed, "books": {}}
+        for gr in GRADES:
+            prem = sorted([l for l in lots if l["rep"] >= g.premium_reputation and l["prelim_grade"] == gr],
+                          key=lambda l: (-l["rep"], l["id"]))
+            sup = sum(l["kg"] for l in prem)
+            dem = (demand.get(gr) or {}).get("kg", 0)
+            book = {"supply_kg": sup, "demand_kg": dem, "buyers": (demand.get(gr) or {}).get("buyers", 0),
+                    "top_price": (demand.get(gr) or {}).get("top_price")}
+            if not prem:
+                continue
+            if sup < g.min_book_kg:
+                book.update(open=False, reason=f"only {sup:,.0f} kg premium grade {gr}: sold in the blended product")
+            elif surveyed and dem < g.min_book_kg:
+                book.update(open=False, reason=f"no buyer asked for {g.min_book_kg:,.0f}+ kg of grade {gr}: sold blended")
+            else:
+                keep, cum = [], 0.0
+                cap = dem * g.demand_fit if surveyed else float("inf")
+                for l in prem:
+                    if cum + l["kg"] <= max(cap, g.min_book_kg) or not keep:
+                        keep.append(l); cum += l["kg"]
+                for l in keep:
+                    pool[l["id"]] = "premium"
+                moved = sup - cum
+                book.update(open=True, kg=cum, reason=(f"sized to demand: {moved:,.0f} kg surplus moved to blended"
+                                                       if moved > 0 else "enough supply and demand for its own product"))
+            plan["books"][f"premium-{gr}"] = book
+        blended_kg = sum(l["kg"] for l in lots if pool[l["id"]] == "blended")
+        plan["books"]["blended"] = {"open": blended_kg > 0, "kg": blended_kg, "supply_kg": blended_kg,
+                                    "demand_kg": (demand.get("any") or {}).get("kg", 0),
+                                    "buyers": (demand.get("any") or {}).get("buyers", 0),
+                                    "top_price": (demand.get("any") or {}).get("top_price"),
+                                    "reason": "all grades together, paid by grade weight"}
+        for lid, pl in pool.items():
+            self.db.x("UPDATE lots SET pool=? WHERE id=?", (pl, lid))
+        return plan
 
     def book_of(self, l: dict) -> str:
         return f"premium-{l['prelim_grade']}" if l["pool"] == "premium" else "blended"
@@ -715,7 +880,8 @@ class Market:
         ids = [l["id"] for l in lots]
         self.db.x(f"UPDATE lots SET status='in_auction', auction_id=?, updated_at=? WHERE id IN ({','.join('?'*len(ids))})",
                   (aid, self.nows(), *ids))
-        self.assign_pools(ids)
+        plan = self.assign_pools(ids, w["id"])
+        self.db.x("UPDATE auctions SET plan=? WHERE id=?", (json.dumps(plan), aid))
         self.db.x("UPDATE weeks SET reserve=? WHERE id=?", (json.dumps(self.reserve()), w["id"]))
         if kind == "main":
             self.set_phase(w["id"], "auction")
@@ -906,13 +1072,11 @@ class Market:
                     self.db.x("UPDATE lots SET status='priced', offered_price=?, updated_at=? WHERE id=?",
                               (p, self.nows(), l["id"]))
                     est = p * l["kg"]
-                    self.send_to(l["farmer_id"], f"{l['code']}: best price {money(p)}/kg for grade {l['prelim_grade']}. "
-                                                 f"Est. pay {money(est)} if confirmed at pickup. Reply YES to sell or "
-                                                 f"NO to keep. Deadline {vote_close:%a %H:%M}.")
+                    self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "priced", code=l["code"], p=money(p),
+                                                         g=l["prelim_grade"], est=money(est), t=f"{vote_close:%a %H:%M}"))
                 else:
                     self.db.x("UPDATE lots SET status='unsold', updated_at=? WHERE id=?", (self.nows(), l["id"]))
-                    self.send_to(l["farmer_id"], f"No buyer for {l['code']} this time. It stays listed for the next "
-                                                 f"auction. Reply CANCEL {l['code']} to withdraw.")
+                    self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "unsold", code=l["code"]))
         result["_pricing"] = meta
         self.db.x("UPDATE auctions SET status='vote', result=? WHERE id=?", (json.dumps(result), au["id"]))
         if au["kind"] == "main":
@@ -930,8 +1094,7 @@ class Market:
     def vote_reminders(self, au: dict) -> int:
         n = 0
         for l in self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='priced'", (au["id"],)):
-            self.send_to(l["farmer_id"], f"Reminder: reply YES or NO for {l['code']} at {money(l['offered_price'])}/kg. "
-                                         f"No answer means NO.")
+            self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "reminder", code=l["code"], p=money(l["offered_price"])))
             n += 1
         return n
 
@@ -965,8 +1128,7 @@ class Market:
                 if book == "blended":
                     price = round(price * meta["weights"][l["prelim_grade"]] / meta["books"][book]["wavg"], 2)
                 self.db.x("UPDATE lots SET status='priced', offered_price=?, updated_at=? WHERE id=?", (price, self.nows(), l["id"]))
-                self.send_to(l["farmer_id"], f"Good news: a buyer can now take {l['code']} at {money(price)}/kg. "
-                                             f"Reply YES within 90 min to sell, or NO to keep it.")
+                self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "backfill", code=l["code"], p=money(price)))
                 gap -= l["kg"]
                 offered = True
         if offered:
@@ -986,7 +1148,7 @@ class Market:
                 self.db.x("UPDATE lots SET status='unsold', offered_price=NULL, updated_at=? WHERE id=?", (self.nows(), l["id"]))
                 continue
             self.db.x("UPDATE lots SET status='no', updated_at=? WHERE id=?", (self.nows(), l["id"]))
-            self.send_to(l["farmer_id"], f"No answer for {l['code']}, so it was not sold. No penalty.")
+            self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "no_answer", code=l["code"]))
         if not json.loads(au["result"]).get("_backfill_done") and self.start_backfill(au):
             return   # the vote stays open 90 more minutes for the backfill offers
         for book in {self.book_of(l) for l in self.db.q("SELECT * FROM lots WHERE auction_id=?", (au["id"],))}:
@@ -1053,8 +1215,10 @@ class Market:
                   (l["id"], inspector_id, kg, moisture, foreign, splits, grade, sample, buyer, self.nows()))
         if grade is None:
             self.db.x("UPDATE lots SET status='rejected', final_kg=?, updated_at=? WHERE id=?", (kg, self.nows(), l["id"]))
-            self.send_to(l["farmer_id"], f"{code} did not pass intake (moisture {moisture}%, foreign {foreign}%, splits "
-                                         f"{splits}%). It is returned. Sample {sample} is kept if you dispute.")
+            m = self.s.measures
+            why = (f"{m['moisture'].split(' (')[0].lower()} {moisture:g}, {m['foreign'].split(' (')[0].lower()} {foreign:g}, "
+                   f"{m['splits'].split(' (')[0].lower()} {splits:g}")
+            self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "rejected", code=code, why=why, sample=sample))
             if l["dryness"] == "dry" and moisture > self.s.grades.moisture["B"]:
                 self.operator.request_approval("apply_quality_penalty", {"lot": code},
                                                f"{code} reported dry but failed intake (moisture {moisture}%).")
@@ -1066,8 +1230,8 @@ class Market:
                   (grade, kg, self.nows(), l["id"]))
         self.db.x("INSERT OR REPLACE INTO settlements(week_id,lot_id,farmer_id,kg,price,amount,status) "
                   "VALUES(?,?,?,?,?,?,'pending')", (l["week_id"], l["id"], l["farmer_id"], kg, price, amount))
-        self.send_to(l["farmer_id"], f"{code} checked: {kg:,.0f} kg, grade {grade}. Pay {money(amount)} "
-                                     f"({money(price)}/kg). Payment follows. Sample {sample}.")
+        self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "inspected", code=code, kg=f"{kg:,.0f}", g=grade,
+                                             amount=money(amount), p=money(price), sample=sample))
         # Penalties only where the farmer's own report was wrong (reported dry, measured wet).
         if l["dryness"] == "dry" and moisture > self.s.grades.moisture["B"]:
             self.operator.request_approval("apply_quality_penalty", {"lot": code},
@@ -1109,8 +1273,7 @@ class Market:
             return
         self.db.x("UPDATE settlements SET status='cash_reported' WHERE id=?", (settlement_id,))
         code = self.db.val("SELECT code FROM lots WHERE id=?", (s["lot_id"],))
-        self.send_to(s["farmer_id"], f"The driver reports paying you {money(s['amount'])} cash for {code}. Reply "
-                                     f"RECEIVED {code} if you got it, or NOT RECEIVED {code}.")
+        self.send_to(s["farmer_id"], self.tr(s["farmer_id"], "cash_reported", amount=money(s["amount"]), code=code))
 
     def mark_paid(self, settlement_id: int, method: str = "mobile money") -> None:
         s = self.db.one("SELECT * FROM settlements WHERE id=?", (settlement_id,))
@@ -1119,7 +1282,7 @@ class Market:
         self.db.x("UPDATE settlements SET status='paid', method=?, paid_at=? WHERE id=?", (method, self.nows(), settlement_id))
         self.db.x("UPDATE lots SET status='settled', updated_at=? WHERE id=?", (self.nows(), s["lot_id"]))
         code = self.db.val("SELECT code FROM lots WHERE id=?", (s["lot_id"],))
-        self.send_to(s["farmer_id"], f"Paid {money(s['amount'])} for {code} by {method}. Thank you for selling with Dure.")
+        self.send_to(s["farmer_id"], self.tr(s["farmer_id"], "paid", amount=money(s["amount"]), code=code, method=method))
 
     # ------------------------------------------------------------------ deadlines
     def tick(self) -> None:
@@ -1133,6 +1296,9 @@ class Market:
         elif w["phase"] == "pre" and now >= t["intake_open"]:
             self.open_intake(w)
         self.update_risk()
+        if w["phase"] == "intake" and now.weekday() >= 2 and now.hour >= 9 and not self.db.flag(f"survey_reminder:{w['id']}"):
+            self.db.set_flag(f"survey_reminder:{w['id']}", True, self.nows())
+            self.demand_survey(w, reminder=True)
         day = now.strftime("%Y-%m-%d")
         if self.db.flag("retention_day") != day:     # once a day: erase old SMS text (data minimisation)
             cutoff = iso(now - timedelta(days=self.s.security.sms_retention_days))
