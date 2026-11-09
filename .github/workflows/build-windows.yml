@@ -4,6 +4,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. v0.1.0 (leave empty to build without releasing)"
+        required: false
+        default: ""
 
 permissions:
   contents: write      # only to attach the finished installer to a GitHub release
@@ -12,7 +17,7 @@ jobs:
   build:
     runs-on: windows-latest
     env:
-      DURE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '0.1.0-dev' }}
+      DURE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version || '0.1.0-dev' }}
       # Exact Android platform-tools release and its checksum (sha1 d7ee482b... matches Google's
       # repository2-3.xml). Update both together.
       PLATFORM_TOOLS_URL: https://dl.google.com/android/repository/platform-tools_r37.0.2-win.zip
@@ -92,11 +97,13 @@ jobs:
             dist/Dure-Setup-*.exe
             dist/SHA256SUMS.txt
 
-      - name: Publish the installer as a release (tags only)
-        if: github.ref_type == 'tag'
+      - name: Publish the installer as a release (tag push, or a version given when started by hand)
+        if: github.ref_type == 'tag' || inputs.version != ''
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
         run: |
+          if ($env:VERSION -notmatch '^v\d+\.\d+\.\d+$') { throw "version must look like v0.1.0" }
           $files = @(Get-ChildItem dist\Dure-Setup-*.exe | ForEach-Object FullName) + "dist\SHA256SUMS.txt"
-          gh release create $env:GITHUB_REF_NAME @files --title "Dure $env:GITHUB_REF_NAME" --notes "Windows installer for Dure Market Operator. Check the SHA-256 in SHA256SUMS.txt before installing."
+          gh release create $env:VERSION @files --target $env:GITHUB_SHA --title "Dure $env:VERSION" --notes "Windows installer for Dure Market Operator. Check the SHA-256 in SHA256SUMS.txt before installing."
