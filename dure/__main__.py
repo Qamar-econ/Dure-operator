@@ -22,8 +22,9 @@ def window_engine():
     Dure needs the Edge WebView2 engine (part of Windows 10/11). The old Internet Explorer engine
     is refused: it cannot run the dashboard and is no longer safe.
     """
+    import importlib
     import webview
-    from webview import guilib
+    guilib = importlib.import_module("webview.guilib")   # `webview.guilib` the attribute is None until start()
     lib = guilib.initialize("edgechromium") if os.name == "nt" else guilib.initialize()
     if os.name == "nt" and getattr(lib, "renderer", "") != "edgechromium":
         raise RuntimeError("Microsoft Edge WebView2 Runtime is not installed")
