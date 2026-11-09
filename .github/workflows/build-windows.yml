@@ -18,10 +18,6 @@ jobs:
     runs-on: windows-latest
     env:
       DURE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version || '0.1.0-dev' }}
-      # Exact Android platform-tools release and its checksum (sha1 d7ee482b... matches Google's
-      # repository2-3.xml). Update both together.
-      PLATFORM_TOOLS_URL: https://dl.google.com/android/repository/platform-tools_r37.0.2-win.zip
-      PLATFORM_TOOLS_SHA256: 6d93a5e63bc1654b70b7b94bec5c6ab46db113df0265beb314055dd253772b58
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,13 +42,9 @@ jobs:
       - name: Run all tests (market, scenarios, security)
         run: python -m pytest -q
 
-      - name: Download and verify adb
+      - name: Download and verify adb (checked against Google's published checksums)
         shell: pwsh
-        run: |
-          Invoke-WebRequest $env:PLATFORM_TOOLS_URL -OutFile pt.zip
-          $h = (Get-FileHash pt.zip -Algorithm SHA256).Hash.ToLower()
-          if ($h -ne $env:PLATFORM_TOOLS_SHA256.ToLower()) { throw "platform-tools checksum mismatch: $h" }
-          Expand-Archive pt.zip -DestinationPath build
+        run: packaging/get-adb.ps1
 
       - name: Build Dure.exe
         working-directory: packaging
