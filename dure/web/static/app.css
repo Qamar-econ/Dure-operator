@@ -408,3 +408,12 @@ html[data-theme="dark"] .seg button[aria-pressed="true"], html[data-theme="dark"
 html[data-theme="dark"] .msg.dure .bub { background: #34589a; color: #f1f5fc; }
 html[data-theme="dark"] .msg.them .bub { background: #28395a; color: var(--ink); }
 html[data-theme="dark"] .pausebtn[aria-pressed="true"] { background: var(--cherry); color: #1a0d09; }
+
+/* the running simulated clock */
+.clock .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.clock.running .pulse { background: #74c389; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.7); } }
+@media (prefers-reduced-motion: reduce) { .clock.running .pulse { animation: none; } }
+.clock .t { min-width: 7.2ch; }
+.clock .dayfill { width: 46px; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; flex: none; }
+.clock .dayfill i { display: block; height: 100%; background: var(--leaf); }

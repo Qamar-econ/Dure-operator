@@ -177,7 +177,8 @@ async function startApp() {
   });
   readRoute();
   await render(true);
-  timer = setInterval(() => refresh(), 4000);
+  let tick = 0;       // every 1.5 s while simulated time runs, every 4.5 s otherwise
+  timer = setInterval(() => { tick++; if ((ST && ST.mode === "sim" && ST.speed > 0) || tick % 3 === 0) refresh(); }, 1500);
 }
 
 async function loadState() {
@@ -194,7 +195,15 @@ async function loadState() {
   // clock and simulation speed
   const clock = $("clock");
   const speeds = [[0, "Stop"], [1, "1 h"], [3, "3 h"], [6, "6 h"], [24, "1 day"]];
-  clock.replaceChildren(el("span", { class: "t", title: ST.mode === "sim" ? "simulated time" : "market time" }, dayhm(ST.now)),
+  {   // rebase only when the server's clock overtakes the display, or the speed changes: no stalls, no jumps back
+    const srv = dt(ST.now), sp = ST.mode === "sim" ? ST.speed : 0;
+    if (!CLK.base || sp !== CLK.speed || srv.getTime() > CLK.shown || !sp) { CLK.base = srv; CLK.at = performance.now(); CLK.shown = srv.getTime(); }
+    CLK.speed = sp;
+  }
+  clock.classList.toggle("running", CLK.speed > 0);
+  clock.replaceChildren(el("span", { class: "pulse", "aria-hidden": "true" }),
+    el("span", { class: "t", id: "clockt", title: ST.mode === "sim" ? "simulated time" : "market time" }, clockText(CLK.base)),
+    el("span", { class: "dayfill", "aria-hidden": "true" }, el("i", { id: "dayfill" })),
     ST.mode === "sim" ? el("span", { class: "small muted per", title: "how much market time passes in one real minute" }, "per minute") : null,
     ST.mode === "sim" ? el("div", { class: "speed", role: "group", "aria-label": "simulation speed: market time per real minute" },
       speeds.map(([v, l]) => el("button", { "aria-pressed": String(ST.speed === v), title: v ? `one real minute = ${l.replace("1 min = ", "")} in the market` : "stop the clock",
@@ -207,6 +216,18 @@ async function loadState() {
   $("banners").replaceChildren(...b);
 }
 
+// The simulated clock runs smoothly between server updates: the server moves in 15-minute steps, the
+// display moves continuously at the chosen speed (never more than one step ahead of the server).
+const CLK = { base: null, at: 0, speed: 0, shown: 0 };
+function clockText(d) { return d ? `${DAYS[(d.getDay() + 6) % 7]} ${d.toTimeString().slice(0, 5)}` : ""; }
+setInterval(() => {
+  if (!CLK.base) return;
+  const ms = CLK.speed ? Math.min((performance.now() - CLK.at) / 1000 * CLK.speed * 60000, 30 * 60000) : 0;
+  const d = new Date(Math.max(CLK.base.getTime() + ms, CLK.speed ? CLK.shown : 0));
+  CLK.shown = d.getTime();
+  const t = document.getElementById("clockt"); if (t) t.textContent = clockText(d);
+  const f = document.getElementById("dayfill"); if (f) f.style.width = ((d.getHours() * 60 + d.getMinutes()) / 1440 * 100).toFixed(1) + "%";
+}, 200);
 let rendering = false;
 async function render(fresh) {
   if (rendering) return; rendering = true;

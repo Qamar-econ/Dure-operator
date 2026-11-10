@@ -172,12 +172,22 @@ def main() -> None:
     net.configure(settings)
     net.guard()                           # from here on, only this computer and allowed services can be reached
     sim = loop = None
-    accounts = carry_accounts([data / "demo.db", a.data_dir / "live" / "dure.db", a.data_dir / "demo" / "demo.db"])
+    accounts = carry_accounts([*sorted((a.data_dir / "demo").glob("demo*.db"), reverse=True), a.data_dir / "live" / "dure.db"])
     if a.demo:
         from .sim import Simulator
+        # Each simulation starts from a clean Monday with three past weeks. On Windows the Dure that is closing
+        # (after a switch of mode) may still hold the old file for a moment: wait for it, and if it stays locked,
+        # start this simulation in a new file and tidy up the old ones next time.
         db_file = data / "demo.db"
+        for old in sorted(data.glob("demo*.db*")):
+            for _ in range(25):
+                try:
+                    old.unlink(missing_ok=True)
+                    break
+                except OSError:
+                    time.sleep(0.2)
         if db_file.exists():
-            db_file.unlink()          # each simulation starts from a clean Monday, with three past weeks
+            db_file = data / f"demo-{int(time.time())}.db"
         sim = Simulator(seed=7, db_path=str(db_file), settings=settings, history_weeks=3)
         rt = sim.rt
         tp = settings.testphone or {}
