@@ -22,3 +22,6 @@ android-testphone/local.properties
 *.apk
 *.jks
 *.durepack
+
+# photos written by tests or a local run (farmers' pictures never go into the repo)
+/photos/
