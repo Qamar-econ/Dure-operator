@@ -49,6 +49,29 @@ SACK = r"(?:saku|sakus|sacos?|sacks?|bags?|karon|karung)"
 _N = r"(\d{1,3}|" + "|".join(TET_NUM) + r")"
 
 
+_EN = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+       "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+       "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+
+
+def english_amounts(text: str) -> str:
+    """Write amounts in digits before reading: 'two hundred kg' -> '200 kg', 'half a ton' -> '500 kg',
+    '1.5 bags' -> '75 kg' (bags of 50 kg). Everything else is left as the farmer wrote it."""
+    t = text
+    t = re.sub(r"\bhalf (?:a )?(?:ton|tonne)\b", "500 kg", t, flags=re.I)
+    t = re.sub(r"\b(?:a|one) (?:ton|tonne)\b", "1000 kg", t, flags=re.I)
+    words = "|".join(sorted(_EN, key=len, reverse=True))
+
+    def num(m):
+        a, h, b = m.group(1), m.group(2), m.group(3)
+        v = _EN[a.lower()] * (100 if h else 1) + (_EN[b.lower()] if b else 0)
+        return str(v) + m.group(4)
+    t = re.sub(rf"\b({words})(?:\s+(hundred))?(?:\s+(?:and\s+)?({words}))?(\s*(?:kg|kgs|kilos?|kilograms?|bags?|sacks?)\b)",
+               num, t, flags=re.I)
+    t = re.sub(r"\b(\d+\.\d+)\s*(?:bags?|sacks?)\b", lambda m: f"{float(m.group(1)) * 50:g} kg", t, flags=re.I)
+    return t
+
+
 def sack_count(text: str) -> int | None:
     """Number of sacks a coffee SMS states, in either order: '2 saku', 'saku 2', 'saku rua', 'three bags'."""
     low = text.lower()
@@ -342,6 +365,7 @@ class Reader:
     # ---------------- coffee (Tetum / English) ----------------
     def _coffee(self, text: str, expect: str | None) -> Intent:
         from . import coffee_rules as cr
+        text = english_amounts(text)
         r = self.rules.read(text, "farmer")
         if r.intent in COMMAND_INTENTS and not (r.intent in ("yes", "no") and expect == "kg"):
             if r.intent in ("yes", "no", "ok", "help"):
