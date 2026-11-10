@@ -119,6 +119,7 @@ def pool_detail(m, w: dict) -> dict:
                 db.conn.execute("ROLLBACK TO preview")
                 db.conn.execute("RELEASE preview")
     return {"lots": lots, "supply": supply, "demand": demand, "demand_rows": rows, "plan": preview,
+            "kg": round(sum(l["kg"] for l in lots)), "farmers": len({l["farmer_id"] for l in lots}),
             "min_auction_kg": g.min_auction_kg, "times": {k: iso(v) for k, v in m.times(w).items()}}
 
 

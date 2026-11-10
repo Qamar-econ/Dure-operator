@@ -484,7 +484,7 @@ def test_spoofed_or_accidental_no_can_be_taken_back():
     db = s.rt.db
     l = db.one("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.status='priced' LIMIT 1")
     s.gw.inject("sell", l["phone"], "NO"); s.rt.step()
-    assert "If you did not send NO" in s.gw.inbox_of[l["phone"]][-1]
+    assert "Changed your mind? Reply YES" in s.gw.inbox_of[l["phone"]][-1]
     s.gw.inject("sell", l["phone"], f"YES {l['code']}"); s.rt.step()
     assert db.one("SELECT status FROM lots WHERE id=?", (l["id"],))["status"] == "yes"
     # after the vote closes, a NO is final

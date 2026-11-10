@@ -191,7 +191,7 @@ async function loadState() {
   const clock = $("clock");
   const speeds = [[0, "Stop"], [1, "1 h"], [3, "3 h"], [6, "6 h"], [24, "1 day"]];
   clock.replaceChildren(el("span", { class: "t", title: ST.mode === "sim" ? "simulated time" : "market time" }, dayhm(ST.now)),
-    ST.mode === "sim" ? el("span", { class: "small muted", title: "how much market time passes in one real minute" }, "per minute") : null,
+    ST.mode === "sim" ? el("span", { class: "small muted per", title: "how much market time passes in one real minute" }, "per minute") : null,
     ST.mode === "sim" ? el("div", { class: "speed", role: "group", "aria-label": "simulation speed: market time per real minute" },
       speeds.map(([v, l]) => el("button", { "aria-pressed": String(ST.speed === v), title: v ? `one real minute = ${l.replace("1 min = ", "")} in the market` : "stop the clock",
         onclick: () => act(() => api("/api/sim/speed", { minutes_per_second: v })) }, l))) : el("span", { class: "tag good" }, "live"));
@@ -243,45 +243,42 @@ function taskCard(t, compact) {
 
 // ------------------------------------------------------------------ charts
 function weekStrip(cal) {
-  const W = 1000, H = 150, x0 = 0;
-  const start = dt(cal.start), end = dt(cal.end), span = end - start;
-  const X = (s) => x0 + Math.max(0, Math.min(1, (dt(s) - start) / span)) * W;
-  const lanes = { pool: 0, vote: 0, pickup: 0, pay: 0, survey: 1, auction: 1, confirm: 1, express: 1, truck: 2 };
-  const color = { pool: "#d9a73e", survey: "#9aa9a3", auction: "#4e8b5c", confirm: "#6fa27c", vote: "#c98a2b", truck: "#2c4f57", pickup: "#6b4226", pay: "#2c4f57", express: "#a8452a" };
-  const laneName = ["Farmers", "Buyers", "Trucks"];
-  const now = dt(cal.now);
-  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "weekstrip", role: "img", "aria-label": "This week's market calendar" });
-  cal.days.forEach((d, i) => {
-    const x = i * W / 7;
-    g.append(svg("rect", { x, y: 0, width: W / 7, height: H, fill: i % 2 ? "#fbf6ec" : "#ffffff" }),
-      svg("text", { x: x + 8, y: 16, "font-size": 13, fill: "#5b5345", "font-weight": 600 }, d.name));
-  });
-  laneName.forEach((n, i) => g.append(svg("text", { x: W - 6, y: 40 + i * 36, "font-size": 11, fill: "#a39b8a", "text-anchor": "end" }, n)));
+  // The week as an agenda: one column per day, each step of the market at its time. Done steps are ticked,
+  // the step happening now is outlined, the next one is marked. Hover a step for its full window.
+  const now = dt(cal.now), start = dt(cal.start);
+  const dayOf = (t) => Math.max(0, Math.min(6, Math.floor((dt(t) - start) / 86400000)));
+  const items = [];
   for (const b of cal.blocks) {
-    const a = X(b.start), z = Math.max(X(b.end), a + 6), y = 28 + lanes[b.kind] * 36;
-    const past = dt(b.end) < now, cur = dt(b.start) <= now && now < dt(b.end);
-    g.append(svg("g", {},
-      svg("rect", { x: a, y, width: z - a, height: 24, rx: 6, fill: color[b.kind] || "#888", opacity: past ? 0.35 : cur ? 1 : 0.8 },
-        svg("title", {}, `${b.label}: ${dayhm(b.start)} to ${dayhm(b.end)}`)),
-      z - a > 70 ? svg("text", { x: a + 7, y: y + 16, "font-size": 12.5, fill: "#fff", "font-weight": 500 }, b.label) : null));
+    const s = dt(b.start), e = dt(b.end), name = b.label.replace("Buyer demand survey", "Buyer survey");
+    if (dayOf(b.end) > dayOf(b.start)) {
+      items.push({ d: dayOf(b.start), t: s, txt: name + " opens", b, s, e });
+      items.push({ d: dayOf(b.end), t: e, txt: name + " closes", b, s: e, e });
+    } else items.push({ d: dayOf(b.start), t: s, txt: name, b, s, e });
   }
-  if (now >= start && now < end) {
-    const x = X(cal.now);
-    g.append(svg("line", { x1: x, x2: x, y1: 20, y2: H - 4, stroke: "#a8452a", "stroke-width": 2 }),
-      svg("circle", { cx: x, cy: 22, r: 4, fill: "#a8452a" }),
-      svg("text", { x: Math.min(x + 6, W - 40), y: H - 6, "font-size": 12, fill: "#a8452a", "font-weight": 600 }, "now " + hm(cal.now)));
-  }
-  const legend = el("div", { class: "legend", style: "margin-top:6px" }, [["pool", "Farmers offer"], ["survey", "Buyer survey"], ["auction", "Bidding"], ["vote", "Farmers decide"],
-    ["truck", "Trucks"], ["pickup", "Pickup & check"], ["pay", "Payments"], ["express", "Express deal"]].map(([k, l]) => el("span", {}, el("i", { style: `background:${color[k]}` }), l)));
-  return el("div", {}, g, legend);
+  items.sort((p, q) => p.t - q.t);
+  const next = items.find(it => it.t > now);
+  const today = Math.floor((now - start) / 86400000);
+  const cols = cal.days.map((d, i) => el("div", { class: "aday" + (i === today ? " today" : i < today ? " past" : "") },
+    el("div", { class: "dname" }, d.name, i === today ? el("span", { class: "tag-today" }, "Today") : null),
+    items.filter(it => it.d === i).map(it => {
+      const done = it.b && dt(it.b.end) <= now && it.e <= now, cur = it.s <= now && now < it.e && !it.txt.endsWith("closes");
+      return el("div", { class: "aitem k-" + it.b.kind + (done ? " done" : "") + (cur ? " cur" : "") + (it === next ? " next" : ""),
+        "data-tip": `${it.b.label}\n${dayhm(it.b.start)} to ${dayhm(it.b.end)}` },
+        el("span", { class: "tm" }, it.t.toTimeString().slice(0, 5)), el("span", { class: "tx" }, it.txt));
+    }),
+    items.some(it => it.d === i) ? null : el("div", { class: "aempty" }, "-")));
+  const curB = cal.blocks.filter(b => dt(b.start) <= now && now < dt(b.end));
+  return el("div", {}, el("div", { class: "agenda" }, cols), el("div", { class: "weeknow" },
+    el("span", {}, el("i", { class: "dot" }), "Now: ", curB.length ? curB.map(b => b.label.toLowerCase()).join(", ") : "nothing running"),
+    next ? el("span", {}, "Next: ", el("b", {}, next.txt.toLowerCase()), `, ${DAYS[(next.t.getDay() + 6) % 7]} ${next.t.toTimeString().slice(0, 5)}`) : null));
 }
 
 // ------------------------------------------------------------------ chart kit
 // Grade colours (validated: CVD and normal-vision separation pass; gold has low contrast, so every
 // grade mark carries its letter or a legend). Text never wears a data colour.
 const GC = { A: "#3a8a4c", B: "#d0951c", C: "#9c4a28", any: "#8a9a94" };
-const INK = "#1f3a40", INK2 = "#5b5345", MUTED = "#7b7466", GRID = "#ece4d4", SURF = "#fffdf8";
-const ACCENT = "#2c4f57", WARM = "#a8452a";
+const INK = "#14233f", INK2 = "#3f4c63", MUTED = "#6a7488", GRID = "#e6eaf1", SURF = "#ffffff";
+const ACCENT = "#1d3461", WARM = "#a8452a";
 let TIP = null;
 function tipShow(e, text) {
   if (!TIP) { TIP = el("div", { class: "tip", role: "tooltip" }); document.body.append(TIP); }
@@ -314,17 +311,78 @@ function sparkline(vals, color = ACCENT, w = 96, h = 28) {
     svg("polyline", { points: pts.map(p => `${X(p[0])},${Y(p[1])}`).join(" "), fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }),
     svg("circle", { cx: X(last[0]), cy: Y(last[1]), r: 3.5, fill: color, stroke: SURF, "stroke-width": 2 }));
 }
-// stat tile: value, label, change against last week, sparkline
-function statTile(value, label, series, fmt, goodUp = true) {
-  const s = (series || []).filter(v => v !== null && v !== undefined);
-  let delta = null;
-  if (s.length >= 2 && s[s.length - 2]) {
+// stat tile: label, value, one honest comparison, a sparkline in a fixed place. Tiles with history open a
+// larger chart when clicked. For the week in progress the comparison is last week's full figure, not a
+// percentage (a Monday total against a whole week would say -90%).
+function statTile(o) {
+  const s = (o.series || []).map(v => v === undefined ? null : v);
+  const prev = o.partial ? s[s.length - 2] : null;
+  let foot = o.note ? el("span", { class: "delta" }, o.note) : null;
+  if (o.partial && prev !== null && prev !== undefined) foot = el("span", { class: "delta" }, "last week " + o.fmt(prev));
+  else if (!o.partial && s.length >= 2 && s[s.length - 1] !== null && s[s.length - 2]) {
     const d = s[s.length - 1] / s[s.length - 2] - 1, up = d > 0.005, down = d < -0.005;
-    delta = el("span", { class: "delta " + (up ? (goodUp ? "up" : "down") : down ? (goodUp ? "down" : "up") : "") },
-      (up ? "▲ " : down ? "▼ " : "") + (up || down ? Math.abs(Math.round(d * 100)) + "%" : "same") + " on last week");
+    foot = el("span", { class: "delta " + (up ? "up" : down ? "down" : "") }, (up ? "▲ " : down ? "▼ " : "") + (up || down ? Math.abs(d * 100).toFixed(1) + "%" : "same") + " on last week");
   }
-  return el("div", { class: "stat" }, el("div", { class: "lab" }, label), el("div", { class: "row", style: "gap:12px;align-items:flex-end" },
-    el("div", { class: "fig" }, value), series ? sparkline(series) : null), delta);
+  const sp = s.filter(v => v !== null).length >= 2 ? sparkline(s, ACCENT, 84, 26) : null;
+  const tile = el(o.rows ? "button" : "div", { class: "stat" + (o.rows ? " open" : ""), type: o.rows ? "button" : null,
+    title: o.rows ? "Show the weekly chart" : null,
+    onclick: o.rows ? () => drawer(el("div", { class: "stack" }, el("h2", {}, o.label), el("p", { class: "muted" }, "By week. Hover a week for its value."),
+      o.bars ? volumeColumns(o.rows) : lineChart(o.rows, [{ key: o.key, label: o.label.toLowerCase(), color: ACCENT, emph: true }], o.fmt, { label: o.label }))) : null },
+    el("div", { class: "lab" }, o.label, o.rows ? el("span", { class: "more", "aria-hidden": "true" }, "Expand") : null),
+    el("div", { class: "fig" }, o.value),
+    el("div", { class: "foot" }, foot || el("span", { class: "delta" }, ""), sp));
+  return tile;
+}
+
+// the pool as a ring: total in the middle, one arc per grade with its kg; hover for farms and demand
+function poolTotals(pool) {
+  const kgs = ["A", "B", "C"].reduce((a, g) => a + (pool.supply[g] || 0), 0);
+  const farms = pool.farmers ?? new Set((pool.lots || []).map(l => l.farmer_id ?? l.farmer ?? l.name)).size;
+  return { kg: pool.kg ?? kgs, farmers: farms };
+}
+function poolDonut(pool) {
+  pool = { ...pool, ...poolTotals(pool) };
+  const S = 240, c = S / 2, R = 104, r = 74, gap = 0.035;
+  const parts = ["A", "B", "C"].map(g => ({ g, v: pool.supply[g] || 0 })).filter(p => p.v > 0);
+  const tot = parts.reduce((a, p) => a + p.v, 0);
+  const g = svg("svg", { viewBox: `0 0 ${S} ${S}`, class: "donut", role: "img", "aria-label": `Pool: ${kg(tot)}, by grade` });
+  g.append(svg("circle", { cx: c, cy: c, r: (R + r) / 2, fill: "none", stroke: "#eef1f6", "stroke-width": R - r }));
+  let a0 = -Math.PI / 2;
+  const P = (a, rad) => [c + rad * Math.cos(a), c + rad * Math.sin(a)];
+  for (const p of parts) {
+    const sweep = p.v / tot * Math.PI * 2, gp = parts.length > 1 ? gap : 0;
+    const a = a0 + gp / 2, b = a0 + sweep - gp / 2, large = b - a > Math.PI ? 1 : 0;
+    const [x1, y1] = P(a, R), [x2, y2] = P(b, R), [x3, y3] = P(b, r), [x4, y4] = P(a, r);
+    const d = parts.length === 1 ? `M${c} ${c - R}A${R} ${R} 0 1 1 ${c - 0.01} ${c - R}Z M${c} ${c - r}A${r} ${r} 0 1 0 ${c + 0.01} ${c - r}Z`
+      : `M${x1} ${y1}A${R} ${R} 0 ${large} 1 ${x2} ${y2}L${x3} ${y3}A${r} ${r} 0 ${large} 0 ${x4} ${y4}Z`;
+    const dem = (pool.demand[p.g] || {}).kg || 0;
+    const mid = a0 + sweep / 2, [lx, ly] = P(mid, (R + r) / 2);
+    g.append(svg("g", { "data-tip": `Grade ${p.g}\n${kg(p.v)} offered (${Math.round(p.v / tot * 100)}%)\n${dem ? kg(dem) + " asked for by buyers" : "no buyer asked for this grade"}` },
+      svg("path", { d, fill: GC[p.g], "fill-rule": "evenodd", stroke: SURF, "stroke-width": 1 }),
+      sweep > 0.45 ? svg("text", { x: lx, y: ly + 5, "text-anchor": "middle", "font-size": 15, "font-weight": 700, fill: "#fff" }, p.g) : null));
+    a0 += sweep;
+  }
+  g.append(svg("text", { x: c, y: c + 4, "text-anchor": "middle", "font-size": 30, "font-weight": 600, fill: INK }, compact(tot)),
+    svg("text", { x: c, y: c + 24, "text-anchor": "middle", "font-size": 12.5, fill: MUTED }, `kg from ${pool.farmers} farm${pool.farmers === 1 ? "" : "s"}`));
+  const need = pool.min_auction_kg || 0;
+  if (need) {          // a thin outer track: how full the pool is against the auction minimum
+    const f = Math.min(1, tot / need), ro = R + 9, e = -Math.PI / 2 + f * Math.PI * 2 - 0.0001;
+    const [sx, sy] = P(-Math.PI / 2, ro), [ex, ey] = P(e, ro);
+    g.append(svg("circle", { cx: c, cy: c, r: ro, fill: "none", stroke: GRID, "stroke-width": 3 }),
+      svg("path", { d: `M${sx} ${sy}A${ro} ${ro} 0 ${f > 0.5 ? 1 : 0} 1 ${ex} ${ey}`, fill: "none", stroke: f >= 1 ? "#3a8a4c" : ACCENT, "stroke-width": 3, "stroke-linecap": "round" },
+        svg("title", {}, `${kg(tot)} of the ${kg(need)} the auction needs`)));
+  }
+  return g;
+}
+function poolLegend(pool) {
+  pool = { ...pool, ...poolTotals(pool) };
+  const tot = ["A", "B", "C"].reduce((a, g) => a + (pool.supply[g] || 0), 0) || 1;
+  const need = pool.min_auction_kg || 0;
+  return el("div", { class: "poolkey" },
+    ["A", "B", "C"].map(g => { const v = pool.supply[g] || 0, d = (pool.demand[g] || {}).kg || 0;
+      return el("div", { class: "pk" }, el("i", { style: `background:${GC[g]}` }), el("b", {}, "Grade " + g),
+        el("span", { class: "v" }, kg(v)), el("span", { class: "muted small" }, `${Math.round(v / tot * 100)}% of pool, ${d ? kg(d) + " asked for" : "not asked for"}`)); }),
+    need ? el("div", { class: "small muted", style: "margin-top:6px" }, pool.kg >= need ? `Enough for the auction (needs ${kg(need)}).` : `${kg(need - pool.kg)} more needed for the auction (needs ${kg(need)}). The outer ring shows how full it is.`) : null);
 }
 
 // bullet chart per grade: what farmers offered (bar) against what buyers asked for (marker)
@@ -342,7 +400,7 @@ function supplyDemand(pool) {
     g.append(svg("g", { "data-tip": tip },
       svg("rect", { x: 0, y: y - 6, width: W, height: rowH - 4, fill: "transparent" }),
       svg("text", { x: 0, y: y + 15, "font-size": 14, fill: INK, "font-weight": 600 }, "Grade " + r.g),
-      svg("rect", { x: L, y: y + 2, width: W - L - R, height: 18, rx: 4, fill: "#f4eee2" }),
+      svg("rect", { x: L, y: y + 2, width: W - L - R, height: 18, rx: 4, fill: "#eef1f6" }),
       svg("path", { d: barPath(L, y + 2, x(r.s) - L, 18), fill: GC[r.g] }),
       r.d ? svg("g", {}, svg("line", { x1: x(r.d), x2: x(r.d), y1: y - 3, y2: y + 25, stroke: INK, "stroke-width": 2.5, "stroke-linecap": "round" })) : null,
       svg("text", { x: W - R + 10, y: y + 10, "font-size": 13, fill: INK, "font-weight": 600 }, kg(r.s)),
@@ -569,18 +627,20 @@ const PAGES_today = async function () {
   const cal = h.calendar, pool = h.pool;
   const tw = h.trends.weeks;
   const lastPrice = [...tw].reverse().find(w => w.avg_price);
+  const cur = tw.length ? tw[tw.length - 1] : {};
   const kpis = el("div", { class: "stats" },
-    statTile(kg(tw.length ? tw[tw.length - 1].offered_kg : 0), "Offered this week", tw.map(w => w.offered_kg)),
-    statTile(n0(tw.length ? tw[tw.length - 1].farmers : 0), "Farmers selling", tw.map(w => w.farmers)),
-    statTile(lastPrice ? money(lastPrice.avg_price) : "-", "Average price to farmers", tw.map(w => w.avg_price)),
-    statTile(money(h.money.owed_farmers), "Owed to farmers now", null),
-    statTile(money(h.money.escrow), "Held in escrow", null));
+    statTile({ label: "Offered this week", value: kg(cur.offered_kg || 0), series: tw.map(w => w.offered_kg), fmt: kg, partial: true, rows: tw, key: "offered_kg", bars: true }),
+    statTile({ label: "Farmers selling", value: n0(cur.farmers || 0), series: tw.map(w => w.farmers), fmt: n0, partial: true, rows: tw, key: "farmers" }),
+    statTile({ label: "Price to farmers", value: lastPrice ? money(lastPrice.avg_price) : "-", series: tw.map(w => w.avg_price), fmt: money, rows: tw, key: "avg_price" }),
+    statTile({ label: "Owed to farmers now", value: money(h.money.owed_farmers), note: h.money.owed_farmers > 0.005 ? "checked lots, not yet paid" : "nobody is waiting" }),
+    statTile({ label: "Held in escrow", value: money(h.money.escrow), note: "buyers' money, not yet paid out" }));
   const left = el("div", { class: "page" },
     el("div", { class: "hero" }, el("div", { class: "when" }, `${longDate(cal.now)}, week ${cal.week.replace("W", "")}`),
-      el("div", { class: "say" }, sayNow(h))), kpis,
+      el("div", { class: "say" }, sayNow(h).replace(/(W\d+)-(\d+)/g, "$1\u2011$2"))), kpis,
     panel("This week", "", weekStrip(cal)),
     el("div", { class: "grid3" },
-      el("div", { style: "grid-column: span 2" }, pool ? panel("Pool and demand", `the auction needs ${kg(pool.min_auction_kg)}`, poolSplit(pool), supplyDemand(pool), planChips(pool.plan))
+      el("div", { style: "grid-column: span 2" }, pool ? panel("This week's pool", "by the grade farmers or their photos gave", el("div", { class: "poolview" }, poolDonut(pool), poolLegend(pool)),
+        el("h4", { class: "subh" }, "Offered against what buyers asked for"), supplyDemand(pool), planChips(pool.plan))
         : panel("Deals this week", "", dealCards(h.current.concat(h.recent)))),
       weatherPanel(h.weather)),
     el("div", { class: "grid2" },

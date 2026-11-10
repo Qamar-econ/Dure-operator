@@ -195,7 +195,7 @@ class Settings:
         return json.dumps(asdict(self), indent=2)
 
     @classmethod
-    def load(cls, path: Path, profile: str = "soy-zm") -> "Settings":
+    def load(cls, path: Path, profile: str = "coffee-tl") -> "Settings":
         """Settings from path; a new market (no file yet) starts from `profile`."""
         s = cls.for_profile(profile)
         if path.exists():

@@ -15,7 +15,7 @@ from .clock import Clock, at, iso, parse, week_anchor
 from .config import Settings
 from .db import DB
 from .sms.gateway import Gateway
-from .sms.text import split
+from .sms.text import split, to_gsm
 from .ai.reader import Reader, Intent, _lot
 from . import messages
 from .security import (sanitize_sms, split_pin, redact, verify_secret, hash_secret, new_pin, new_code,
@@ -148,9 +148,22 @@ class Market:
     def send(self, phone: str, text: str, channel: str | None = None) -> None:
         if channel is None:
             channel = self.channel_for(self.by_phone(phone))
-        for part in split(text):
+        # One message: the relay phone sends long texts as a single joined SMS (up to 4 parts), so people
+        # read it as one message instead of "1/2" fragments.
+        # A very long text (a driver's pickup list) becomes several such messages, split between lines.
+        chunks, cur = [], ""
+        for line in to_gsm(text).strip().split("\n"):
+            while len(line) > 600:
+                chunks.append(line[:600]); line = line[600:]
+            if cur and len(cur) + 1 + len(line) > 600:
+                chunks.append(cur); cur = line
+            else:
+                cur = f"{cur}\n{line}" if cur else line
+        if cur:
+            chunks.append(cur)
+        for c in chunks:
             self.db.x("INSERT INTO messages(direction,channel,phone,text,status,created_at) "
-                      "VALUES('out',?,?,?,'queued',?)", (channel, phone, part, self.nows()))
+                      "VALUES('out',?,?,?,'queued',?)", (channel, phone, c, self.nows()))
 
     def lang_of(self, who) -> str:
         p = who if isinstance(who, dict) else (self.participant(who) if isinstance(who, int) else self.by_phone(who))
@@ -253,10 +266,19 @@ class Market:
         self.set_phase(w["id"], "intake")
         ref = self.reference_price()
         close = self.times(w)["intake_close"]
+        ranges = ""
+        try:
+            from .pricing import estimate
+            est = estimate(self).get("grades", {})
+            if all(g in est for g in GRADES):
+                ranges = "\nPrices this week, per kg:\n" + "\n".join(
+                    f"{g}  {money(est[g]['low'])}-{money(est[g]['high'])}" for g in GRADES)
+        except Exception:
+            ranges = ""
         for f in self.db.q("SELECT * FROM participants WHERE role='farmer' AND active=1"):
             if self.suspended(f):
                 continue
-            ref_txt = self.tr(f, "open_ref", p=money(ref)) if ref else ""
+            ref_txt = ranges or (self.tr(f, "open_ref", p=money(ref)) if ref else "")
             self.send(f["phone"], self.tr(f, "open", week=w["label"], close=f"{close:%a %H:%M}", ref=ref_txt),
                       self.s.sell_channel)
         self.demand_survey(w)
@@ -520,6 +542,8 @@ class Market:
                 it = Intent("sell", {})
         else:
             it = self.english_only(self.reader.read(text, role if role != "unknown" else "farmer", expect))
+        if p and role == "buyer":
+            it = self.natural_buyer(p, text, it)
         self.db.x("UPDATE messages SET parsed=?, parser=?, status='handled' WHERE id=?",
                   (json.dumps({"intent": it.intent, **it.fields, "confidence": it.confidence}), it.parser, mid))
 
@@ -782,6 +806,53 @@ class Market:
             self.send(p["phone"], self.tr(p, "vote_no", code=l["code"], until=until))
 
     # ---------------- buyer messages
+    def natural_buyer(self, p, text: str, it: Intent) -> Intent:
+        """Buyers answer the way the demo shows: '2.81' while an auction is open is a bid, 'ok' or 'yes' while an
+        award waits is a confirmation. Product and kg come from the message if given, else from the buyer's last bid
+        or survey answer. The PIN is still required for both (checked after this)."""
+        low = text.lower().strip()
+        if it.intent == "unknown" and re.fullmatch(r"(ok|okay|yes|confirm(ed)?|agreed?|deal)[.!]*", low):
+            if self.db.val("SELECT COUNT(*) FROM allocations a JOIN auctions u ON u.id=a.auction_id WHERE a.buyer_id=? "
+                           "AND a.confirmed=0 AND a.dropped=0 AND u.status='confirm'", (p["id"],)):
+                return Intent("confirm", {}, 0.9, "rules")
+        au = self.db.one("SELECT * FROM auctions WHERE status IN ('round1','round2') ORDER BY id DESC LIMIT 1")
+        if not au or it.intent not in ("unknown", "bid", "demand"):
+            return it
+        if it.intent == "bid" and it.fields.get("book"):
+            return it
+        nums = re.findall(r"\$?\s*(\d+(?:\.\d+)?)\s*(kg|kgs|kilos?|t|tons?)?", low)
+        prices = [float(n) for n, u in nums if not u and 0.3 <= float(n) <= 20]
+        kgs = [float(n) * (1000 if u.startswith("t") else 1) for n, u in nums if u]
+        if it.intent == "demand" and it.fields.get("items") and len(it.fields["items"]) == 1:
+            g, k, pr = it.fields["items"][0]
+            prices = [pr] if pr else prices
+            kgs = [k] if k else kgs
+            letter = g
+        else:
+            m = re.search(r"\b(?:grade\s*)?([abc])\b|\b(blend|mixed|mix|any)\b", low)
+            letter = (m.group(1) or "").upper() if m and m.group(1) else ("any" if m else None)
+        if len(prices) != 1:
+            return it
+        supply = self.book_supply(au["id"])
+        last = self.db.one("SELECT * FROM bids WHERE auction_id=? AND buyer_id=? ORDER BY id DESC LIMIT 1", (au["id"], p["id"]))
+        dem = self.db.one("SELECT * FROM demand WHERE week_id=? AND buyer_id=? ORDER BY kg DESC LIMIT 1", (au["week_id"], p["id"]))
+        book = None
+        if letter in ("A", "B", "C"):
+            book = f"premium-{letter}" if f"premium-{letter}" in supply else "blended"
+        elif letter == "any":
+            book = "blended"
+        elif last:
+            book = last["book"]
+        elif dem:
+            g = dem["grade"] or "any"
+            book = f"premium-{g}" if f"premium-{g}" in supply else "blended"
+        elif len(supply) == 1:
+            book = next(iter(supply))
+        if not book or book not in supply:
+            return it
+        kg = kgs[0] if kgs else (last["kg"] if last and last["book"] == book else (dem["kg"] if dem else supply[book]))
+        return Intent("bid", {"book": book, "price": prices[0], "kg": min(kg, supply[book])}, 0.85, "rules")
+
     def _in_buyer(self, p, it: Intent, state: dict) -> None:
         w = self.week()
         ph = p["phone"]
@@ -804,8 +875,8 @@ class Market:
             self.rep(p["id"], "confirmed_on_time", 2)
             total = sum(a["kg"] * a["price"] for a in rows)
             dep = total * self.s.guardrails.deposit_rate
-            self.send(ph, f"Confirmed. Award value about {money(total)}. Please pay the deposit of {money(dep)} "
-                          f"to the Dure operator. Final kg follow after farmers confirm.")
+            self.send(ph, f"Confirmed. Thank you!\nAward about {money(total)}\nPlease pay the {money(dep)} deposit to Dure now; "
+                          f"the rest before pickup. Final kg follow once farmers have answered.")
             return
         if it.intent == "status":
             n = self.db.val("SELECT COUNT(*) FROM allocations WHERE buyer_id=? AND dropped=0", (p["id"],))
@@ -883,8 +954,8 @@ class Market:
         rnd = 1 if au["status"] == "round1" else 2
         self.db.x("INSERT INTO bids(auction_id,buyer_id,book,price,kg,round,created_at) VALUES(?,?,?,?,?,?,?)",
                   (au["id"], p["id"], book, f["price"], f["kg"], rnd, self.nows()))
-        self.send(p["phone"], f"Bid noted: {book} {money(f['price'])}/kg for {f['kg']:,.0f} kg (round {rnd}). "
-                              f"Ref B-{self.db.val('SELECT MAX(id) FROM bids')}.")
+        self.send(p["phone"], f"Bid received: {book.replace('premium-', 'grade ').replace('blended', 'mixed lot')}\n"
+                              f"{money(f['price'])}/kg for {f['kg']:,.0f} kg (round {rnd})\nTo change it, just send a new price.")
 
     # ---------------- driver and inspector messages
     def _in_driver(self, p, it: Intent, state: dict) -> None:
@@ -994,8 +1065,9 @@ class Market:
         books = ", ".join(f"{b.replace('premium-', 'grade ')} {kg:,.0f} kg" for b, kg in sorted(supply.items()))
         label = self.auction_label(self.db.one("SELECT * FROM auctions WHERE id=?", (aid,)))
         for b in self.db.q("SELECT * FROM participants WHERE role='buyer' AND active=1"):
-            self.send(b["phone"], f"Dure {'express ' if kind == 'express' else ''}auction {label} open: {books}. "
-                                  f"Round 1 bids by {r1:%a %H:%M}: BID <A|B|C|BLEND> <price/kg> <kg>.")
+            self.send(b["phone"], f"Auction open: {'express deal ' if kind == 'express' else ''}{label}\n{books}\n"
+                                  f"Round 1 closes {r1:%a %H:%M}.\nReply with your price per kg and your PIN, e.g. '2.85 #PIN'. "
+                                  f"Name the product if you want another: '2.85 A 500kg #PIN'.")
         for l in lots:
             self.send_to(l["farmer_id"], f"{l['code']} is in the {'express ' if kind == 'express' else ''}auction now. "
                                          f"You will get the price to accept or refuse.")
@@ -1020,8 +1092,8 @@ class Market:
             lines.append(f"{book.replace('premium-', 'grade ')}: " + (money(bs[0]["price"]) if bs else "no bids"))
         txt = "; ".join(lines)
         for b in self.db.q("SELECT * FROM participants WHERE role='buyer' AND active=1"):
-            self.send(b["phone"], f"Auction {self.auction_label(au)} round 1 best prices: {txt}. "
-                                  f"Round 2 closes {parse(au['round2_close']):%H:%M}. Bid again to improve.")
+            self.send(b["phone"], f"Round 1 closed: {self.auction_label(au)}\nBest prices now: {txt}\n"
+                                  f"Round 2 closes {parse(au['round2_close']):%H:%M}. Reply with a higher price to improve your bid.")
 
     def clear(self, au: dict) -> None:
         """Uniform-price clearing per book; checks the reserve; opens the confirmation window."""
@@ -1073,8 +1145,9 @@ class Market:
         mins = self.s.schedule.confirm_minutes
         for a in self.db.q("SELECT * FROM allocations WHERE auction_id=? AND book=? AND dropped=0 AND confirmed=0",
                            (au["id"], book)):
-            self.send_to(a["buyer_id"], f"Awarded {book.replace('premium-', 'grade ')}: {a['kg']:,.0f} kg at "
-                                        f"{money(a['price'])}/kg. Reply CONFIRM {self.auction_label(au)} within {mins} min.")
+            self.send_to(a["buyer_id"], f"You won: {self.auction_label(au)}, {book.replace('premium-', 'grade ').replace('blended', 'mixed lot')}\n"
+                                        f"{a['kg']:,.0f} kg at {money(a['price'])}/kg\nReply OK #PIN within {mins} min to confirm "
+                                        f"(or CONFIRM {self.auction_label(au)} #PIN).")
 
     def resolve_reserve(self, auction_id: int, book: str, accept: bool) -> None:
         au = self.db.one("SELECT * FROM auctions WHERE id=?", (auction_id,))

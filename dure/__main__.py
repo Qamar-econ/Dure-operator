@@ -35,7 +35,7 @@ def open_window(url: str, log: Path) -> bool:
     """Show Dure in its own app window. Returns False (and records why) if that is impossible."""
     try:
         webview = window_engine()
-        webview.create_window("Dure Market Operator", url, width=1320, height=860, min_size=(900, 600))
+        webview.create_window("Dure Market Operator", url, width=1440, height=900, min_size=(960, 640), maximized=True)
         webview.start(gui="edgechromium" if os.name == "nt" else None, private_mode=True)
         return True
     except Exception as e:
@@ -131,6 +131,24 @@ def main() -> None:
     data.mkdir(parents=True, exist_ok=True)
     cfg = data / "settings.json"
     settings = Settings.load(cfg, a.profile)
+    if settings.profile != a.profile and cfg.exists():
+        # A settings file from an older Dure (soybean pilot) where this market has not traded yet, or any
+        # simulation: start from the chosen crop profile, keeping the paired phones and network choices.
+        import sqlite3
+        dbf = data / ("demo.db" if a.demo else "dure.db")
+        traded = 0
+        if not a.demo and dbf.exists():
+            try:
+                with sqlite3.connect(dbf) as c:
+                    traded = c.execute("SELECT COUNT(*) FROM lots").fetchone()[0]
+            except sqlite3.Error:
+                traded = 0
+        if a.demo or not traded:
+            keep = {"phones": settings.phones, "testphone": settings.testphone, "network": settings.network}
+            settings = Settings.for_profile(a.profile)
+            settings.phones, settings.testphone = keep["phones"], keep["testphone"]
+            settings.network.enabled = keep["network"].enabled
+            settings.save(cfg)
     if not cfg.exists():
         settings.save(cfg)
     restrict_file(cfg)

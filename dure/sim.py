@@ -170,21 +170,21 @@ class Simulator:
         r, t, now = p.rng, p.traits, self.clock.now()
         low = re.sub(r"^\d+/\d+ ", "", text.lower())        # long texts arrive in numbered parts
         if p.role == "farmer":
-            if " open. sell " in low and t["sells"]:
+            if (" open. sell " in low or " is open." in low) and t["sells"]:
                 self.say(p, self.offer_text(p), r.randint(30, 60 * 50))
-            elif low.startswith("check:"):
+            elif low.startswith("check:") or low.startswith("got it:"):
                 self.say(p, "OK", r.randint(1, 30))
-            elif low.startswith("how much "):
+            elif low.startswith("how much ") or "how much " in low[:60]:
                 self.say(p, f"{t['kg']} kilu" if self.coffee else f"{t['bags']} bags", r.randint(1, 30))
             elif "where should the truck" in low:
                 self.say(p, self.m.participant(p.pid)["pickup_point"] or "Chikanta School", r.randint(1, 30))
-            elif "best price " in low and t["answers"]:
-                m = re.search(r"best price \D{0,2}([\d.,]+)/kg", low)
+            elif ("best price " in low or "auction result for" in low) and t["answers"]:
+                m = re.search(r"(?:best price |\n)\D{0,2}([\d.,]+)/kg", low)
                 price = float(m.group(1).replace(",", "")) if m else 0
                 ok = (t["ask"] is None or price >= t["ask"] * 0.97) or r.random() < 0.3
                 yes, no = ("loos", "lae") if self.coffee and "tet" in self.m.s.languages and r.random() < 0.5 else ("YES", "NO")
                 self.say(p, yes if ok else no, r.randint(5, 240))
-            elif low.startswith("lot s-") and "saved" in low:
+            elif (low.startswith("lot s-") and "saved" in low) or low.startswith("listed: lot s-"):
                 code = re.search(r"(s-\d{4})", low).group(1).upper()
                 real_dry = t["dry"]
                 if self.coffee:
@@ -217,13 +217,12 @@ class Simulator:
                     if r.random() < 0.85:
                         self.say(p, f"BID {g} {price} {int(take)}", r.randint(5, 120))
                     t.setdefault("bids", {})[g] = (price, int(take))
-            elif "round 1 best prices" in low:
+            elif "round 1 best prices" in low or low.startswith("round 1 closed"):
                 for g, (price, take) in t.get("bids", {}).items():
                     if r.random() < 0.5:
                         self.say(p, f"BID {g} {round(price * r.uniform(1.005, 1.03), 2)} {take}", r.randint(5, 120))
-            elif low.startswith("awarded") and t["confirms"]:
-                m = re.search(r"confirm (w\d+-\d+)", low)
-                self.say(p, f"CONFIRM {m.group(1).upper()}", r.randint(2, 40))
+            elif (low.startswith("awarded") or low.startswith("you won")) and t["confirms"]:
+                self.say(p, "OK" if r.random() < 0.5 else "CONFIRM " + re.search(r"(w\d+-\d+)", low).group(1).upper(), r.randint(2, 40))
         elif p.role == "driver":
             m = re.search(r"truck job (t-\d+).*?about ([\d,]+) kg", low)
             if m and t["bids"]:
@@ -239,7 +238,7 @@ class Simulator:
                 t["job"] = m.group(1).upper()
             for code in re.findall(r"(s-\d{4}) (\d+)bags", low):
                 t.setdefault("todo", []).append((code[0].upper(), int(code[1])))
-            if "report picked" in low and t.get("job"):
+            if "report picked" in low and t.get("job") or (t.get("job") and t.get("todo") and "report picked" in " ".join(t.get("lists", [])[-1:]).lower()):
                 self.schedule_pickup(p)
 
     def schedule_pickup(self, p: Person) -> None:

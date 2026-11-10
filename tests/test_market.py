@@ -77,10 +77,12 @@ def test_blended_settlement_preserves_the_clearing_total():
     assert abs(paid - expected) / expected < 0.002   # rounding of per-kg prices only
 
 
-def test_sms_never_exceeds_one_message_length():
+def test_sms_fit_one_joined_message():
+    """Texts go out whole (the relay joins up to 4 SMS parts), never as '1/2' fragments."""
     s = Simulator(seed=11)
     s.run_week()
-    assert all(len(m["text"]) <= 160 for m in s.rt.db.q("SELECT text FROM messages WHERE direction='out'"))
+    out = [m["text"] for m in s.rt.db.q("SELECT text FROM messages WHERE direction='out'")]
+    assert all(len(t) <= 600 for t in out) and not any(t[:4] in ("1/2 ", "2/2 ") for t in out)
 
 
 def test_pickup_list_is_anonymous():
@@ -104,10 +106,10 @@ def test_offer_is_only_saved_after_ok():
     rt.market.add_participant("farmer", "Mary Banda", "+2609710001", "Chikanta School")
     clock.advance(90); rt.step()
     reply = say(rt, gw, "+2609710001", "I have 6 bags soya dry K9.5")
-    assert reply.startswith("Check: 300 kg") and "pickup Chikanta School" in reply
+    assert reply.replace('Soybean ','Check: ').split('\n')[1].startswith('Check: 300 kg') and "Pickup: Chikanta School" in reply
     assert rt.db.val("SELECT COUNT(*) FROM lots") == 0
     reply = say(rt, gw, "+2609710001", "OK")
-    assert "Lot S-0001 saved" in reply
+    assert "Listed: lot S-0001" in reply
     l = rt.db.one("SELECT * FROM lots")
     assert (l["kg"], l["bags"], l["dryness"], l["ask_price"]) == (300, 6, "dry", 9.5)
 
@@ -122,11 +124,11 @@ def test_missing_quantity_and_pickup_are_asked_for():
     rt.market.verify_farmer(p["id"]); clock.advance(3); rt.step()
     assert p["farmer_code"] in " ".join(gw.inbox_of["+2609710009"][-2:])
     assert "How much" in say(rt, gw, "+2609710009", "sell soya")
-    assert say(rt, gw, "+2609710009", "4 bags").startswith("Check: 200 kg")   # pickup came from registration
+    assert say(rt, gw, "+2609710009", "4 bags").replace('Soybean ','Check: ').split('\n')[1].startswith('Check: 200 kg')   # pickup came from registration
     rt.market.add_participant("farmer", "No Place", "+2609710008")
     say(rt, gw, "+2609710008", "300kg dry")
     assert "Where should the truck" in gw.inbox_of["+2609710008"][-1]
-    assert "pickup Batoka Junction" in say(rt, gw, "+2609710008", "Batoka Junction")
+    assert "Pickup: Batoka Junction" in say(rt, gw, "+2609710008", "Batoka Junction")
 
 
 def test_selling_code_from_another_phone():
@@ -136,7 +138,7 @@ def test_selling_code_from_another_phone():
     code = rt.market.participant(pid)["farmer_code"]
     reply = say(rt, gw, "+2609710099", f"{code.replace('-', '')} 4 bags dry")
     assert "Replies go to the farmer's own phone" in reply            # the borrowed phone learns nothing
-    assert gw.inbox_of["+2609710021"][-1].startswith("Check: 200 kg")   # the owner confirms on their phone
+    assert gw.inbox_of["+2609710021"][-1].replace('Soybean ','Check: ').split('\n')[1].startswith('Check: 200 kg')   # the owner confirms on their phone
     assert rt.db.val("SELECT COUNT(*) FROM participants WHERE phone='+2609710099'") == 0
 
 
@@ -586,3 +588,23 @@ def test_sack_count_becomes_kg_and_tetum_is_asked_for_english():
     s.gw.inject("sell", f.phone, "OK")
     s.rt.step()
     assert s.rt.db.val("SELECT COUNT(*) FROM lots WHERE farmer_id=? AND kg=100", (f.pid,)) == 1
+
+
+def test_buyer_can_bid_with_just_a_price_and_confirm_with_ok():
+    from dure.sim import Simulator
+    from dure.config import Settings
+    from datetime import timedelta
+    s = Simulator(seed=7, db_path=":memory:", settings=Settings.for_profile("coffee-tl"))
+    s.run_until(s.clock.now().replace(hour=9) + timedelta(days=3))          # Thursday 09:00, round 1 open
+    b = next(p for p in s.people if p.role == "buyer")
+    s.held.add(b.pid)
+    au = s.rt.db.one("SELECT * FROM auctions WHERE status='round1' ORDER BY id DESC LIMIT 1")
+    assert au
+    n = s.rt.db.val("SELECT COUNT(*) FROM bids WHERE buyer_id=?", (b.pid,))
+    s.gw.inject("buy", b.phone, f"2.95 #{b.traits['pin']}")
+    s.rt.step()
+    assert s.rt.db.val("SELECT COUNT(*) FROM bids WHERE buyer_id=?", (b.pid,)) == n + 1, s.gw.inbox_of[b.phone][-1]
+    assert "Bid received" in s.gw.inbox_of[b.phone][-1]
+    s.gw.inject("buy", b.phone, "2.97")                                    # no PIN: refused
+    s.rt.step()
+    assert "PIN" in s.gw.inbox_of[b.phone][-1]

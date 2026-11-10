@@ -18,6 +18,7 @@ PrivilegesRequired=admin
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
 UninstallDisplayIcon={app}\Dure.exe
+SetupIconFile=dure.ico
 
 [Files]
 Source: "..\dist\Dure\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
