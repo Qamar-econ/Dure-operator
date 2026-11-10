@@ -336,11 +336,11 @@ def register(app, ctx: dict) -> None:
 
     # ---------------------------------------------------------------- registry and brief
     @app.get("/api/registry/{tab}")
-    def reg(tab: Literal["farmers", "trades", "villages", "market"], s=Depends(session)):
+    def reg(tab: Literal["farmers", "trades", "signals", "villages", "market"], s=Depends(session)):
         return registry.table(m, tab)
 
     @app.get("/api/export/{tab}.csv")
-    def export(tab: Literal["farmers", "trades", "villages", "market"], s=Depends(session)):
+    def export(tab: Literal["farmers", "trades", "signals", "villages", "market"], s=Depends(session)):
         rows = registry.table(m, tab)
         buf = io.StringIO()
         if rows:
@@ -351,6 +351,14 @@ def register(app, ctx: dict) -> None:
         audit(s["username"], "export", {"tab": tab})
         return Response(buf.getvalue(), media_type="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="dure-{tab}.csv"'})
+
+    @app.get("/api/export/registry.xlsx")
+    def export_xlsx(s=Depends(session)):
+        from .xlsx import workbook
+        sheets = [(t.capitalize(), registry.table(m, t)) for t in ("market", "signals", "farmers", "trades")]
+        audit(s["username"], "export", {"tab": "workbook"})
+        return Response(workbook(sheets), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": 'attachment; filename="dure-registry.xlsx"'})
 
     @app.get("/api/brief")
     def brief_(s=Depends(session)):

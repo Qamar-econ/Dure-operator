@@ -651,3 +651,14 @@ def test_auction_plan_review_edit_approve_and_deadline():
     au = s.rt.db.one("SELECT * FROM auctions WHERE id=?", (au["id"],))
     assert au["status"] == "round1" and au["approved_by"]
     assert any("opens $" in t for box in s.gw.inbox_of.values() for t in box)
+
+
+def test_registry_brief_checks_every_number_and_workbook_is_text_safe(tmp_path):
+    import io, zipfile
+    from dure.web import registry
+    from dure.web.xlsx import workbook
+    assert registry.check("Lebudu, W45: 40% of 5 lots (W43-W44: 0%).", [40, 5, 0])
+    assert not registry.check("Lebudu, W45: 41% of 5 lots.", [40, 5])
+    b = workbook([("Trades", [{"village": "=HYPERLINK(\"x\")", "kg": 50}])])
+    xml = zipfile.ZipFile(io.BytesIO(b)).read("xl/worksheets/sheet1.xml").decode()
+    assert "<f>" not in xml and 't="inlineStr"' in xml and "&lt;" not in xml.split("HYPERLINK")[0][-5:]

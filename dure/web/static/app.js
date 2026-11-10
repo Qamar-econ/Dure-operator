@@ -1168,46 +1168,90 @@ function chatPane(pid, p) {
 }
 
 // ------------------------------------------------------------------ Registry and brief
-const REG_TABS = [["farmers", "Farmers"], ["trades", "Trades"], ["villages", "Villages"], ["market", "Market"]];
+// Like the website demo: what Dure makes of the data first (the brief), then the sheets it is built from.
+const REG_TABS = [["brief", "Brief"], ["market", "Market"], ["signals", "Field signals"], ["farmers", "Farmers"], ["trades", "Trades"]];
+const REG_NOTE = {
+  market: "One row per product per auction: supply, demand, opening and clearing price against the fair price.",
+  signals: "One row per village and week. Shares are of that row's offers or checked lots; the brief compares rows with 5 or more offers.",
+  farmers: "One row per farmer, by Dure code, not by name.",
+  trades: "One row per offer, from the farmer's text to payment.",
+};
 async function PAGES_registry(args) {
-  const tab = REG_TABS.find(t => t[0] === args[0]) ? args[0] : "trades";
+  const tab = REG_TABS.find(t => t[0] === args[0]) ? args[0] : "brief";
   const filt = {}; (args[1] || "").split("&").filter(Boolean).forEach(kv => { const [k, v] = kv.split("="); filt[decodeURIComponent(k)] = decodeURIComponent(v || ""); });
-  const [rows, brief] = await Promise.all([api("/api/registry/" + tab), api("/api/brief")]);
+  const bar = (extra) => el("div", { class: "regbar" },
+    el("div", { class: "seg" }, REG_TABS.map(([k, l]) => el("button", { "aria-pressed": String(k === tab), onclick: () => go("registry", k) }, l))),
+    el("div", { class: "row" }, extra || null, el("a", { class: "btn", href: "/api/export/registry.xlsx", download: "dure-registry.xlsx" }, "Download workbook (.xlsx)")));
+  if (tab === "brief") return el("div", { class: "page" }, bar(), briefDoc(await api("/api/brief")));
+  const rows = await api("/api/registry/" + tab);
   const cols = rows.length ? Object.keys(rows[0]) : [];
   const fx = el("div", { class: "fx" }, el("b", {}, "A1"), el("span", {}, "Select a cell to see its full value."));
-  const filters = ["village", "week", "status", "deal", "verified"].filter(k => cols.includes(k));
-  const sels = filters.map(k => { const s = el("select", { onchange: draw }, el("option", { value: "" }, "All " + k + "s"),
+  const filters = ["village", "week", "status", "deal", "verified", "product"].filter(k => cols.includes(k));
+  const sels = filters.map(k => { const s = el("select", { onchange: draw, "aria-label": k }, el("option", { value: "" }, "All " + k + "s"),
     [...new Set(rows.map(r => r[k]).filter(Boolean))].sort().map(v => el("option", { value: v, selected: filt[k] === String(v) }, v))); s.dataset.k = k; return s; });
   const holder = el("div");
+  const colName = (i) => { let n = "", x = i + 1; while (x) { const r = (x - 1) % 26; n = String.fromCharCode(65 + r) + n; x = Math.floor((x - 1) / 26); } return n; };
   function draw() {
     const f = Object.fromEntries(sels.map(s => [s.dataset.k, s.value]));
     const shown = rows.filter(r => Object.entries(f).every(([k, v]) => !v || String(r[k]) === v));
     holder.replaceChildren(shown.length ? el("div", { class: "sheet" }, el("table", {},
-      el("thead", {}, el("tr", {}, el("th", { class: "rn" }, ""), cols.map((c, i) => el("th", {}, String.fromCharCode(65 + (i % 26)) + " " + words(c))))),
+      el("thead", {}, el("tr", {}, el("th", { class: "rn" }, ""), cols.map((c, i) => el("th", {}, el("span", { class: "cl" }, colName(i)), words(c))))),
       el("tbody", {}, shown.map((r, ri) => el("tr", {}, el("td", { class: "rn" }, ri + 1),
-        cols.map((c, ci) => el("td", { class: typeof r[c] === "number" ? "num" : "", onclick: () => fx.replaceChildren(el("b", {}, String.fromCharCode(65 + (ci % 26)) + (ri + 1)),
-          el("span", {}, `${words(c)}: ${r[c] ?? ""}`)) }, r[c] === null || r[c] === undefined ? "" : typeof r[c] === "number" && !Number.isInteger(r[c]) ? r[c].toFixed(2) : r[c]))))))) :
+        cols.map((c, ci) => el("td", { class: typeof r[c] === "number" ? "num" : "", onclick: (e) => {
+          holder.querySelectorAll("td.sel").forEach(x => x.classList.remove("sel")); e.currentTarget.classList.add("sel");
+          fx.replaceChildren(el("b", {}, colName(ci) + (ri + 2)), el("span", {}, `${words(c)}: ${r[c] ?? ""}`)); } },
+          r[c] === null || r[c] === undefined ? "" : typeof r[c] === "number" && !Number.isInteger(r[c]) ? r[c].toFixed(2) : r[c]))))))) :
       el("p", { class: "muted" }, "No rows match."));
   }
   draw();
-  return el("div", { class: "cols" },
-    el("div", { class: "page" },
-      el("div", { class: "row", style: "justify-content:space-between" },
-        el("div", { class: "seg" }, REG_TABS.map(([k, l]) => el("button", { "aria-pressed": String(k === tab), onclick: () => go("registry", k) }, l))),
-        el("div", { class: "row" }, sels, el("a", { class: "btn", href: `/api/export/${tab}.csv`, download: `dure-${tab}.csv` }, "Download CSV"))),
-      el("div", { class: "small muted" }, "Built from every trade. Farmers appear by their Dure code, not their name. " + (ST.mode === "sim" ? "Simulated data." : "")),
-      fx, holder),
-    briefPanel(brief));
+  return el("div", { class: "page" }, bar([...sels, el("a", { class: "btn ghost", href: `/api/export/${tab}.csv`, download: `dure-${tab}.csv` }, "CSV")]),
+    el("div", { class: "small muted" }, REG_NOTE[tab] + (ST.mode === "sim" ? " Simulated data." : "")), fx, holder);
 }
-function briefPanel(b) {
-  const item = (s) => el("li", {}, el("a", { onclick: () => go("registry", s.tab, Object.entries(s.filter).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&")) }, s.text),
-    el("span", { class: "ck", title: "every number comes from the registry rows linked here" }, `✓ ${s.numbers.length} checked`));
-  return el("aside", { class: "rail" }, el("section", { class: "panel brief" },
-    el("div", { class: "muted small" }, `Brief for ${b.date}`), b.headline ? el("div", { class: "head" }, b.headline) : null,
-    b.changed.length ? [el("h3", {}, "What changed"), el("ul", {}, b.changed.slice(b.headline ? 1 : 0).map(item))] : null,
-    b.prices.length ? [el("h3", {}, "Prices"), el("ul", {}, b.prices.map(item))] : null,
-    b.watch.length ? [el("h3", {}, "To look into"), el("ul", {}, b.watch.map(item))] : null,
-    el("p", { class: "small muted" }, `Written by Dure from ${b.rows} registry rows. ${b.checks} numbers checked against the rows; click a line to see them. Dure reports what the data shows and does not give farming advice.`)));
+const SIG = [["grade_C_pct", "Grade C"], ["photo_C_pct", "Photo C"], ["sat_out_pct", "Not sold"], ["photo_differs_pct", "Photo ≠ hand check"]];
+function sigHeat(rows, key, minN) {
+  const weeks = [...new Set(rows.map(r => r.week))].sort(), vills = [...new Set(rows.map(r => r.village))].sort();
+  const at = {}; rows.forEach(r => at[r.village + "|" + r.week] = r);
+  const shade = (v) => DARK ? `rgba(233,135,107,${0.12 + 0.75 * v / 100})` : `rgba(168,69,42,${0.08 + 0.8 * v / 100})`;
+  return el("div", { class: "heatwrap" }, el("table", { class: "heat" },
+    el("thead", {}, el("tr", {}, el("th", {}, ""), weeks.map(w => el("th", {}, w)))),
+    el("tbody", {}, vills.map(v => el("tr", {}, el("th", {}, v), weeks.map(w => {
+      const r = at[v + "|" + w];
+      if (!r || r[key] === null || r[key] === undefined) return el("td", { class: "na" }, "");
+      const thin = r.offers < minN;
+      return el("td", { class: thin ? "thin" : "", style: thin ? "" : `background:${shade(r[key])};color:${r[key] > 55 ? "#fff" : INK}`,
+        "data-tip": `${v}, ${w}\n${r[key]}% of ${key === "grade_C_pct" ? r.checked + " checked lots" : r.offers + " offers"}${thin ? "\ntoo few offers to compare" : ""}` }, r[key] + "%");
+    }))))));
+}
+function briefDoc(b) {
+  const go2 = (s) => () => go("registry", s.tab, Object.entries(s.filter || {}).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&"));
+  const boldNums = (t) => t.split(/(\$?\d[\d,]*(?:\.\d+)?%?)/).map((p, i) => i % 2 ? el("b", {}, p) : p);
+  const item = (s) => el("li", {}, el("span", {}, boldNums(s.text)), " ", el("a", { class: "rows", onclick: go2(s) }, "rows"),
+    el("span", { class: "ck", title: "every number in this line was checked against the registry rows" }, ` ✓ ${s.numbers.filter(n => n !== null).length}`));
+  // prices per product, week by week, against the fair price
+  const prods = [...new Set(b.price_series.map(r => r.product))];
+  const byW = {}; b.price_series.forEach(r => { const o = byW[r.week] = byW[r.week] || { week: r.week, fairs: [] }; o[r.product] = r.clearing; if (r.reference) o.fairs.push(r.reference); });
+  const prow = Object.values(byW).sort((x, y) => x.week < y.week ? -1 : 1).map(o => ({ ...o, fair: o.fairs.length ? o.fairs.reduce((a, v) => a + v, 0) / o.fairs.length : null }));
+  const pcol = (p) => p === "blended" ? ACCENT : GC[p.slice(-1)] || MUTED;
+  const series = [{ key: "fair", label: "fair price", color: MUTED }, ...prods.map(p => ({ key: p, label: p === "blended" ? "mixed lot" : "grade " + p.slice(-1), color: pcol(p), emph: true }))];
+  let hk = "grade_C_pct";
+  const heat = el("div");
+  const seg = el("div", { class: "seg small" }, SIG.map(([k, l]) => el("button", { "aria-pressed": String(k === hk), onclick: (e) => { hk = k; seg.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === e.currentTarget))); heat.replaceChildren(sigHeat(b.signals, hk, b.min_n)); } }, l)));
+  heat.append(sigHeat(b.signals, hk, b.min_n));
+  return el("article", { class: "bdoc" },
+    el("div", { class: "muted small" }, `${b.date}${b.week ? ", latest checked week " + b.week : ""}. For the operator, extension services and the Ministry of Agriculture.`),
+    el("section", { class: "bsec" }, el("h3", {}, "The numbers"),
+      el("div", { class: "kpis" }, b.kpis.map(k => el("div", { class: "kpi" }, el("div", { class: "k" }, k.label), el("div", { class: "v" }, k.value), el("div", { class: "d" }, k.foot)))),
+      el("div", { class: "bcharts" },
+        el("div", { class: "cbox" }, el("h4", {}, "Clearing price per product, $/kg"), lineChart(prow, series, (v) => "$" + v.toFixed(2), { w: 560, h: 220, label: "clearing prices by week" })),
+        el("div", { class: "cbox" }, el("div", { class: "hmh" }, el("h4", {}, "Field signals by village and week"), seg), heat,
+          el("p", { class: "small muted" }, `Hatched cells have fewer than ${b.min_n} offers and are not compared.`)))),
+    el("section", { class: "bsec" }, el("h3", {}, "What it means"),
+      el("p", { class: "small muted" }, "Written by Dure's rules engine from this data, then checked: every number in a line must match the finding it cites, or the line is dropped."),
+      b.headline ? el("div", { class: "bhead" }, boldNums(b.headline)) : null,
+      b.changed.length ? [el("h4", {}, "What changed"), el("ul", {}, b.changed.map(item))] : null,
+      b.prices.length ? [el("h4", {}, "Prices and buyers"), el("ul", {}, b.prices.map(item))] : null,
+      b.review.length ? [el("h4", {}, "Suggested for expert review"), el("ul", { class: "rev" }, b.review.map(item))] : null,
+      el("p", { class: "small muted" }, `${b.checks} numbers checked against ${b.rows} registry rows${b.dropped ? `; ${b.dropped} line(s) failed the check and were left out` : ""}. Dure reports what the data shows; it does not diagnose farms or give farming advice.`)));
 }
 
 // ------------------------------------------------------------------ Money

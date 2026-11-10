@@ -336,7 +336,7 @@ button.stat:hover .more, button.stat:focus-visible .more { opacity: 1; }
 .weeknow .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--rust, #a8452a); margin-right: 6px; vertical-align: 1px; }
 
 /* narrower windows (a laptop at 125-150% scaling): keep every control visible */
-@media (max-width: 1360px) {
+@media (max-width: 1600px) {
   .top { gap: 10px; padding: 8px 14px; flex-wrap: wrap; row-gap: 6px; }
   .clock .per { display: none; }
   .nav a { padding: 6px 9px; }
@@ -440,3 +440,39 @@ html[data-theme="dark"] .pausebtn[aria-pressed="true"] { background: var(--cherr
 .track i.mk.fair { background: var(--muted); } .track i.mk.ai { background: var(--leaf); }
 .track input { position: relative; margin: 0; }
 .pcard .why { border-top: 1px solid var(--line); padding-top: 8px; color: var(--ink2); }
+.top { flex-wrap: wrap; row-gap: 6px; } body { overflow-x: hidden; }
+
+/* registry: the sheets stay white, like a spreadsheet, in both themes */
+.regbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.regbar .row { flex-wrap: wrap; }
+.sheet, .fx { --s-bg: #ffffff; --s-ink: #1f2937; --s-line: #dfe3ea; --s-head: #f3f5f8; --s-mut: #6b7280; }
+.fx { background: var(--s-bg) !important; color: var(--s-ink) !important; border: 1px solid var(--s-line) !important; }
+.fx b { color: var(--s-mut); }
+.sheet { background: var(--s-bg) !important; border: 1px solid var(--s-line) !important; overflow: auto; max-height: 72vh; border-radius: 6px; }
+.sheet table { border-collapse: collapse; color: var(--s-ink); font-size: 13px; }
+.sheet th, .sheet td { border: 1px solid var(--s-line) !important; background: var(--s-bg) !important; color: var(--s-ink) !important; padding: 5px 9px; white-space: nowrap; }
+.sheet thead th { background: var(--s-head) !important; position: sticky; top: 0; z-index: 1; font-weight: 600; text-align: left; }
+.sheet thead th .cl { display: block; font-weight: 400; color: var(--s-mut); font-size: 11px; }
+.sheet td.rn, .sheet th.rn { background: var(--s-head) !important; color: var(--s-mut) !important; text-align: right; position: sticky; left: 0; }
+.sheet td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.sheet td.sel { outline: 2px solid #1a73e8; outline-offset: -2px; }
+/* the brief */
+.bdoc { display: flex; flex-direction: column; gap: 18px; max-width: 1280px; }
+.bsec { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; box-shadow: var(--shadow); }
+.bsec h3 { margin: 0 0 12px; } .bsec h4 { margin: 16px 0 6px; font-size: 14.5px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.kpi { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.kpi .k { color: var(--muted); font-size: 12.5px; } .kpi .v { font-size: 22px; font-weight: 700; margin: 2px 0; } .kpi .d { color: var(--muted); font-size: 12px; }
+.bcharts { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; margin-top: 14px; }
+.cbox { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.cbox h4 { margin: 0 0 8px; }
+.hmh { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.heatwrap { overflow-x: auto; }
+.heat { border-collapse: separate; border-spacing: 2px; font-size: 12.5px; }
+.heat th { font-weight: 500; color: var(--muted); padding: 2px 6px; text-align: left; white-space: nowrap; }
+.heat td { min-width: 52px; text-align: center; padding: 6px 4px; border-radius: 4px; font-variant-numeric: tabular-nums; }
+.heat td.na { background: transparent; }
+.heat td.thin { color: var(--muted); background: repeating-linear-gradient(45deg, transparent 0 4px, var(--line) 4px 5px); }
+.bhead { font-size: 21px; line-height: 1.35; font-weight: 600; margin: 4px 0 6px; max-width: 70ch; }
+.bdoc ul { margin: 0; padding-left: 18px; max-width: 90ch; } .bdoc li { margin-bottom: 7px; line-height: 1.45; }
+.bdoc a.rows { cursor: pointer; font-size: 12.5px; } .bdoc .ck { color: var(--green); font-size: 12px; }
