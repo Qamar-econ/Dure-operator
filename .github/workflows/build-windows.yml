@@ -22,9 +22,8 @@ jobs:
     needs: android
     runs-on: windows-latest
     env:
-      # The model pack is kept as an asset of a draft release (too large for git). Its signature is checked by
+      # The model pack lives on the "models" branch (Git LFS). Its signature is checked by
       # tools/bundle_pack.py with the public key inside Dure; the fingerprint below pins the exact file.
-      MODEL_PACK_TAG: models-2026.11.1
       MODEL_PACK_FILE: dure-models-2026.11.1.durepack
       MODEL_PACK_SHA256: 2d81ed0d30cee2aba5f8584611ad3a2e8c59a75f61e0b97ca1686739c588cac9
       DURE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version || '0.1.0-dev' }}
@@ -65,13 +64,25 @@ jobs:
           $env:PYTHONPATH = "$env:GITHUB_WORKSPACE;$env:GITHUB_WORKSPACE\packaging\stubs"
           pyinstaller --noconfirm --distpath ../dist --workpath ../build/pyi dure.spec
 
+      - name: Cached model pack
+        id: packcache
+        uses: actions/cache@v4
+        with:
+          path: build/pack
+          key: dure-pack-${{ env.MODEL_PACK_SHA256 }}
+
+      - name: Fetch the model pack (Git LFS, branch "models")
+        if: steps.packcache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: models
+          lfs: true
+          path: build/pack
+          persist-credentials: false
+
       - name: Bundle the AI models (signed pack, verified and self-tested before it ships)
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download $env:MODEL_PACK_TAG -R $env:GITHUB_REPOSITORY -p "dure-models-*.durepack" -D build\pack
-          python tools/bundle_pack.py "build\pack\$env:MODEL_PACK_FILE" dist\Dure\models --sha256 $env:MODEL_PACK_SHA256
+        run: python tools/bundle_pack.py "build\pack\$env:MODEL_PACK_FILE" dist\Dure\models --sha256 $env:MODEL_PACK_SHA256
 
       - uses: actions/download-artifact@v4
         with:
