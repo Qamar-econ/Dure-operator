@@ -320,8 +320,17 @@ class Operator:
                 elif not db.flag(f"escrow_short:{au['id']}"):
                     db.set_flag(f"escrow_short:{au['id']}", True, m.nows())
                     m.alert(f"{label}: farmers are owed {money(owed)} but escrow holds {money(held)}. Waiting for buyers.", "warn")
-            jobs = [j["code"] for j in db.q("SELECT * FROM truck_jobs WHERE status='delivered' AND price IS NOT NULL")
-                    if not db.val("SELECT 1 FROM ledger WHERE kind='payout_driver' AND ref=?", (j["code"],))]
+            jobs, room = [], {}
+            for j in db.q("SELECT * FROM truck_jobs WHERE status='delivered' AND price IS NOT NULL ORDER BY id"):
+                if db.val("SELECT 1 FROM ledger WHERE kind='payout_driver' AND ref=?", (j["code"],)):
+                    continue
+                deal = ledger.job_deal(m, j["code"])
+                if deal is None:
+                    continue
+                room.setdefault(deal, ledger.escrow(m, deal))
+                if room[deal] + 0.005 >= j["price"]:      # only jobs the buyers' money in escrow already covers
+                    room[deal] -= j["price"]
+                    jobs.append(j["code"])
             if jobs:
                 self.request_approval("pay_drivers", {"jobs": sorted(jobs)},
                                       f"Pay drivers for delivered trucks: {', '.join(sorted(jobs))}.")

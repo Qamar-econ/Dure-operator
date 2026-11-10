@@ -553,3 +553,16 @@ def test_credit_approval_is_not_asked_again():
             s.rt.operator.resolve(a["id"], True)
     rows = s.rt.db.q("SELECT params, COUNT(*) n FROM approvals WHERE action='buyer_not_prepaid' GROUP BY params")
     assert rows and all(r["n"] == 1 for r in rows), rows
+
+
+def test_escrow_never_goes_negative():
+    """Payouts and fees come only from money buyers paid in, even when the operator lets pickups go ahead on credit."""
+    from dure.sim import Simulator
+    from dure import ledger
+    s = Simulator(seed=7, db_path=":memory:")
+    for _ in range(4 * 24 * 6):
+        s.step(15, operator=False)
+        for a in s.rt.db.q("SELECT id FROM approvals WHERE status='pending'"):
+            s.rt.operator.resolve(a["id"], True)
+        for au in s.rt.db.q("SELECT id FROM auctions"):
+            assert ledger.escrow(s.m, au["id"]) >= -0.01, (au["id"], ledger.escrow(s.m, au["id"]))

@@ -144,26 +144,37 @@ def pay_farmers(m, settlement_ids: list[int], method: str, by_user: str = "") ->
         s = m.db.one("SELECT s.*, l.auction_id, l.code FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE s.id=?", (sid,))
         if not s or s["status"] in ("paid", "disputed"):
             continue
+        if escrow(m, s["auction_id"]) + 0.005 < s["amount"]:
+            continue                       # never pay out money the buyers have not paid in
         post(m, f"farmer:{s['farmer_id']}", "escrow", s["amount"], "payout_farmer", s["auction_id"], s["code"], by_user)
         m.mark_paid(sid, method)
         n += 1
     return n
 
 
-def pay_driver(m, job_code: str, by_user: str = "") -> None:
+def job_deal(m, job_code: str) -> int | None:
+    import json
+    j = m.db.one("SELECT * FROM truck_jobs WHERE code=?", (job_code,))
+    codes = [c for s in json.loads(j["stops"]) for c in s["lots"]] if j else []
+    return m.db.val("SELECT auction_id FROM lots WHERE code=?", (codes[0],)) if codes else None
+
+
+def pay_driver(m, job_code: str, by_user: str = "") -> bool:
+    """Pays a delivered truck job from its deal's escrow, only if the escrow holds enough."""
     j = m.db.one("SELECT * FROM truck_jobs WHERE code=?", (job_code,))
     if not j or not j["price"] or m.db.val("SELECT 1 FROM ledger WHERE kind='payout_driver' AND ref=?", (job_code,)):
-        return
-    from .web.views import _jobs_for
-    import json
-    codes = [c for s in json.loads(j["stops"]) for c in s["lots"]]
-    au = m.db.val("SELECT auction_id FROM lots WHERE code=?", (codes[0],)) if codes else None
+        return False
+    au = job_deal(m, job_code)
+    if au is None or escrow(m, au) + 0.005 < j["price"]:
+        return False
     post(m, f"driver:{j['driver_id']}", "escrow", j["price"], "payout_driver", au, job_code, by_user)
+    return True
 
 
 def take_fees(m, auction_id: int, by_user: str = "") -> None:
     for inv in invoices(m, auction_id):
-        if inv["final"] and not m.db.val("SELECT 1 FROM ledger WHERE kind='fee' AND auction_id=? AND ref=?",
+        # the fee comes out of what the buyer actually paid in, once the invoice is final and paid
+        if inv["final"] and inv["received"] >= inv["total"] - 0.01 and not m.db.val("SELECT 1 FROM ledger WHERE kind='fee' AND auction_id=? AND ref=?",
                                          (auction_id, f"buyer:{inv['buyer_id']}")):
             post(m, "dure:fees", "escrow", inv["fee"], "fee", auction_id, f"buyer:{inv['buyer_id']}", by_user)
 
