@@ -1204,9 +1204,12 @@ class Market:
         return out
 
     def planner(self):
-        """Learned buyer behaviour, refitted from the market's own history each time a plan is drafted."""
+        """Learned buyer behaviour, refitted from the market's own history (once per clock minute)."""
         from .ai.planner import Planner
-        return Planner(self).fit()
+        key = (self.nows(), self.db.val("SELECT COUNT(*) FROM bids"))
+        if getattr(self, "_planner_key", None) != key:
+            self._planner, self._planner_key = Planner(self).fit(), key
+        return self._planner
 
     def plan_view(self, aid: int) -> dict:
         """Everything the plan review needs: products, their grade mix and kg, starting prices, demand, requests."""
@@ -1429,6 +1432,18 @@ class Market:
             lots = self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='in_auction' ORDER BY risk DESC, id",
                              (au["id"],))
             lots = [l for l in lots if self.book_of(l) == book]
+            # who gets the sold kilograms: first the farmers whose minimum the price already meets (they will say
+            # YES), then those with no minimum, then the rest; within each, the lots most at risk of losing quality
+            bp = meta["books"][book]["price"]
+            def _fits(l):
+                if not bp:
+                    return 1
+                want = l["ask_price"]
+                if want is None:
+                    return 1
+                est = bp * (weights[l["prelim_grade"]] / (weights.get("B") or 1) if book == "blended" else 1)
+                return 0 if want <= est else 2
+            lots.sort(key=lambda l: (_fits(l), -(l["risk"] or 0), l["id"]))
             cum, chosen = 0.0, []
             for l in lots:
                 if allocs and cum + l["kg"] <= sold * 1.05:
