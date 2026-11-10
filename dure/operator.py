@@ -184,6 +184,8 @@ class Operator:
                     out.append({"action": "send_storage_advice", "params": {"lots": need_advice},
                                 "reason": f"{len(need_advice)} lot(s) have rising quality risk."})
                 urgent = [l["code"] for l in high if l["risk"] >= g.express_risk]
+                if sum(l["kg"] for l in high if l["risk"] >= g.express_risk) < g.min_book_kg:
+                    urgent = []                 # too little for its own deal: storage advice covers it
                 hours_left = (t["intake_close"] - now).total_seconds() / 3600
                 if urgent and s["rain_forecast"] and hours_left > 24 and not s["auction_running"] \
                         and s["buyers_with_demand"] >= 1:
@@ -268,10 +270,11 @@ class Operator:
                     flags.append(f"{book}: all {len(top)} buyers bid exactly {money(next(iter(top.values())))}")
             al = db.q("SELECT buyer_id, SUM(kg) kg FROM allocations WHERE auction_id=? AND dropped=0 GROUP BY buyer_id", (au["id"],))
             tot = sum(a["kg"] for a in al)
-            if tot and len(al) >= 1 and max(a["kg"] for a in al) / tot > 0.8 and db.val(
+            small = au["kind"] == "express" or tot < m.s.guardrails.min_auction_kg   # one buyer taking a small lot is normal
+            if tot and not small and len(al) >= 1 and max(a["kg"] for a in al) / tot > 0.8 and db.val(
                     "SELECT COUNT(DISTINCT buyer_id) FROM bids WHERE auction_id=?", (au["id"],)) >= 2:
                 flags.append("one buyer won more than 80% of the volume")
-            if len(set(b["buyer_id"] for b in bids)) == 1 and bids:
+            if len(set(b["buyer_id"] for b in bids)) == 1 and bids and not small:
                 flags.append("only one buyer bid")
             if flags:
                 self.request_approval("review_competition", {"auction_id": au["id"]},

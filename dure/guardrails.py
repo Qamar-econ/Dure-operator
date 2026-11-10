@@ -105,6 +105,10 @@ def check(m, action: str, params: dict | None) -> Verdict:
                 return Verdict("blocked", f"{c} risk {l['risk']:.0f} is below the express threshold {g.express_risk:.0f}")
         if m.db.val("SELECT COUNT(*) FROM auctions WHERE status IN ('round1','round2')"):
             return Verdict("blocked", "another auction is running")
+        kg = sum(m.lot(c)["kg"] for c in clean["lots"])
+        if kg < g.min_book_kg:
+            return Verdict("blocked", f"{kg:,.0f} kg is too little for its own deal (minimum {g.min_book_kg:,.0f} kg); "
+                                      f"storage advice protects it until the main auction")
     if action == "send_storage_advice":
         for c in clean["lots"]:
             l = m.lot(c)
