@@ -5,6 +5,7 @@ route_v2() in coffee_rules decides which reader to trust, field by field."""
 from __future__ import annotations
 
 import json
+import re
 
 SYSTEM = "You read SMS from coffee farmers for Dure. Return one line of JSON only."
 KEYS = {"lang": (str, type(None)), "crop": (str, type(None)), "kg": (int, float, type(None)), "ask": (int, float, type(None)),
@@ -30,7 +31,8 @@ class CoffeeModel:
 def clean(txt: str) -> dict:
     """Keep only well-formed fields with allowed values; anything else counts as 'not read'."""
     try:
-        d = json.loads((txt or "").strip().split("\n")[0])
+        txt = re.sub(r"<think>.*?</think>", "", txt or "", flags=re.S)     # Qwen3 may open an empty thinking block
+        d = json.loads(txt.strip().split("\n")[0])
     except (ValueError, IndexError):
         return {}
     if not isinstance(d, dict):
