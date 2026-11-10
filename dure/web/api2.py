@@ -204,7 +204,7 @@ def register(app, ctx: dict) -> None:
     # ---------------------------------------------------------------- tasks (what the AI hands to a person)
     def tasks_list(limit: int = 200, done: bool = False) -> list[dict]:
         rows = db.q("SELECT * FROM approvals WHERE status" + ("<>'pending'" if done else "='pending'") +
-                    " ORDER BY id " + ("DESC" if done else "ASC") + " LIMIT ?", (limit,))
+                    " ORDER BY " + ("" if done else "action<>'approve_auction_plan', ") + "id " + ("DESC" if done else "ASC") + " LIMIT ?", (limit,))
         out = []
         for a in rows:
             p = json.loads(a["params"] or "{}")
