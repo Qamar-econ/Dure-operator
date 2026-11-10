@@ -224,7 +224,10 @@ class DB:
                  ("participants", "crops", "TEXT"),
                  ("participants", "address", "TEXT"),
                  ("participants", "verified", "INTEGER NOT NULL DEFAULT 1"),   # 0 = registered by SMS, not yet checked
-                 ("participants", "subscription_until", "TEXT")]   # buyers: monthly service fee paid until                # product plan: which books, why (json)
+                 ("participants", "subscription_until", "TEXT"),
+                 ("auctions", "opens_at", "TEXT"),             # main auction: bidding opens (after the plan review)
+                 ("auctions", "approved_by", "TEXT"),          # who approved the auction plan
+                 ("auctions", "approved_at", "TEXT")]   # buyers: monthly service fee paid until                # product plan: which books, why (json)
         with self.lock:
             for table, col, decl in added:
                 cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}

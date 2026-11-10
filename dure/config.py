@@ -15,6 +15,7 @@ class Schedule:
     # weekday: Monday=0 ... Sunday=6, times are local (CAT)
     intake_open: tuple[int, str] = (0, "06:00")
     intake_close: tuple[int, str] = (2, "18:00")
+    bidding_open: tuple[int, str] = (3, "08:00")     # the plan can be reviewed from intake close until this time
     round1_close: tuple[int, str] = (3, "11:00")
     round2_close: tuple[int, str] = (3, "14:00")
     confirm_minutes: int = 60

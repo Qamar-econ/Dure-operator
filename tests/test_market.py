@@ -206,14 +206,17 @@ def test_rejected_postpone_opens_the_auction_instead():
     assert s.rt.db.one("SELECT * FROM auctions WHERE kind='main'")
 
 
-def test_clearing_below_reserve_waits_for_a_person():
-    s = Simulator(seed=7, reference_price=12.0)   # buyers bid around 9, reserve is ~11.7
+def test_bids_far_below_the_opening_price_never_reach_farmers():
+    """Buyers bidding far under the fair price are refused at the opening price; if a product still clears under its
+    reserve, a person decides. Either way no farmer is offered a low price."""
+    s = Simulator(seed=7, reference_price=12.0)   # buyers bid around 9, fair price ~12
     s.ref = 9.0
     s.run_until(datetime(2026, 11, 12, 14, 30), operator=False)
     db = s.rt.db
+    assert db.val("SELECT COUNT(*) FROM lots WHERE status='priced'") == 0
+    refused = [t for ph, box in s.gw.inbox_of.items() for t in box if "opens at" in t]
     held = db.q("SELECT * FROM approvals WHERE action='accept_below_reserve' AND status='pending'")
-    assert held
-    assert db.val("SELECT COUNT(*) FROM lots WHERE status='priced'") == 0    # no farmer was offered a low price
+    assert refused or held
     for a in held:
         s.rt.operator.resolve(a["id"], False)
     s.run_until(datetime(2026, 11, 12, 16, 0), operator=False)
@@ -425,7 +428,7 @@ def test_backfill_fills_declined_kg_at_the_same_price_cap():
     say(rt, gw, "+260961000001", "DEMAND 4000 9", "buy")
     for ph in phones:
         say(rt, gw, ph, "2000 kg dry"); say(rt, gw, ph, "OK")
-    advance_to(rt, clock, datetime(2026, 11, 11, 18, 15))          # intake closes, auction opens
+    advance_to(rt, clock, datetime(2026, 11, 12, 8, 30))           # intake closed, plan reviewed, bidding open
     say(rt, gw, "+260961000001", f"BID BLEND 9.0 4000 #{pin}", "buy")
     advance_to(rt, clock, datetime(2026, 11, 12, 14, 15))          # cleared
     say(rt, gw, "+260961000001", f"CONFIRM #{pin}", "buy")
@@ -623,3 +626,28 @@ def test_buyer_same_as_last_week_and_nothing_this_week():
     s.gw.inject("buy", b.phone, "nothing this week"); s.rt.step()
     assert "nothing for you" in s.gw.inbox_of[b.phone][-1]
     assert not s.rt.db.val("SELECT COUNT(*) FROM demand WHERE week_id=? AND buyer_id=? AND kg>0", (wk, b.pid))
+
+
+def test_auction_plan_review_edit_approve_and_deadline():
+    from dure.sim import Simulator
+    from dure.config import Settings
+    s = Simulator(seed=7, db_path=":memory:", settings=Settings.for_profile("coffee-tl"), history_weeks=2)
+    s.run_until(datetime(2026, 11, 11, 18, 30), operator=False)
+    au = s.rt.db.one("SELECT * FROM auctions WHERE kind='main' AND status='planned'")
+    assert au, "the main auction waits for review"
+    v = s.m.plan_view(au["id"])
+    total = v["total_kg"]
+    assert v["start"] and all(x["price"] <= x["fair"] for x in v["start"].values())
+    assert s.rt.db.one("SELECT * FROM approvals WHERE action='approve_auction_plan' AND status='pending'")
+    # the operator folds grade B into the mixed lot and lowers one opening price: the total stays the same
+    b0 = list(v["start"])[0]
+    v2 = s.m.edit_plan(au["id"], {"premium-B": 0}, {b0: round(v["start"][b0]["fair"] * 0.9, 2)}, "maria")
+    assert abs(v2["total_kg"] - total) < 0.01 and "premium-B" not in v2["books"]
+    import pytest as _pt
+    with _pt.raises(ValueError):
+        s.m.edit_plan(au["id"], {}, {"blended": 0.01}, "maria")          # outside the allowed band
+    # nobody approves: bidding opens with the plan at the deadline, and buyers see opening prices
+    s.run_until(datetime(2026, 11, 12, 8, 15), operator=False)
+    au = s.rt.db.one("SELECT * FROM auctions WHERE id=?", (au["id"],))
+    assert au["status"] == "round1" and au["approved_by"]
+    assert any("opens $" in t for box in s.gw.inbox_of.values() for t in box)

@@ -25,6 +25,7 @@ ACTIONS: dict[str, dict] = {
     "award_truck_over_cap": {"level": "approve", "params": {}, "desc": "Award a truck job above the transport cap."},
     "apply_quality_penalty": {"level": "approve", "params": {}, "desc": "Apply the graduated quality penalty to a farmer."},
     "resolve_dispute":      {"level": "approve", "params": {}, "desc": "Order a re-test of the sealed sample."},
+    "approve_auction_plan": {"level": "approve", "params": {}, "desc": "Review the products and starting prices before bidding opens."},
 }
 
 # The brain may propose only these; engine-raised approvals are never brain actions.
@@ -103,7 +104,7 @@ def check(m, action: str, params: dict | None) -> Verdict:
                 return Verdict("blocked", f"{c} is not waiting in intake")
             if l["risk"] < g.express_risk:
                 return Verdict("blocked", f"{c} risk {l['risk']:.0f} is below the express threshold {g.express_risk:.0f}")
-        if m.db.val("SELECT COUNT(*) FROM auctions WHERE status IN ('round1','round2')"):
+        if m.db.val("SELECT COUNT(*) FROM auctions WHERE status IN ('planned','round1','round2')"):
             return Verdict("blocked", "another auction is running")
         kg = sum(m.lot(c)["kg"] for c in clean["lots"])
         if kg < g.min_book_kg:

@@ -105,6 +105,9 @@ class Operator:
                 self.m.verify_farmer(p["farmer_id"])
             else:
                 self.m.db.x("UPDATE participants SET active=0 WHERE id=?", (p["farmer_id"],))
+        elif act == "approve_auction_plan":
+            if approve:
+                self.m.approve_plan(p["auction_id"], note or "operator")
         elif act == "review_competition":
             if approve:
                 for b in self.m.db.q("SELECT DISTINCT buyer_id FROM bids WHERE auction_id=?", (p["auction_id"],)):
@@ -357,7 +360,7 @@ class Operator:
         m = self.m
         w = m.week()
         if action in ("open_main_auction", "early_auction"):
-            m.open_auction("main")
+            m.open_auction("main", review=action == "open_main_auction")
             m.db.set_flag("postpones_in_a_row", 0, m.nows())
         elif action == "postpone_week":
             m.set_phase(w["id"], "postponed")

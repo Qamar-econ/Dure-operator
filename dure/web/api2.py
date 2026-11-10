@@ -28,15 +28,16 @@ TASK_KIND = {
     "pay_farmers": ("money", "Pay farmers"), "pay_drivers": ("money", "Pay drivers"), "refund_buyer": ("money", "Refund buyer"),
     "buyer_not_prepaid": ("money", "Buyer has not prepaid"), "verify_farmer": ("people", "New farmer"),
     "review_competition": ("market", "Check competition"), "express_auction": ("market", "Express auction"),
+    "approve_auction_plan": ("market", "Auction plan"),
 }
 APPROVE_LABEL = {"pay_farmers": "Pay now", "pay_drivers": "Pay now", "refund_buyer": "Refund", "verify_farmer": "Approve farmer",
                  "buyer_not_prepaid": "Allow on credit", "accept_below_reserve": "Accept price",
                  "award_truck_over_cap": "Book truck", "apply_quality_penalty": "Apply penalty",
                  "resolve_dispute": "Order re-test", "postpone_week": "Postpone", "early_auction": "Open auction",
-                 "review_competition": "Note on record"}
+                 "review_competition": "Note on record", "approve_auction_plan": "Approve plan"}
 REJECT_LABEL = {"buyer_not_prepaid": "Drop buyer", "verify_farmer": "Refuse", "accept_below_reserve": "Refuse price",
                 "resolve_dispute": "Keep result", "review_competition": "Normal", "pay_farmers": "Not yet",
-                "pay_drivers": "Not yet", "refund_buyer": "Not yet"}
+                "pay_drivers": "Not yet", "refund_buyer": "Not yet", "approve_auction_plan": "Review"}
 
 
 class SmsIn(BaseModel):
@@ -80,6 +81,11 @@ class Speed(BaseModel):
 class Mode(BaseModel):
     mode: Literal["sim", "live"]
 
+
+
+class PlanEdit(BaseModel):
+    targets: dict[Literal["premium-A", "premium-B", "premium-C"], float] = Field(default_factory=dict)
+    starts: dict[Literal["premium-A", "premium-B", "premium-C", "blended"], float | None] = Field(default_factory=dict)
 
 
 class Theme(BaseModel):
@@ -602,6 +608,34 @@ def register(app, ctx: dict) -> None:
     @app.post("/api/theme")
     def set_theme(body: Theme, s=Depends(session)):
         db.set_flag("theme", body.theme, m.nows())
+        return {"ok": True}
+
+    # ---------------------------------------------------------------- auction plan review (Wed evening to Thu morning)
+    @app.get("/api/deals/{deal_id}/plan")
+    def plan_get(deal_id: int, s=Depends(session)):
+        if not db.one("SELECT id FROM auctions WHERE id=?", (deal_id,)):
+            raise HTTPException(404)
+        return m.plan_view(deal_id)
+
+    @app.post("/api/deals/{deal_id}/plan")
+    def plan_set(deal_id: int, body: PlanEdit, s=Depends(session), _l=Depends(write_lock)):
+        try:
+            v = m.edit_plan(deal_id, body.targets, body.starts, s["username"])
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        audit(s["username"], "edit_auction_plan", {"deal": deal_id, "targets": body.targets, "starts": body.starts})
+        return v
+
+    @app.post("/api/deals/{deal_id}/plan/approve")
+    def plan_approve(deal_id: int, s=Depends(session), _l=Depends(write_lock)):
+        au = db.one("SELECT * FROM auctions WHERE id=?", (deal_id,))
+        if not au or au["status"] != "planned":
+            raise HTTPException(400, "this plan can no longer be approved")
+        m.approve_plan(deal_id, s["username"])
+        for a in db.q("SELECT id FROM approvals WHERE status='pending' AND action='approve_auction_plan' AND params=?",
+                      (json.dumps({"auction_id": deal_id}, sort_keys=True),)):
+            db.x("UPDATE approvals SET status='approved', resolved_at=?, resolved_by=? WHERE id=?", (m.nows(), s["username"], a["id"]))
+        audit(s["username"], "approve_auction_plan", {"deal": deal_id})
         return {"ok": True}
 
     @app.get("/api/mode")

@@ -32,6 +32,8 @@ def _jobs_for(db, codes: set) -> list[dict]:
 
 def deal_stage(m, au: dict, lots: list[dict]) -> tuple[int, str]:
     st = au["status"]
+    if st == "planned":
+        return 1, "Plan review"
     if st in ("round1", "round2"):
         return 2, "Bidding"
     if st == "confirm":
@@ -176,8 +178,9 @@ def calendar(m) -> dict:
     sc = m.s.schedule
     blocks = [
         {"label": "Farmers offer", "kind": "pool", "start": t["intake_open"], "end": t["intake_close"]},
-        {"label": "Buyer demand survey", "kind": "survey", "start": t["intake_open"], "end": t["round1_close"] - timedelta(hours=3)},
-        {"label": "Bidding", "kind": "auction", "start": t["round1_close"] - timedelta(hours=3), "end": t["round2_close"]},
+        {"label": "Buyer demand survey", "kind": "survey", "start": t["intake_open"], "end": t["intake_close"]},
+        {"label": "Plan review", "kind": "plan", "start": t["intake_close"], "end": t["bidding_open"]},
+        {"label": "Bidding", "kind": "auction", "start": t["bidding_open"], "end": t["round2_close"]},
         {"label": "Buyers confirm", "kind": "confirm", "start": t["round2_close"],
          "end": t["round2_close"] + timedelta(minutes=sc.confirm_minutes)},
         {"label": "Farmers decide", "kind": "vote", "start": t["round2_close"] + timedelta(minutes=sc.confirm_minutes),

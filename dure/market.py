@@ -240,7 +240,7 @@ class Market:
         a = parse(w["anchor"])
         sc = self.s.schedule
         return {"intake_open": at(a, sc.intake_open), "intake_close": at(a, sc.intake_close),
-                "round1_close": at(a, sc.round1_close), "round2_close": at(a, sc.round2_close),
+                "bidding_open": at(a, sc.bidding_open), "round1_close": at(a, sc.round1_close), "round2_close": at(a, sc.round2_close),
                 "vote_close": at(a, sc.vote_close), "tender_close": at(a, sc.tender_close),
                 "pickup": a + timedelta(days=sc.pickup_day)}
 
@@ -939,7 +939,9 @@ class Market:
     def _bid(self, p, f: dict) -> None:
         au = self.db.one("SELECT * FROM auctions WHERE status IN ('round1','round2') ORDER BY id DESC LIMIT 1")
         if not au:
-            self.send(p["phone"], "No auction is open now.")
+            pl = self.db.one("SELECT * FROM auctions WHERE status='planned' ORDER BY id DESC LIMIT 1")
+            self.send(p["phone"], f"Bidding opens {parse(pl['opens_at']):%a %H:%M}. I'll text you the products and opening prices."
+                      if pl and pl["opens_at"] else "No auction is open now.")
             return
         book = f["book"]
         supply = self.book_supply(au["id"])
@@ -966,6 +968,11 @@ class Market:
                 self.send(p["phone"], f"Your bid {money(f['price'])}/kg for {book} is far from this week's range "
                                       f"({money(band[0])}-{money(band[1])}). If it is right, send the same bid again.")
                 return
+        st = (json.loads(au["plan"] or "{}").get("start") or {}).get(book)
+        if st and f["price"] < st["price"] - 1e-9:
+            self.send(p["phone"], f"Bidding for {book.replace('premium-', 'grade ').replace('blended', 'the mixed lot')} opens at "
+                                  f"{money(st['price'])}/kg. Send a price at or above that.")
+            return
         rnd = 1 if au["status"] == "round1" else 2
         self.db.x("INSERT INTO bids(auction_id,buyer_id,book,price,kg,round,created_at) VALUES(?,?,?,?,?,?,?)",
                   (au["id"], p["id"], book, f["price"], f["kg"], rnd, self.nows()))
@@ -1051,7 +1058,9 @@ class Market:
             out[b] = out.get(b, 0) + l["kg"]
         return out
 
-    def open_auction(self, kind: str, lot_codes: list[str] | None = None) -> int | None:
+    def open_auction(self, kind: str, lot_codes: list[str] | None = None, review: bool = False) -> int | None:
+        """review=True (the scheduled main auction): the products and starting prices wait for the operator's review
+        until the bidding time; otherwise (early or express auctions, tests) bidding opens now."""
         w = self.week()
         if lot_codes:
             lots = [self.lot(c) for c in lot_codes]
@@ -1066,27 +1075,163 @@ class Market:
         else:
             h = self.s.schedule.express_round_hours
             r1, r2 = self.now + timedelta(hours=h / 2), self.now + timedelta(hours=h)
-        aid = self.db.x("INSERT INTO auctions(week_id,kind,status,round1_close,round2_close) VALUES(?,?,?,?,?)",
-                        (w["id"], kind, "round1", iso(r1), iso(r2)))
+        opens = None
+        if kind == "main" and review:
+            opens = max(t.get("bidding_open", self.now), self.now)
+            if opens > self.now + timedelta(minutes=1) and r1 - opens < timedelta(hours=2):
+                r1, r2 = opens + timedelta(hours=3), opens + timedelta(hours=6)
+        planned = kind == "main" and opens and opens > self.now
+        aid = self.db.x("INSERT INTO auctions(week_id,kind,status,round1_close,round2_close,opens_at) VALUES(?,?,?,?,?,?)",
+                        (w["id"], kind, "planned" if planned else "round1", iso(r1), iso(r2), iso(opens) if opens else None))
         ids = [l["id"] for l in lots]
         self.db.x(f"UPDATE lots SET status='in_auction', auction_id=?, updated_at=? WHERE id IN ({','.join('?'*len(ids))})",
                   (aid, self.nows(), *ids))
         plan = self.assign_pools(ids, w["id"])
+        plan["start"] = self.start_prices(aid, plan)
         self.db.x("UPDATE auctions SET plan=? WHERE id=?", (json.dumps(plan), aid))
         self.db.x("UPDATE weeks SET reserve=? WHERE id=?", (json.dumps(self.reserve()), w["id"]))
         if kind == "main":
             self.set_phase(w["id"], "auction")
+        if planned:
+            self.operator.request_approval("approve_auction_plan", {"auction_id": aid},
+                                           f"{self.auction_label(self.db.one('SELECT * FROM auctions WHERE id=?', (aid,)))}: Dure has "
+                                           f"designed the products and starting prices. Review and adjust them before "
+                                           f"{opens:%a %H:%M}; if nobody does, bidding opens with Dure's plan.")
+            for l in lots:
+                self.send_to(l["farmer_id"], f"The pool is closed. {l['code']} goes to auction {opens:%a %H:%M}. "
+                                             f"I'll text you the price.")
+            return aid
+        self.announce_auction(aid)
+        return aid
+
+    def announce_auction(self, aid: int) -> None:
+        au = self.db.one("SELECT * FROM auctions WHERE id=?", (aid,))
+        kind, r1 = au["kind"], parse(au["round1_close"])
+        plan = json.loads(au["plan"] or "{}")
+        starts = plan.get("start", {})
+        lots = self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='in_auction'", (aid,))
         supply = self.book_supply(aid)
-        books = ", ".join(f"{b.replace('premium-', 'grade ')} {kg:,.0f} kg" for b, kg in sorted(supply.items()))
+        books = "\n".join(f"{b.replace('premium-', 'grade ')} {kg:,.0f} kg"
+                          + (f", opens {money(starts[b]['price'])}/kg" if starts.get(b) else "") for b, kg in sorted(supply.items()))
         label = self.auction_label(self.db.one("SELECT * FROM auctions WHERE id=?", (aid,)))
         for b in self.db.q("SELECT * FROM participants WHERE role='buyer' AND active=1"):
             self.send(b["phone"], f"Auction open: {'express deal ' if kind == 'express' else ''}{label}\n{books}\n"
                                   f"Round 1 closes {r1:%a %H:%M}.\nReply with your price per kg and your PIN, e.g. '2.85 #PIN'. "
                                   f"Name the product if you want another: '2.85 A 500kg #PIN'.")
         for l in lots:
-            self.send_to(l["farmer_id"], f"{l['code']} is in the {'express ' if kind == 'express' else ''}auction now. "
-                                         f"You will get the price to accept or refuse.")
-        return aid
+            self.send_to(l["farmer_id"], f"Bidding is open for {l['code']}{' (express deal)' if kind == 'express' else ''}. "
+                                         f"I'll text you the price to accept or refuse.")
+
+    # ------------------------------------------------------------------ starting prices and the plan review
+    def start_prices(self, aid: int, plan: dict) -> dict:
+        """Opening price per product, with its reasons.
+
+        fair  : this week's fair-price estimate for the product (grade, or kg-weighted grades for the mixed lot)
+        asks  : farmers' minimum prices in the product, outliers (outside 60%-140% of fair) left out, kg-weighted
+        start : a little under fair so buyers compete upward, never above fair (buyers stay free to bid what they
+                think); the margin is smaller when competition is weak, so the price is held up; and not far under
+                what most farmers asked, so most will say yes.
+        """
+        from .pricing import estimate
+        est = estimate(self).get("grades", {})
+        out = {}
+        for book, kg in self.book_supply(aid).items():
+            lots = [l for l in self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='in_auction'", (aid,))
+                    if self.book_of(l) == book]
+            if not lots:
+                continue
+            fair_g = {g: est[g]["price"] for g in GRADES if g in est}
+            if book == "blended":
+                tot = sum(l["kg"] for l in lots) or 1
+                fair = sum(fair_g.get(l["prelim_grade"], fair_g.get("B", 0)) * l["kg"] for l in lots) / tot if fair_g else None
+            else:
+                fair = fair_g.get(book[-1])
+            if not fair:
+                continue
+            asks = [(l["ask_price"], l["kg"]) for l in lots if l["ask_price"]]
+            kept = [(p, k) for p, k in asks if 0.6 * fair <= p <= 1.4 * fair]
+            out_n = len(asks) - len(kept)
+            ask_mid = None
+            if kept:
+                kept.sort(); half = sum(k for _, k in kept) / 2; acc = 0
+                for p, k in kept:
+                    acc += k
+                    if acc >= half:
+                        ask_mid = p; break
+            pb = (plan.get("books") or {}).get(book, {})
+            dem, buyers = pb.get("demand_kg") or 0, pb.get("buyers") or 0
+            ratio = dem / kg if kg else 0
+            comp = "strong" if ratio >= 1.0 and buyers >= 2 else "fair" if ratio >= 0.6 and buyers >= 1 else "weak"
+            margin = {"strong": 0.06, "fair": 0.04, "weak": 0.02}[comp]
+            start = fair * (1 - margin)
+            if ask_mid:
+                start = max(start, min(ask_mid * 0.98, fair))
+            start = round(min(start, fair), 2)
+            accept = sum(k for p, k in asks if p <= fair) + sum(l["kg"] for l in lots if not l["ask_price"])
+            out[book] = {"price": start, "fair": round(fair, 2), "ask_mid": ask_mid, "outliers": out_n,
+                         "competition": comp, "demand_kg": dem, "buyers": buyers, "kg": kg,
+                         "accept_share": round(accept / kg, 2) if kg else None,
+                         "why": f"fair {money(fair)}" + (f", farmers' middle ask {money(ask_mid)}" if ask_mid else ", no asks")
+                                + (f", {out_n} outlier ask(s) left out" if out_n else "") + f", {comp} competition"}
+        return out
+
+    def plan_view(self, aid: int) -> dict:
+        """Everything the plan review needs: products, their grade mix and kg, starting prices, demand, requests."""
+        au = self.db.one("SELECT * FROM auctions WHERE id=?", (aid,))
+        plan = json.loads(au["plan"] or "{}")
+        lots = self.db.q("SELECT l.*, p.reputation rep FROM lots l JOIN participants p ON p.id=l.farmer_id "
+                         "WHERE l.auction_id=? AND l.status='in_auction'", (aid,))
+        books = {}
+        for l in lots:
+            b = books.setdefault(self.book_of(l), {"kg": 0.0, "mix": {"A": 0.0, "B": 0.0, "C": 0.0}, "lots": 0})
+            b["kg"] += l["kg"]; b["mix"][l["prelim_grade"]] += l["kg"]; b["lots"] += 1
+        # how much of each grade could go into its own product (eligible = any lot of that grade)
+        movable = {g: sum(l["kg"] for l in lots if l["prelim_grade"] == g) for g in GRADES}
+        dem = self.db.q("SELECT p.name buyer, d.grade, d.kg, d.price, d.text FROM demand d JOIN participants p ON p.id=d.buyer_id "
+                        "WHERE d.week_id=? AND d.kg>0 ORDER BY p.name", (au["week_id"],))
+        return {"id": aid, "label": self.auction_label(au), "status": au["status"], "opens_at": au["opens_at"],
+                "approved_by": au["approved_by"], "approved_at": au["approved_at"], "books": books, "plan": plan.get("books", {}),
+                "start": plan.get("start", {}), "movable": movable, "requests": dem, "total_kg": sum(l["kg"] for l in lots),
+                "min_book_kg": self.s.guardrails.min_book_kg, "edited": plan.get("edited")}
+
+    def edit_plan(self, aid: int, targets: dict, starts: dict, by: str) -> dict:
+        """The operator's changes: kg per grade product (the rest of each grade goes to the mixed lot, so the total never
+        changes) and starting prices. Products under the minimum size are folded into the mixed lot."""
+        au = self.db.one("SELECT * FROM auctions WHERE id=?", (aid,))
+        if not au or au["status"] != "planned":
+            raise ValueError("this auction can no longer be changed")
+        plan = json.loads(au["plan"] or "{}")
+        g_min = self.s.guardrails.min_book_kg
+        for g in GRADES:
+            if f"premium-{g}" not in targets:
+                continue
+            want = max(0.0, float(targets[f"premium-{g}"]))
+            lots = self.db.q("SELECT l.*, p.reputation rep FROM lots l JOIN participants p ON p.id=l.farmer_id "
+                             "WHERE l.auction_id=? AND l.status='in_auction' AND l.prelim_grade=? ORDER BY p.reputation DESC, l.id",
+                             (aid, g))
+            cum = 0.0
+            for l in lots:
+                take = want >= g_min and (cum + l["kg"] <= want * 1.05 or cum == 0)
+                self.db.x("UPDATE lots SET pool=? WHERE id=?", ("premium" if take else "blended", l["id"]))
+                cum += l["kg"] if take else 0
+        fresh = self.start_prices(aid, plan)
+        est_floor = {b: v["fair"] * 0.6 for b, v in fresh.items()}
+        start = {}
+        for b, v in fresh.items():
+            s_ = dict(v)
+            if b in starts and starts[b] is not None:
+                p = round(float(starts[b]), 2)
+                if not (est_floor[b] <= p <= v["fair"] * 1.1):
+                    raise ValueError(f"{b}: starting price must be between {money(est_floor[b])} and {money(v['fair'] * 1.1)}")
+                s_["price"], s_["set_by"] = p, by
+            start[b] = s_
+        plan["start"] = start
+        plan["edited"] = {"by": by, "at": self.nows()}
+        self.db.x("UPDATE auctions SET plan=? WHERE id=?", (json.dumps(plan), aid))
+        return self.plan_view(aid)
+
+    def approve_plan(self, aid: int, by: str) -> None:
+        self.db.x("UPDATE auctions SET approved_by=?, approved_at=? WHERE id=? AND status='planned'", (by[:40], self.nows(), aid))
 
     def latest_bids(self, auction_id: int, book: str, exclude: set[int] = frozenset()) -> list[dict]:
         rows = self.db.q("SELECT * FROM bids WHERE auction_id=? AND book=? ORDER BY id", (auction_id, book))
@@ -1499,6 +1644,17 @@ class Market:
                       "WHERE created_at<? AND text<>'[erased after retention period]'", (cutoff,))
             self.db.x("DELETE FROM convo WHERE updated_at<?", (cutoff,))
             self.db.set_flag("retention_day", day, self.nows())
+        for au in self.db.q("SELECT * FROM auctions WHERE status='planned'"):
+            if au["opens_at"] and now >= parse(au["opens_at"]):
+                if not au["approved_by"]:
+                    self.db.x("UPDATE auctions SET approved_by=?, approved_at=? WHERE id=?", ("Dure (no change by the deadline)", self.nows(), au["id"]))
+                    self.alert(f"{self.auction_label(au)} opened with Dure's plan: nobody reviewed it before {parse(au['opens_at']):%a %H:%M}.", "info")
+                for a in self.db.q("SELECT id FROM approvals WHERE status='pending' AND action='approve_auction_plan' AND params=?",
+                                   (json.dumps({"auction_id": au["id"]}, sort_keys=True),)):
+                    self.db.x("UPDATE approvals SET status='approved', resolved_at=?, resolved_by=? WHERE id=?",
+                              (self.nows(), "Dure (deadline)", a["id"]))
+                self.db.x("UPDATE auctions SET status='round1' WHERE id=?", (au["id"],))
+                self.announce_auction(au["id"])
         for au in self.db.q("SELECT * FROM auctions WHERE status IN ('round1','round2','confirm','vote')"):
             if au["status"] == "round1" and now >= parse(au["round1_close"]):
                 self.end_round1(au)
