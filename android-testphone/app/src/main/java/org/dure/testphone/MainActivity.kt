@@ -377,7 +377,7 @@ class MainActivity : Activity() {
             }
             bubble(m.getString("text"), m.getString("direction") == "in", clock(at))
         }
-        if (msgs.length() == 0) list.addView(text("Text Dure as you would by SMS, in English or Tetum.\nFor example: kafe 120kg grade B 1.30",
+        if (msgs.length() == 0) list.addView(text("Text Dure as you would by SMS, in English.\nFor example: coffee 120kg grade B 2.80",
             14f, GREY).apply { gravity = Gravity.CENTER; setPadding(dp(24), dp(40), dp(24), 0) }, LinearLayout.LayoutParams(-1, -2))
         chatScroll?.post { chatScroll?.fullScroll(View.FOCUS_DOWN) }
     }

@@ -379,8 +379,10 @@ class Reader:
                 f[fk] = float(v)
         if f.get("kg") and not (0 < f["kg"] <= 50000):
             f.pop("kg")
-        if "kg" not in f and (bags := sack_count(text)):
-            f["bags"] = bags           # "saku 2", "2 sacks", "karon tolu": the engine turns bags into kg
+        bags = sack_count(text)
+        if bags and ("kg" not in f or (f["kg"] == bags and not re.search(r"\d\s*(?:kg|kgs|kilos?|kilu|kilograms?)\b", text.lower()))):
+            f.pop("kg", None)          # "2 bags of coffee" is 2 sacks, not 2 kg
+            f["bags"] = bags           # "2 sacks", "three bags": the engine turns bags into kg
         if h.get("grade") in ("A", "B", "C"):
             f["grade"] = h["grade"]
         if h.get("any"):

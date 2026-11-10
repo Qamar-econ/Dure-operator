@@ -123,6 +123,16 @@ class Simulator:
 
     def offer_text(self, p: Person) -> str:
         t = p.traits
+        if self.coffee and "tet" not in self.m.s.languages:      # English-only market: farmers write English
+            kg, ask, g = t["kg"], t["ask"], t["grade"]
+            word = {"A": "very good", "B": "normal", "C": "some bad beans"}[g]
+            return [f"good morning! coffee {kg}kg {word}.. can sell at {ask}?" if ask else f"good morning! coffee {kg}kg {word}",
+                    f"coffee {kg} kilos, minimum {ask}" if ask else f"coffee {kg} kilos, any price",
+                    f"coffee {kg}kg grade {g}" + (f" {ask}" if ask else ""),
+                    f"I want to sell {kg} kilo coffee",
+                    f"I have {kg} kg parchment coffee, {'good' if g == 'A' else 'ok' if g == 'B' else 'some damaged'} quality",
+                    f"coffee {kg}kg {g}" + (f" {ask}" if ask else ""),
+                    f"hello, {kg} kilo of coffee to sell"][t["style"]]
         if self.coffee:
             kg, ask, g = t["kg"], t["ask"], t["grade"]
             word = {"A": "diak los", "B": "normal", "C": "aat"}[g]
@@ -172,7 +182,7 @@ class Simulator:
                 m = re.search(r"best price \D{0,2}([\d.,]+)/kg", low)
                 price = float(m.group(1).replace(",", "")) if m else 0
                 ok = (t["ask"] is None or price >= t["ask"] * 0.97) or r.random() < 0.3
-                yes, no = ("loos", "lae") if self.coffee and r.random() < 0.5 else ("YES", "NO")
+                yes, no = ("loos", "lae") if self.coffee and "tet" in self.m.s.languages and r.random() < 0.5 else ("YES", "NO")
                 self.say(p, yes if ok else no, r.randint(5, 240))
             elif low.startswith("lot s-") and "saved" in low:
                 code = re.search(r"(s-\d{4})", low).group(1).upper()

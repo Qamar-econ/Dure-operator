@@ -2,7 +2,7 @@
 
 Dure runs a weekly coffee market for smallholder farmers in Ermera, Timor-Leste, by SMS, on one
 Windows laptop with no internet. Two Android phones on USB carry the texts: one number for farmers
-(sell), one for buyers and truck drivers (buy). Farmers text offers in English or Tetum, with a
+(sell), one for buyers and truck drivers (buy). Farmers text offers in English (Tetum reading is built in but switched off for now), with a
 photo if they like; buyers answer a demand survey and bid; Dure splits the coffee into products by
 grade, runs the auctions, books trucks, holds buyers' prepayments in an escrow ledger and hands the
 operator only the decisions that need a person.

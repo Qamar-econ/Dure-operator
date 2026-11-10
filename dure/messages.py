@@ -59,6 +59,7 @@ EN = {
     "already_registered": "You are already registered. Text what you want to sell.",
     "only_crop": "This market buys {crop} only. Any {crop} to sell?",
     "other_language": "Sorry, Dure reads Tetum and English. Text e.g. '{example}'.",
+    "english_only": "Sorry, Dure reads English only for now. Please text in English, e.g. '{example}'.",
     "photo_graded": "Photo of {code}: first look grade {g} ({conf}%). A person checks every sack at pickup; that grade is final.",
     "photo_retake": "Can't grade this photo ({why}). Please send another: daylight, close up, beans spread out.",
     "photo_roasted": "These beans look roasted. Dure buys unroasted parchment coffee. Please send a photo of those beans.",

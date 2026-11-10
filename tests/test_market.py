@@ -568,13 +568,21 @@ def test_escrow_never_goes_negative():
             assert ledger.escrow(s.m, au["id"]) >= -0.01, (au["id"], ledger.escrow(s.m, au["id"]))
 
 
-def test_tetum_sack_count_becomes_kg():
+def test_sack_count_becomes_kg_and_tetum_is_asked_for_english():
     from dure.sim import Simulator
     from dure.config import Settings
     s = Simulator(seed=7, db_path=":memory:", settings=Settings.for_profile("coffee-tl"))
     s.run_until(s.clock.now().replace(hour=7))
     f = next(p for p in s.people if p.role == "farmer")
-    s.gw.inject("sell", f.phone, "Bondia, hau iha kafe saku 2 grade B, folin 2.75")
+    s.held.add(f.pid)
+    s.gw.inject("sell", f.phone, "Good morning, I have 2 bags of coffee grade B, price 2.75")
     s.rt.step()
     reply = s.gw.inbox_of[f.phone][-1]
     assert "100 kg" in reply and "2.75" in reply, reply
+    s.gw.inject("sell", f.phone, "Bondia, hau iha kafe saku 2 grade B, folin 2.75")      # Tetum: not acted on
+    s.rt.step()
+    reply = s.gw.inbox_of[f.phone][-1]
+    assert "English only" in reply, reply
+    s.gw.inject("sell", f.phone, "OK")
+    s.rt.step()
+    assert s.rt.db.val("SELECT COUNT(*) FROM lots WHERE farmer_id=? AND kg=100", (f.pid,)) == 1

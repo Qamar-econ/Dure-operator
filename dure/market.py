@@ -159,6 +159,13 @@ class Market:
             return lang
         return self.s.languages[0] if (p or {}).get("role", "farmer") == "farmer" and len(self.s.languages) == 1 else "en"
 
+    def english_only(self, it):
+        """While the market runs in English only (settings.languages), a message the reader recognised as Tetum is not
+        acted on: the sender is asked to write in English. Tetum support stays in the reader for when it is switched on."""
+        if it.fields.get("lang") == "tet" and "tet" not in self.s.languages:
+            return Intent("other_language", {}, 1.0, it.parser)
+        return it
+
     def tr(self, who, key: str, **kw) -> str:
         """A farmer-facing text in that farmer's language."""
         kw.setdefault("crop", self.s.crop)
@@ -508,11 +515,11 @@ class Market:
         if p and role == "farmer" and state.get("ask") == "pickup" and first not in COMMANDS:
             it = Intent("sell", {"pickup": text.strip()[:40]})
         elif p and role == "farmer" and state.get("ask") == "kg" and first not in COMMANDS:
-            it = self.reader.read(text, role, expect)
+            it = self.english_only(self.reader.read(text, role, expect))
             if it.intent == "unknown":
                 it = Intent("sell", {})
         else:
-            it = self.reader.read(text, role if role != "unknown" else "farmer", expect)
+            it = self.english_only(self.reader.read(text, role if role != "unknown" else "farmer", expect))
         self.db.x("UPDATE messages SET parsed=?, parser=?, status='handled' WHERE id=?",
                   (json.dumps({"intent": it.intent, **it.fields, "confidence": it.confidence}), it.parser, mid))
 
@@ -592,7 +599,7 @@ class Market:
         if i == "question":
             return self._questions(p, it.fields.get("topics") or ["help"])
         if i == "other_language":
-            self.send(ph, self.tr(p, "other_language"))
+            self.send(ph, self.tr(p, "other_language" if "tet" in self.s.languages else "english_only"))
             return
         if i == "other_crop":
             self.send(ph, self.tr(p, "only_crop"))
