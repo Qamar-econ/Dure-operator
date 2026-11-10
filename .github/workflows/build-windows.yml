@@ -82,7 +82,10 @@ jobs:
 
       - name: Bundle the AI models (signed pack, verified and self-tested before it ships)
         shell: pwsh
-        run: python tools/bundle_pack.py "build\pack\$env:MODEL_PACK_FILE" dist\Dure\models --sha256 $env:MODEL_PACK_SHA256
+        run: |
+          # same inert diskcache stub as inside Dure.exe, so the self-test runs the models the way the program will
+          $env:PYTHONPATH = "$env:GITHUB_WORKSPACE;$env:GITHUB_WORKSPACE\packaging\stubs"
+          python tools/bundle_pack.py "build\pack\$env:MODEL_PACK_FILE" dist\Dure\models --sha256 $env:MODEL_PACK_SHA256
 
       - uses: actions/download-artifact@v4
         with:
