@@ -528,3 +528,13 @@ def test_theme_choice_is_saved(tmp_path):
     assert c.post("/api/theme", json={"theme": "light"}, headers={"x-csrf": csrf}).status_code == 200
     assert c.get("/api/state").json()["theme"] == "light"
     assert c.post("/api/theme", json={"theme": "pink"}, headers={"x-csrf": csrf}).status_code == 422
+
+
+def test_window_show_needs_the_instance_token(tmp_path):
+    rt, c, _ = make(tmp_path)
+    called = []
+    c.app.state.instance_token = "t" * 32
+    c.app.state.show_window = lambda: called.append(1)
+    assert c.post("/api/window/show", json={}).status_code == 403
+    assert c.post("/api/window/show", json={}, headers={"x-dure-instance": "u" * 32}).status_code == 403
+    assert c.post("/api/window/show", json={}, headers={"x-dure-instance": "t" * 32}).status_code == 200 and called

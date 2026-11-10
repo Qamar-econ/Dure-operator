@@ -24,3 +24,6 @@ pillow==13.0.0
 flatbuffers==25.12.19
 protobuf==7.36.1
 packaging==26.3
+# Tray icon: Dure keeps running after its window is closed
+pystray==0.19.5
+six==1.17.0

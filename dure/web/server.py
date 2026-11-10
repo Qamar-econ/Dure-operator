@@ -637,6 +637,18 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
         rt.step()
         return {"replies": rt.gateway.inbox_of.get(body.phone, [])[-3:]}
 
+    @app.post("/api/window/show")
+    def window_show(request: Request):
+        """A second launch of Dure asks this one to come to the front (token from the user's own data folder)."""
+        import hmac
+        tok = getattr(app.state, "instance_token", "")
+        if not tok or not hmac.compare_digest(request.headers.get("x-dure-instance", ""), tok):
+            raise HTTPException(403, "forbidden")
+        fn = getattr(app.state, "show_window", None)
+        if fn:
+            fn()
+        return {"ok": True}
+
     from .api2 import register
     register(app, {"rt": rt, "data_dir": data_dir, "port": port, "sim": sim, "session": session,
                    "write_lock": write_lock, "audit": audit, "no_window": no_window})

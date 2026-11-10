@@ -31,12 +31,62 @@ def window_engine():
     return webview
 
 
+SHOW = [None]          # set while the window exists: brings it back to the front (tray, second launch)
+
+
+def tray_image():
+    from PIL import Image
+    f = Path(__file__).with_name("icon.png")
+    return Image.open(f) if f.exists() else Image.new("RGBA", (64, 64), (29, 52, 97, 255))
+
+
 def open_window(url: str, log: Path) -> bool:
-    """Show Dure in its own app window. Returns False (and records why) if that is impossible."""
+    """Show Dure in its own app window. Closing the window only hides it: Dure keeps running in the tray
+    (bottom right of the taskbar) with the operator still signed in. 'Quit Dure' in the tray menu ends it.
+    Returns False (and records why) if no window can be shown."""
     try:
         webview = window_engine()
-        webview.create_window("Dure Market Operator", url, width=1440, height=900, min_size=(960, 640), maximized=True)
+        win = webview.create_window("Dure Market Operator", url, width=1440, height=900, min_size=(960, 640), maximized=True)
+        state = {"quit": False}
+        icon = None
+        try:
+            import pystray
+
+            def show(*_):
+                win.show(); win.restore()
+
+            def quit_(*_):
+                state["quit"] = True
+                try:
+                    icon.stop()
+                except Exception:
+                    pass
+                win.destroy()
+            icon = pystray.Icon("Dure", tray_image(), "Dure Market Operator", menu=pystray.Menu(
+                pystray.MenuItem("Open Dure", show, default=True), pystray.MenuItem("Quit Dure", quit_)))
+            icon.run_detached()
+            SHOW[0] = show
+
+            def closing():
+                if state["quit"]:
+                    return True
+                win.hide()
+                if not state.get("told"):
+                    state["told"] = True
+                    try:
+                        icon.notify("Dure is still running. Open it again from this icon; choose Quit Dure to stop it.", "Dure")
+                    except Exception:
+                        pass
+                return False
+            win.events.closing += closing
+        except Exception:           # no tray available: closing the window ends Dure, as before
+            SHOW[0] = lambda: (win.show(), win.restore())
         webview.start(gui="edgechromium" if os.name == "nt" else None, private_mode=True)
+        if icon:
+            try:
+                icon.stop()
+            except Exception:
+                pass
         return True
     except Exception as e:
         import traceback
@@ -46,6 +96,22 @@ def open_window(url: str, log: Path) -> bool:
             pass
         notify(f"Dure could not open its own window ({e}).\n\nIt will open in your web browser instead. "
                f"Details: {log}")
+        return False
+
+
+def ask_running_to_show(data_dir: Path, port: int) -> bool:
+    """One Dure at a time: a second launch asks the running Dure to show its window, then exits."""
+    import json, urllib.request
+    try:
+        info = json.loads((data_dir / "instance.json").read_text())
+        if info.get("port") != port:
+            return False
+        req = urllib.request.Request(f"http://{HOST}:{port}/api/window/show", data=b"{}", method="POST",
+                                     headers={"x-dure-instance": info["token"], "content-type": "application/json",
+                                              "Host": f"{HOST}:{port}"})
+        with urllib.request.urlopen(req, timeout=3) as r:
+            return r.status == 200
+    except Exception:
         return False
 
 
@@ -159,6 +225,8 @@ def main() -> None:
                 break
             time.sleep(0.2)
     if not port_free(a.port):
+        if ask_running_to_show(a.data_dir, a.port):
+            return                        # the running Dure came to the front; nothing else to do
         # Opened a second time before the account exists: pass the one-time code along again.
         code_file = data / "setup-code.txt"
         if code_file.exists():
@@ -225,6 +293,16 @@ def main() -> None:
     import uvicorn
     from .web.server import create_app
     app = create_app(rt, data, a.port, loop=loop, sim=sim, no_window=a.no_window)
+    from .security import new_token
+    app.state.instance_token = new_token(24)
+    app.state.show_window = lambda: SHOW[0] and SHOW[0]()
+    try:
+        import json as _json
+        inst = a.data_dir / "instance.json"
+        inst.write_text(_json.dumps({"port": a.port, "token": app.state.instance_token, "pid": os.getpid()}))
+        restrict_file(inst)
+    except OSError:
+        pass
     if rt.db.val("SELECT COUNT(*) FROM users") == 0:
         from .web.server import setup_code
         # A query string survives Windows' browser launch (a #fragment can be dropped). The code is
