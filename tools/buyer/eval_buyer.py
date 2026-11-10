@@ -4,7 +4,7 @@ import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 from dure.ai.buyer_reader import BuyerReader, rules
 
-T = json.load(open(os.path.join(os.path.dirname(__file__), "buyer_test.json")))
+T = json.load(open(os.path.join(os.path.dirname(__file__), os.environ.get("BUYER_TEST", "buyer_test.json"))))
 
 
 def same(a, b):

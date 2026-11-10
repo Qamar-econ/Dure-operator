@@ -162,6 +162,16 @@ def main() -> None:
             db_file.unlink()          # each simulation starts from a clean Monday, with three past weeks
         sim = Simulator(seed=7, db_path=str(db_file), settings=settings, history_weeks=3)
         rt = sim.rt
+        tp = settings.testphone or {}
+        if tp.get("serial"):
+            from .pair import reverse
+
+            def keep_link(serial=tp["serial"], port=a.port):
+                # re-open the USB link every 15 s, so unplugging and replugging the test phone just works
+                while True:
+                    reverse(serial, port)
+                    time.sleep(15)
+            threading.Thread(target=keep_link, daemon=True).start()
     else:
         from .app import Loop, build
         from .clock import Clock

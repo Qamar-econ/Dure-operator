@@ -11,13 +11,22 @@ android {
         // Android 11+: other apps cannot write into this app's files folder (used for pairing).
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+    }
+    // CI signs with Dure's own key (secrets DURE_KEYSTORE_B64 / DURE_KEYSTORE_PASS), so every update installs over
+    // the last one. A local build without the key is signed with the debug key.
+    val ks = System.getenv("DURE_KEYSTORE")
+    if (ks != null) signingConfigs.create("dure") {
+        storeFile = file(ks)
+        storePassword = System.getenv("DURE_KEYSTORE_PASS")
+        keyAlias = "dure"
+        keyPassword = System.getenv("DURE_KEYSTORE_PASS")
     }
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug") // replace with your own release key
+            signingConfig = signingConfigs.findByName("dure") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {

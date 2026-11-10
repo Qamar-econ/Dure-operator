@@ -84,3 +84,55 @@ def main(argv: list[str], data_dir: Path) -> None:
         raise SystemExit(__doc__)
     serial = pair(argv[0], data_dir, argv[1] if len(argv) > 1 else None)
     print(f"Paired {argv[0]} phone {serial}.")
+
+
+# ---------------------------------------------------------------- Dure Test Phone (simulation only)
+TEST_PKG = "org.dure.testphone"
+
+
+def reverse(serial: str, port: int) -> bool:
+    """Lets the test phone reach this laptop's Dure at 127.0.0.1:<port> over the USB cable (no network)."""
+    if not SERIAL_RE.match(serial) or not (1024 <= port <= 65535):
+        return False
+    try:
+        return run(["-s", serial, "reverse", f"tcp:{port}", f"tcp:{port}"], timeout=10).returncode == 0
+    except SystemExit:
+        return False
+
+
+def pair_testphone(data_dir: Path, port: int, settings=None) -> dict:
+    """Find the one phone on USB with Dure Test Phone installed, give it a new secret and the port, and save
+    {"serial", "token"} in the simulation's settings. Raises SystemExit with a message for the operator."""
+    devs = devices()
+    found = [d for d in devs if TEST_PKG in run(["-s", d, "shell", "pm", "list", "packages", TEST_PKG]).stdout]
+    apk = Path(sys.executable).parent / "phone-apps" / "DureTestPhone.apk"
+    if not found and len(devs) == 1 and apk.is_file():
+        # one phone plugged in without the app: install the copy that ships with Dure, then open it once
+        if run(["-s", devs[0], "install", "-r", str(apk)], timeout=120).returncode != 0:
+            raise SystemExit("Could not install Dure Test Phone. On the phone, allow installing over USB and retry.")
+        run(["-s", devs[0], "shell", "am", "start", "-n", f"{TEST_PKG}/.MainActivity"])
+        import time
+        time.sleep(2)
+        found = devs
+    if len(found) != 1:
+        raise SystemExit("Connect one phone with Dure Test Phone installed and USB debugging allowed "
+                         f"(found {len(found)}).")
+    serial = found[0]
+    if not reverse(serial, port):
+        raise SystemExit("Could not open the USB link to the phone. Unplug it, plug it in again and retry.")
+    token = new_token(36)
+    import json as _json
+    with tempfile.TemporaryDirectory() as td:
+        f = Path(td) / "pair.txt"
+        f.write_text(_json.dumps({"token": token, "port": port}))
+        r = run(["-s", serial, "push", str(f), f"/sdcard/Android/data/{TEST_PKG}/files/pair.txt"])
+        if r.returncode != 0:
+            raise SystemExit("Could not hand the secret to the app. Open Dure Test Phone once on the phone and retry.")
+    run(["-s", serial, "shell", "am", "start", "-n", f"{TEST_PKG}/.MainActivity"])   # the app reads and deletes it
+    cfg = data_dir / "settings.json"
+    s = Settings.load(cfg)
+    s.testphone = {"serial": serial, "token": token}
+    s.save(cfg)
+    if settings is not None:
+        settings.testphone = dict(s.testphone)
+    return {"serial": serial}

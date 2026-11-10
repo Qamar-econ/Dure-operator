@@ -64,6 +64,7 @@ class AIConfig:
     # In active mode only these actions may come from the brain; others stay rule-based.
     brain_actions_enabled: list = field(default_factory=list)
     reader_min_confidence: float = 0.6
+    pack: str = ""                          # model pack in use (empty = the newest installed pack)
     price_model: bool = True                # reserves also respect the fair-price estimate (dure/pricing.py)
     photo_model: str = ""                   # CLIP int8 ONNX for coffee photo grading, empty = no photo grading
     n_threads: int = 0                      # 0 = let llama.cpp decide
@@ -167,6 +168,8 @@ class Settings:
     network: Network = field(default_factory=Network)
     # Android relay phones: {"sell": {"serial": "...", "port": 18765, "token": "..."}, "buy": {...}}
     phones: dict = field(default_factory=dict)
+    # Dure Test Phone (simulation only): {"serial": "...", "token": "..."}; it reaches Dure through `adb reverse`
+    testphone: dict = field(default_factory=dict)
 
     @classmethod
     def for_profile(cls, name: str) -> "Settings":

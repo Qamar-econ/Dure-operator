@@ -17,3 +17,10 @@ proxy_tools==0.1.0
 bottle==0.13.4
 typing_extensions==4.16.0
 tzdata==2025.2
+# Coffee photo grader (CLIP image encoder, int8 ONNX)
+onnxruntime==1.29.0
+numpy==2.5.3
+pillow==12.3.0
+flatbuffers==25.12.19
+protobuf==7.36.1
+packaging==26.3

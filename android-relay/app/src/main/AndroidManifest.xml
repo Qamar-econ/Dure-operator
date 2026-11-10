@@ -7,6 +7,10 @@
 
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- Reads incoming MMS photos from the system message store (the relay is not the default SMS app). -->
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- Lists the SIMs on a dual-SIM phone so the operator can choose which one sends. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- Needed to open a socket at all; the server binds to 127.0.0.1 only and is never on Wi-Fi. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

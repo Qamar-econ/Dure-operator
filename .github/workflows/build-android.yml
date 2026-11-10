@@ -1,0 +1,59 @@
+name: Build Android apps
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      DURE_KEYSTORE_B64:
+        required: false
+      DURE_KEYSTORE_PASS:
+        required: false
+  push:
+    paths: ["android-relay/**", "android-testphone/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        app: [android-relay, android-testphone]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Signing key (Dure's own key when the secrets exist, so updates install over the last version)
+        env:
+          KS: ${{ secrets.DURE_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            printf %s "$KS" | base64 -d > "$RUNNER_TEMP/dure.jks"
+            echo "DURE_KEYSTORE=$RUNNER_TEMP/dure.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No DURE_KEYSTORE_B64 secret: signed with a throwaway debug key"
+          fi
+      - run: gradle --no-daemon assembleRelease lintRelease
+        env:
+          DURE_KEYSTORE_PASS: ${{ secrets.DURE_KEYSTORE_PASS }}
+      - name: Name and fingerprint
+        run: |
+          name=$([ "${{ matrix.app }}" = android-relay ] && echo DureRelay || echo DureTestPhone)
+          cp app/build/outputs/apk/release/app-release.apk "$name.apk"
+          rm -f "$RUNNER_TEMP/dure.jks"
+          sha256sum "$name.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.app }}
+          path: ${{ matrix.app }}/*.apk

@@ -59,6 +59,7 @@ class Simulator:
         self.m = self.rt.market
         self.ref = reference_price or P["ref"]
         self.people: list[Person] = []
+        self.held: set[int] = set()          # people a human is playing on the Dure Test Phone: no automatic replies
         self.events: list[str] = []
         self.rt.db.x("INSERT INTO market_prices(date,source,price,note) VALUES(?,?,?,?)",
                      (start.strftime("%Y-%m-%d"), "Simulated buyer posted price" if self.coffee else
@@ -287,6 +288,8 @@ class Simulator:
         for p in self.people:
             due = [x for x in p.plans if x[0] <= now]
             p.plans = [x for x in p.plans if x[0] > now]
+            if p.pid in self.held:
+                continue
             for _, ch, text in due:
                 if ch == "photo":
                     self.m.handle_photo(self.m.s.sell_channel, p.phone, (SAMPLES / f"sample_{text}.jpg").read_bytes())
@@ -297,7 +300,8 @@ class Simulator:
         for p in self.people:
             box = self.gw.inbox_of.get(p.phone, [])
             for text in box[p.seen:]:
-                self.react(p, text)
+                if p.pid not in self.held:
+                    self.react(p, text)
             p.seen = len(box)
         if operator:
             self.operator_step()

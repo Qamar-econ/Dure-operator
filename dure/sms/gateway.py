@@ -27,6 +27,7 @@ class Inbound:
     phone: str
     text: str
     rid: int | None = None          # the phone's message id (relay gateway only)
+    photo: bytes | None = None      # a photo sent by MMS (relay gateway only)
 
 
 class Gateway:
@@ -91,7 +92,7 @@ class RelayGateway(Gateway):
         subprocess.run([self.adb, "-s", p["serial"], "forward", f"tcp:{p['port']}", "tcp:8765"],
                        capture_output=True, timeout=10, check=False)
 
-    def _call(self, ch: str, path: str, body: dict | None = None):
+    def _call(self, ch: str, path: str, body: dict | None = None, limit: int | None = None):
         p = self.phones[ch]
         url = f"http://127.0.0.1:{p['port']}{path}"
         data = json.dumps(body).encode() if body is not None else None
@@ -99,8 +100,9 @@ class RelayGateway(Gateway):
                                                               "X-Dure-Token": p["token"]})
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # never via a proxy
         with opener.open(req, timeout=self.timeout) as r:
-            raw = r.read(self.MAX_BODY + 1)
-            if len(raw) > self.MAX_BODY:
+            cap = limit or self.MAX_BODY
+            raw = r.read(cap + 1)
+            if len(raw) > cap:
                 raise ValueError("relay response too large")
             # the relay echoes the token back so a different program on the port is not trusted
             if not hmac.compare_digest(r.headers.get("X-Dure-Token", ""), p["token"]):
@@ -144,8 +146,16 @@ class RelayGateway(Gateway):
                     continue
                 if mid <= self.last_id[ch]:
                     continue
+                photo = None
+                if m.get("kind") == "photo":
+                    try:
+                        import base64
+                        r = self._call(ch, f"/photo?id={mid}", limit=12 * 1024 * 1024)
+                        photo = base64.b64decode(r["data"], validate=True)
+                    except Exception:
+                        break          # try this message again on the next poll; never skip a farmer's photo
                 self.last_id[ch] = max(self.last_id[ch], mid)
-                out.append(Inbound(ch, frm[:20], txt[:2000], mid))
+                out.append(Inbound(ch, frm[:20], txt[:2000], mid, photo))
         return out
 
     def status(self):

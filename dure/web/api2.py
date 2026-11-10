@@ -13,7 +13,7 @@ import threading
 import time
 from typing import Literal
 
-from fastapi import Depends, HTTPException, Response
+from fastapi import Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from .. import ledger, net
@@ -79,6 +79,21 @@ class Speed(BaseModel):
 
 class Mode(BaseModel):
     mode: Literal["sim", "live"]
+
+
+
+class TpSend(BaseModel):
+    pid: int = Field(gt=0)
+    text: str = Field(min_length=1, max_length=480)
+
+
+class TpPhoto(BaseModel):
+    pid: int = Field(gt=0)
+    data: str = Field(min_length=100, max_length=12_000_000)
+
+
+class TpHold(BaseModel):
+    pid: int = Field(gt=0)
 
 
 def register(app, ctx: dict) -> None:
@@ -406,6 +421,178 @@ def register(app, ctx: dict) -> None:
             os._exit(0)
         threading.Thread(target=restart, daemon=True).start()
         return {"restarting": True}
+
+    # ---------------------------------------------------------------- model packs (upgrade the AI without reinstalling)
+    from pathlib import Path as _P
+    from ..ai import packs as _packs
+    from ..app import model_dirs, coffee_model_paths, load_coffee_models
+    user_models = model_dirs()[1] if os.environ.get("DURE_MODELS") else model_dirs()[0]
+    state["pack_job"] = None
+
+    def reload_models():
+        cm, g = load_coffee_models(rt.settings)
+        with rt.lock:
+            m.reader.coffee_model, m.grader = cm, g
+            if cm:
+                rt.reader_llm = cm.llm
+
+    @app.get("/api/packs")
+    def packs_(s=Depends(session)):
+        user_models.mkdir(parents=True, exist_ok=True)
+        act = coffee_model_paths(rt.settings) if rt.settings.coffee else {}
+        return {"folder": str(user_models), "installed": _packs.installed(*model_dirs()), "files": _packs.found_files(user_models),
+                "active": {k: {"pack": v["pack"], "file": _P(v["path"]).name if v["path"] else None} for k, v in act.items()},
+                "chosen": rt.settings.ai.pack, "job": state["pack_job"]}
+
+    class PackFile(BaseModel):
+        file: str = Field(pattern=r"^[\w.-]{1,120}\.durepack$")
+
+    class PackName(BaseModel):
+        pack: str = Field(default="", pattern=r"^[\w.-]{0,80}$")
+
+    @app.post("/api/packs/install")
+    def pack_install(body: PackFile, s=Depends(session)):
+        f = user_models / body.file
+        if f.parent.resolve() != user_models.resolve() or not f.is_file() or f.is_symlink():
+            raise HTTPException(400, "put the .durepack file in the models folder first")
+        if state["pack_job"] and state["pack_job"].get("status") == "running":
+            raise HTTPException(409, "an install is already running")
+        state["pack_job"] = {"file": body.file, "status": "running", "step": "checking the signature"}
+        user = s["username"]
+
+        def work():
+            job = state["pack_job"]
+            try:
+                man, folder = _packs.unpack(f, user_models)
+                job["step"] = "testing the new models on the pack's own checks"
+                res = _packs.self_test(man, folder)
+                job["result"] = res
+                if not res.get("ok"):
+                    import shutil
+                    shutil.rmtree(folder, ignore_errors=True)
+                    job.update(status="failed", step="the new models did not pass their checks; nothing was changed")
+                    return
+                rt.settings.ai.pack = man["pack"]
+                rt.settings.save(data_dir / "settings.json")
+                reload_models()
+                job.update(status="done", step=f"now using {man['pack']}", pack=man["pack"])
+                audit(user, "model_pack_installed", {"pack": man["pack"], "checks": res})
+                m.alert(f"AI models updated to {man['pack']} by {user}.", "info")
+            except Exception as e:
+                job.update(status="failed", step=str(e)[:200])
+        threading.Thread(target=work, daemon=True).start()
+        return {"started": True}
+
+    @app.post("/api/packs/use")
+    def pack_use(body: PackName, s=Depends(session)):
+        names = {p["pack"] for p in _packs.installed(*model_dirs())}
+        if body.pack and body.pack not in names:
+            raise HTTPException(400, "pack not installed")
+        rt.settings.ai.pack = body.pack
+        rt.settings.save(data_dir / "settings.json")
+        reload_models()
+        audit(s["username"], "model_pack_used", {"pack": body.pack or "newest"})
+        return {"ok": True}
+
+    # ---------------------------------------------------------------- Dure Test Phone (simulation only, over USB)
+    import hmac as _hmac
+
+    def phone_auth(request: Request):
+        tp = rt.settings.testphone or {}
+        if sim is None:
+            raise HTTPException(404, "the test phone works in simulation mode only")
+        tok = request.headers.get("x-dure-token", "")
+        if not tp.get("token") or len(tp["token"]) < 32 or not _hmac.compare_digest(tok, tp["token"]):
+            raise HTTPException(401, "test phone not paired")
+        tp_seen["at"] = time.time()
+        return True
+
+    def persona(pid: int) -> dict:
+        p = m.participant(pid)
+        if not p or p["role"] not in ("farmer", "buyer", "driver"):
+            raise HTTPException(404, "no such person")
+        return p
+
+    @app.get("/api/testphone/people")
+    def tp_people(_a=Depends(phone_auth)):
+        return [{"id": p["id"], "name": p["name"], "role": p["role"], "phone": p["phone"], "village": p["pickup_point"]}
+                for p in db.q("SELECT * FROM participants WHERE role IN ('farmer','buyer','driver') AND active=1 ORDER BY role DESC, name")]
+
+    @app.get("/api/testphone/thread")
+    def tp_thread(pid: int, _a=Depends(phone_auth)):
+        p = persona(pid)
+        rows = db.q("SELECT id, direction, text, status, created_at FROM messages WHERE phone=? AND status NOT IN ('rate_limited') "
+                    "ORDER BY id DESC LIMIT 200", (p["phone"],))
+        return {"now": m.nows(), "line": "sell" if p["role"] == "farmer" else "buy", "messages": list(reversed(rows))}
+
+    def pin_for(p):
+        for x in getattr(sim, "people", []):
+            if x.pid == p["id"]:
+                return x.traits.get("pin")
+        return None
+
+    @app.post("/api/testphone/hold")
+    def tp_hold(body: TpHold, _a=Depends(phone_auth), _l=Depends(write_lock)):
+        """The phone now plays this person: the simulator stops answering for them."""
+        persona(body.pid)
+        sim.held = {body.pid}
+        tp_seen["at"] = time.time(); tp_seen["pid"] = body.pid
+        return {"ok": True}
+
+    tp_seen = {"at": 0.0, "pid": None}
+
+    @app.get("/api/testphone/status")
+    def tp_status(s=Depends(session)):
+        tp = rt.settings.testphone or {}
+        p = m.participant(tp_seen["pid"]) if tp_seen["pid"] else None
+        return {"available": sim is not None, "paired": bool(tp.get("token")),
+                "seen_seconds": round(time.time() - tp_seen["at"]) if tp_seen["at"] else None,
+                "playing": p["name"] if p else None}
+
+    @app.post("/api/testphone/pair")
+    def tp_pair(s=Depends(session)):
+        if sim is None:
+            raise HTTPException(400, "the test phone works in simulation mode only")
+        if (db.one("SELECT role FROM users WHERE id=?", (s["user_id"],)) or {}).get("role") != "admin":
+            raise HTTPException(403, "only an administrator can pair a phone")
+        from ..pair import pair_testphone
+        try:
+            r = pair_testphone(data_dir, port, rt.settings)
+        except SystemExit as e:
+            raise HTTPException(400, str(e))
+        audit(s["username"], "pair_testphone", r)
+        if not tp_seen.get("link"):
+            from ..pair import reverse
+
+            def keep_link(serial=r["serial"]):
+                while True:
+                    time.sleep(15)
+                    reverse(serial, port)
+            tp_seen["link"] = True
+            threading.Thread(target=keep_link, daemon=True).start()
+        return {"ok": True}
+
+    @app.post("/api/testphone/send")
+    def tp_send(body: TpSend, _a=Depends(phone_auth), _l=Depends(write_lock)):
+        p = persona(body.pid)
+        text = body.text.strip()
+        pin = pin_for(p)
+        if p["role"] in ("buyer", "driver") and pin and "#" not in text:
+            text += f" #{pin}"          # the virtual buyer's or driver's PIN, so binding commands work from the test phone
+        rt.gateway.inject(m.s.sell_channel if p["role"] == "farmer" else m.s.buy_channel, p["phone"], text)
+        m.poll(); m.tick(); op.tick(); m.pump_outbox()
+        return {"ok": True}
+
+    @app.post("/api/testphone/photo")
+    def tp_photo(body: TpPhoto, _a=Depends(phone_auth), _l=Depends(write_lock)):
+        p = persona(body.pid)
+        try:
+            data = base64.b64decode(body.data, validate=True)
+        except ValueError:
+            raise HTTPException(400, "bad photo")
+        m.handle_photo(m.s.sell_channel, p["phone"], data)
+        m.pump_outbox()
+        return {"ok": True}
 
     @app.get("/api/mode")
     def mode_get():

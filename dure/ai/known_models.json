@@ -28,5 +28,13 @@
     "source": "https://huggingface.co/Xenova/clip-vit-base-patch32 (onnx/vision_model_quantized.onnx)",
     "license": "MIT",
     "note": "Image encoder for the coffee photo grader v3 (heads in dure/ai/coffee_grader_head.json)."
+  },
+  "dure-coffee-reader-v3-q8_0.gguf": {
+    "tier": "reader",
+    "crop": "coffee",
+    "sha256": "b3bc84de2efc568a9cbbb81826ecd06c183cc2e0d5f78b93dd4e6cb30c70ed9e",
+    "source": "Built from Qwen/Qwen2.5-0.5B-Instruct + Dure LoRA v3 (farmer replay + buyer demand), merged, Q8_0",
+    "license": "Apache-2.0",
+    "note": "Reads farmers' offers and buyers' demand answers. Farmer test 6: with rules 54/64. Held-out buyer set: model alone 19/20 (v2: 0/20)."
   }
 }

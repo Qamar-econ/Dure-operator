@@ -496,3 +496,27 @@ def test_spoofed_or_accidental_no_can_be_taken_back():
     s.run_until(datetime(2026, 11, 12, 23, 0))      # after the vote and any 90-minute backfill window
     s.gw.inject("sell", l2["phone"], f"YES {l2['code']}"); s.rt.step()
     assert db.one("SELECT status FROM lots WHERE id=?", (l2["id"],))["status"] == "no"
+
+
+def test_test_phone_needs_its_secret_and_simulation(tmp_path):
+    rt, c, s = make(tmp_path, sim=True)
+    assert c.get("/api/testphone/people").status_code == 401                  # not paired: nothing
+    rt.settings.testphone = {"serial": "emulator-5554", "token": "x" * 48}
+    assert c.get("/api/testphone/people", headers={"x-dure-token": "y" * 48}).status_code == 401
+    h = {"x-dure-token": "x" * 48}
+    people = c.get("/api/testphone/people", headers=h).json()
+    assert people and {p["role"] for p in people} <= {"farmer", "buyer", "driver"}
+    f = next(p for p in people if p["role"] == "farmer")
+    assert c.post("/api/testphone/hold", json={"pid": f["id"]}, headers=h).status_code == 200
+    assert s.held == {f["id"]}
+    assert c.post("/api/testphone/send", json={"pid": f["id"], "text": "kafe 120kg grade B 1.30"}, headers=h).status_code == 200
+    th = c.get(f"/api/testphone/thread?pid={f['id']}", headers=h).json()
+    assert any(x["direction"] == "in" and "120kg" in x["text"] for x in th["messages"])
+    assert any(x["direction"] == "out" for x in th["messages"])                 # Dure answered
+    # a foreign origin cannot drive it, and pairing needs a signed-in administrator
+    assert c.post("/api/testphone/send", json={"pid": f["id"], "text": "hi"}, headers={**h, "origin": "http://evil"}).status_code == 403
+    assert c.post("/api/testphone/pair").status_code == 401
+    # live mode: no test phone at all
+    rt2, c2, _ = make(tmp_path / "live", sim=False)
+    rt2.settings.testphone = {"serial": "emulator-5554", "token": "x" * 48}
+    assert c2.get("/api/testphone/people", headers=h).status_code == 404

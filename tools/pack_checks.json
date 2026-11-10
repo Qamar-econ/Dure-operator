@@ -1,0 +1,210 @@
+[
+{
+"expect": "none",
+"msg": "kafe grade B 120kg 1.31",
+"label": {
+"lang": "tet",
+"crop": "coffee",
+"kg": 120,
+"ask": 1.31,
+"any": false,
+"grade": "B",
+"yn": null
+}
+},
+{
+"expect": "decide",
+"msg": "la bele, ki'ik liu",
+"label": {
+"lang": "tet",
+"crop": null,
+"kg": null,
+"ask": null,
+"any": false,
+"grade": null,
+"yn": "no"
+}
+},
+{
+"expect": "none",
+"msg": "Pagi pak, kopi 80 kg harga 1,40",
+"label": {
+"lang": "unknown",
+"crop": null,
+"kg": null,
+"ask": null,
+"any": false,
+"grade": null,
+"yn": null
+}
+},
+{
+"expect": "decide",
+"msg": "yes",
+"label": {
+"lang": "en",
+"crop": null,
+"kg": null,
+"ask": null,
+"any": false,
+"grade": null,
+"yn": "yes"
+}
+},
+{
+"expect": "kg",
+"msg": "about 40 kg",
+"label": {
+"lang": "en",
+"crop": null,
+"kg": 40,
+"ask": null,
+"any": false,
+"grade": null,
+"yn": null
+}
+},
+{
+"expect": "none",
+"msg": "kafe C 40 kilu 0.95",
+"label": {
+"lang": "tet",
+"crop": "coffee",
+"kg": 40,
+"ask": 0.95,
+"any": false,
+"grade": "C",
+"yn": null
+}
+},
+{
+"expect": "none",
+"msg": "kafe 85 kilu, presu hotu-hotu diak",
+"label": {
+"lang": "tet",
+"crop": "coffee",
+"kg": 85,
+"ask": null,
+"any": true,
+"grade": null,
+"yn": null
+}
+},
+{
+"expect": "none",
+"msg": "kafe 250 kilu diak, minimu 1.46",
+"label": {
+"lang": "tet",
+"crop": "coffee",
+"kg": 250,
+"ask": 1.46,
+"any": false,
+"grade": "A",
+"yn": null
+}
+},
+{
+"expect": "ask",
+"msg": "folin saida deit",
+"label": {
+"lang": "tet",
+"crop": null,
+"kg": null,
+"ask": null,
+"any": true,
+"grade": null,
+"yn": null
+}
+},
+{
+"expect": "none",
+"msg": "Bonsoir, caf\u00e9 30 kg",
+"label": {
+"lang": "unknown",
+"crop": null,
+"kg": null,
+"ask": null,
+"any": false,
+"grade": null,
+"yn": null
+}
+},
+{
+"expect": "kg",
+"msg": "60 kilu",
+"label": {
+"lang": "tet",
+"crop": null,
+"kg": 60,
+"ask": null,
+"any": false,
+"grade": null,
+"yn": null
+}
+},
+{
+"expect": "ask",
+"msg": "hau hakarak 1.35",
+"label": {
+"lang": "tet",
+"crop": null,
+"kg": null,
+"ask": 1.35,
+"any": false,
+"grade": null,
+"yn": null
+}
+},
+{
+"expect": "none",
+"msg": "coffee lots of black beans 25kg 0.85",
+"label": {
+"lang": "en",
+"crop": "coffee",
+"kg": 25,
+"ask": 0.85,
+"any": false,
+"grade": "C",
+"yn": null
+}
+},
+{
+"expect": "none",
+"msg": "kafe parchment 90 kg, minimu 1.39",
+"label": {
+"lang": "tet",
+"crop": "coffee",
+"kg": 90,
+"ask": 1.39,
+"any": false,
+"grade": null,
+"yn": null
+}
+},
+{
+"expect": "none",
+"msg": "Bondia, kafe 55 kilu, presu 2.90 bele?",
+"label": {
+"lang": "tet",
+"crop": "coffee",
+"kg": 55,
+"ask": 2.9,
+"any": false,
+"grade": null,
+"yn": null
+}
+},
+{
+"expect": "none",
+"msg": "kafe fuhuk 20kg, fan 0.80",
+"label": {
+"lang": "tet",
+"crop": "coffee",
+"kg": 20,
+"ask": 0.8,
+"any": false,
+"grade": "C",
+"yn": null
+}
+}
+]

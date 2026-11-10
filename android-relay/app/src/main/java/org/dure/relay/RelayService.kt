@@ -14,6 +14,8 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -41,6 +43,7 @@ class RelayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundNotice()
         if (server == null) Thread(::serve, "relay-server").start()
+        if (!watching) { watching = true; Thread(::watchMms, "relay-mms").start() }
         return START_STICKY
     }
 
@@ -58,6 +61,17 @@ class RelayService : Service() {
             .setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         else startForeground(1, n)
+    }
+
+    @Volatile private var watching = false
+
+    private fun watchMms() {
+        while (server?.isClosed != true) {
+            if (checkSelfPermission(android.Manifest.permission.READ_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                try { Mms.poll(this) } catch (e: Exception) { /* the message store can be busy; try again */ }
+            }
+            try { Thread.sleep(5000) } catch (e: InterruptedException) { break }
+        }
     }
 
     private fun serve() {
@@ -82,19 +96,31 @@ class RelayService : Service() {
                 val (method, path) = lines[0].split(" ").let { if (it.size >= 2) it[0] to it[1] else return reply(out, 400, "{}", token) }
                 val headers = lines.drop(1).mapNotNull { l -> l.indexOf(':').takeIf { it > 0 }?.let { l.substring(0, it).trim().lowercase() to l.substring(it + 1).trim() } }.toMap()
                 if (token == null || !Token.matches(token, headers["x-dure-token"])) return reply(out, 401, "{}", null)
+                getSharedPreferences("relay", MODE_PRIVATE).edit().putLong("last_laptop", System.currentTimeMillis()).apply()
                 val len = headers["content-length"]?.toIntOrNull() ?: 0
                 if (len < 0 || len > 8192) return reply(out, 413, "{}", token)
                 val body = ByteArray(len).also { var r = 0; while (r < len) { val n = input.read(it, r, len - r); if (n < 0) break; r += n } }
                 when {
                     method == "GET" && path == "/health" ->
-                        reply(out, 200, JSONObject().put("ok", true).put("battery", battery()).toString(), token)
+                        reply(out, 200, JSONObject().put("ok", true).put("battery", battery()).put("version", VERSION)
+                            .put("sim", Sim.label(this)).put("photos", checkSelfPermission(android.Manifest.permission.READ_SMS) ==
+                                android.content.pm.PackageManager.PERMISSION_GRANTED).toString(), token)
                     method == "GET" && path.startsWith("/inbox") -> {
                         val after = Regex("after=(\\d{1,18})").find(path)?.groupValues?.get(1)?.toLong() ?: 0L
                         val arr = JSONArray()
                         val store = Store(this)
-                        for (m in store.after(after)) arr.put(JSONObject().put("id", m.id).put("from", m.sender).put("text", m.body).put("ts", m.ts))
+                        for (m in store.after(after)) arr.put(JSONObject().put("id", m.id).put("from", m.sender).put("text", m.body)
+                            .put("ts", m.ts).put("kind", m.kind))
                         store.close()
                         reply(out, 200, arr.toString(), token)
+                    }
+                    method == "GET" && path.startsWith("/photo") -> {
+                        val id = Regex("id=(\\d{1,18})").find(path)?.groupValues?.get(1)?.toLong() ?: -1L
+                        val store = Store(this)
+                        val f = store.photoOf(id)
+                        store.close()
+                        if (f == null) return reply(out, 404, "{}", token)
+                        reply(out, 200, JSONObject().put("id", id).put("data", Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)).toString(), token)
                     }
                     method == "POST" && path == "/send" -> {
                         val j = JSONObject(String(body, Charsets.UTF_8))
@@ -131,7 +157,13 @@ class RelayService : Service() {
 
     /** Sends and waits up to 30 s for the radio's result for every part. */
     private fun send(to: String, text: String): Boolean {
-        val sms = if (Build.VERSION.SDK_INT >= 31) getSystemService(SmsManager::class.java) else @Suppress("DEPRECATION") SmsManager.getDefault()
+        val ok = sendOnce(to, text)
+        Store(this).also { it.count(if (ok) "sms_out" else "sms_failed"); it.close() }
+        return ok
+    }
+
+    private fun sendOnce(to: String, text: String): Boolean {
+        val sms = Sim.manager(this)
         val parts = sms.divideMessage(text)
         val action = "org.dure.relay.SENT.${sendSeq.incrementAndGet()}"
         val latch = CountDownLatch(parts.size)
@@ -162,5 +194,5 @@ class RelayService : Service() {
         return bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
     }
 
-    companion object { const val PORT = 8765 }
+    companion object { const val PORT = 8765; const val VERSION = "0.2.0" }
 }

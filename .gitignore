@@ -15,3 +15,10 @@ android-relay/local.properties
 Dure-windows.zip
 build-pt.zip
 models/
+dist-packs/
+android-testphone/.gradle/
+android-testphone/app/build/
+android-testphone/local.properties
+*.apk
+*.jks
+*.durepack

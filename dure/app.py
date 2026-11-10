@@ -67,6 +67,16 @@ class Runtime:
 KNOWN_MODELS = json.loads((Path(__file__).parent / "ai" / "known_models.json").read_text())
 
 
+def model_dirs() -> list[Path]:
+    """Where model packs live: the user's own folder (updates) and the program's folder (shipped with Dure)."""
+    import sys
+    base = os.environ.get("LOCALAPPDATA") or os.path.join(Path.home(), ".local", "share")
+    dirs = [Path(base) / "Dure" / "models", Path(sys.executable).parent / "models", Path(__file__).resolve().parents[1] / "models"]
+    if os.environ.get("DURE_MODELS"):
+        dirs.insert(0, Path(os.environ["DURE_MODELS"]))
+    return dirs
+
+
 def bundled_model(name: str) -> tuple[str, str]:
     """(path, sha256) of a model shipped with Dure (installer's models folder), or ("", "")."""
     import sys
@@ -79,22 +89,42 @@ def bundled_model(name: str) -> tuple[str, str]:
     return "", ""
 
 
+def coffee_model_paths(settings: Settings) -> dict:
+    """Which model files to use. A model set by hand in settings wins; otherwise the chosen model pack, else the
+    newest installed pack, else a loose bundled file. Nothing is written back to the settings, so a newer pack is
+    picked up at the next start without editing anything."""
+    from .ai import packs
+    from .ai.photo_grader import MODEL_NAME
+    ai, sec = settings.ai, settings.security
+    found = packs.installed(*model_dirs())
+    out = {}
+    for role, path, sha, loose in (("reader", ai.reader_model, sec.reader_model_sha256, "dure-coffee-reader-v3-q8_0.gguf"),
+                                   ("photo", ai.photo_model, sec.photo_model_sha256, MODEL_NAME)):
+        pack = ""
+        if not path:
+            path, sha, pack = packs.choose(found, role, ai.pack)
+        if not path:
+            path, sha = bundled_model(loose)
+        out[role] = {"path": path, "sha256": sha, "pack": pack}
+    return out
+
+
+def load_coffee_models(settings: Settings):
+    from .ai.coffee_reader import CoffeeModel
+    from .ai.photo_grader import PhotoGrader
+    p = coffee_model_paths(settings)
+    cm = CoffeeModel(p["reader"]["path"], p["reader"]["sha256"], settings.ai.n_threads) if p["reader"]["path"] else None
+    g = PhotoGrader(p["photo"]["path"], p["photo"]["sha256"]) if p["photo"]["path"] else None
+    return cm, g
+
+
 def build(settings: Settings, db_path: str | Path, clock: Clock, gateway: Gateway) -> Runtime:
     db = DB(db_path)
     ai = settings.ai
     sec = settings.security
     coffee_model = grader = None
     if settings.coffee:
-        from .ai.coffee_reader import CoffeeModel
-        from .ai.photo_grader import PhotoGrader, MODEL_NAME
-        if not ai.reader_model:            # the fine-tuned coffee reader that ships with Dure
-            ai.reader_model, sec.reader_model_sha256 = bundled_model("dure-coffee-reader-v2-q8_0.gguf")
-        if ai.reader_model:
-            coffee_model = CoffeeModel(ai.reader_model, sec.reader_model_sha256, ai.n_threads)
-        if not ai.photo_model:
-            ai.photo_model, sec.photo_model_sha256 = bundled_model(MODEL_NAME)
-        if ai.photo_model:
-            grader = PhotoGrader(ai.photo_model, sec.photo_model_sha256)
+        coffee_model, grader = load_coffee_models(settings)
     reader_llm = (coffee_model.llm if coffee_model else
                   LocalLLM(ai.reader_model, n_ctx=1024, n_threads=ai.n_threads, max_tokens=160,
                            expected_sha256=sec.reader_model_sha256))

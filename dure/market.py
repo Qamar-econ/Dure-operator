@@ -203,7 +203,12 @@ class Market:
         n = 0
         done = dict(self.db.flag("relay_cursor", {}) or {})
         for m in self.gw.receive():
-            self.handle_inbound(m.channel, m.phone, m.text)
+            if getattr(m, "photo", None):
+                self.handle_photo(m.channel, m.phone, m.photo)
+                if m.text.strip():
+                    self.handle_inbound(m.channel, m.phone, m.text)
+            else:
+                self.handle_inbound(m.channel, m.phone, m.text)
             if m.rid is not None:            # saved after every message, so a crash replays nothing
                 done[m.channel] = max(int(done.get(m.channel, 0)), m.rid)
                 self.db.set_flag("relay_cursor", done, self.nows())

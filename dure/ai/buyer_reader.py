@@ -24,7 +24,7 @@ NUMW = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven":
 QTY = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(kg|kgs|kilos?|kilograms?|t|tons?|tonnes?|mt|bags?|sacks?)\b"
                  r"(?:\s*(?:of|\()?\s*(\d{2})\s*(?:kg|kgs)\b\)?(?:\s*each)?)?", re.I)
 PRICE = re.compile(r"(?:\$\s*|usd\s*)(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:usd|/\s*kg|/kg|per\s*k(?:g|ilo))|"
-                   r"(?:@|at|max(?:imum)?|up to|around|price|budget|not more than|at most)\s*\$?\s*(\d+(?:\.\d+)?)|"
+                   r"(?:@|at|max(?:imum)?|up to|around|price|budget|not more than|at most)\s*\$?\s*(\d+(?:\.\d+)?)(?!\d|\s*cents)|"
                    r"(\d{2,3})\s*cents|\b(\d\.\d{1,2})\b", re.I)
 
 
@@ -82,6 +82,9 @@ def rules(text: str, bag_kg: float = 50.0) -> dict:
         if 0.3 <= p <= 20:
             prices.append((m.start(), round(p, 2)))
     items, used_g, used_p = [], set(), set()
+    # "grade A 1000kg 3.00 grade B 3000kg 2.50": when a grade word comes before the first quantity, each quantity
+    # takes the grade before it; otherwise ("1000kg A, 500kg B") the one after it.
+    lead = bool(spans) and any(pos < spans[0][0] for pos, _ in grades)
     for i, (a, b, kg) in enumerate(spans):
         lo = spans[i - 1][1] if i else 0
         hi = spans[i + 1][0] if i + 1 < len(spans) else len(low)
@@ -92,6 +95,8 @@ def rules(text: str, bag_kg: float = 50.0) -> dict:
         cl_hi = min(hi, nxt.start() if nxt else len(low))
         same = [c for c in cand if cl_lo <= c[1] < cl_hi]
         cand = same or cand
+        side = [c for c in cand if (c[1] < a) == lead]
+        cand = side or cand
         if not cand:
             continue
         _, pos, g = min(cand)

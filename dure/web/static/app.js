@@ -1083,9 +1083,30 @@ async function setAI() {
         el("p", { class: "small muted" }, "CLIP image model with Dure's coffee heads. A first look only: the intake check at pickup decides the grade and the pay.")),
       panel("Operator", "", el("p", {}, tag(ST.paused ? "paused" : "running", ST.paused ? "bad" : "good")),
         el("p", { class: "small muted" }, "Runs the week by rules and the price estimate. Money, low prices, penalties, disputes and new farmers always come to you."))),
-    panel("Model files", md.folder, el("p", { class: "small muted" }, "A model loads only if its fingerprint matches Dure's verified list. Model updates arrive as separate packs, so the program itself does not need to change."),
-      table([{ h: "File", f: f => f.file }, { h: "Size", num: 1, f: f => f.gb + " GB" }, { h: "Verified for", f: f => f.tier || "-" }, { h: "Note", wrap: 1, f: f => f.note || "" }],
-        md.files, { empty: "The models that ship with Dure are in the program folder; extra models go in the folder above." })));
+    await packsPanel(),
+    panel("Other model files", md.folder, table([{ h: "File", f: f => f.file }, { h: "Size", num: 1, f: f => f.gb + " GB" }, { h: "Verified for", f: f => f.tier || "-" }, { h: "Note", wrap: 1, f: f => f.note || "" }],
+        md.files, { empty: "None. Dure's own models come in model packs (above)." })));
+}
+async function packsPanel() {
+  const P = await api("/api/packs");
+  const job = P.job;
+  const holder = el("section", { class: "panel" });
+  holder.append(el("h3", {}, el("span", {}, "AI model packs"), el("span", { class: "muted" }, "update the AI without reinstalling Dure")),
+    el("p", { class: "small" }, `In use: reader ${P.active.reader && P.active.reader.pack ? "from " + P.active.reader.pack : P.active.reader && P.active.reader.file ? P.active.reader.file : "none"}, `,
+      `photo grader ${P.active.photo && P.active.photo.pack ? "from " + P.active.photo.pack : P.active.photo && P.active.photo.file ? P.active.photo.file : "none"}.`),
+    el("ol", { class: "small muted" }, el("li", {}, "Download the new .durepack file from Dure's Releases page (on any computer)."),
+      el("li", {}, "Copy it into this folder: ", el("b", {}, P.folder)), el("li", {}, "Press Install. Dure checks the signature and fingerprints, tests the new models on their own checks, and only then switches. The old pack stays, so you can go back.")),
+    job ? el("div", { class: "alert " + (job.status === "failed" ? "critical" : job.status === "done" ? "info" : "warn") }, `${job.file}: ${job.step}`,
+      job.result && job.result.reader ? ` (reader ${job.result.reader.correct}/${job.result.reader.of}${job.result.photo ? `, photos ${job.result.photo.correct}/${job.result.photo.of}` : ""})` : "") : null,
+    P.files.length ? table([{ h: "File waiting", f: f => f.file }, { h: "Pack", f: f => f.pack || "-" }, { h: "Size", num: 1, f: f => f.mb ? f.mb + " MB" : "" },
+      { h: "Notes", wrap: 1, f: f => f.ok ? f.notes : f.error }, { h: "", f: f => f.ok ? el("button", { class: "primary", onclick: () => act(() => api("/api/packs/install", { file: f.file }), "Installing; this takes a few minutes") }, "Install") : tag("refused", "bad") }], P.files) : null,
+    el("h3", { style: "margin-top:12px" }, "Installed packs"),
+    table([{ h: "Pack", f: p => p.pack }, { h: "Made", f: p => (p.created || "").slice(0, 10) }, { h: "Models", f: p => p.models.map(x => x.role).join(", ") },
+      { h: "Notes", wrap: 1, f: p => p.notes }, { h: "", f: p => (P.chosen || (P.installed[0] || {}).pack) === p.pack ? tag("in use", "good") :
+        el("button", { onclick: () => confirm(`Switch Dure's AI to ${p.pack}?`) && act(() => api("/api/packs/use", { pack: p.pack }), "Switched") }, "Use this") }],
+      P.installed, { empty: "No packs installed." }));
+  if (job && job.status === "running") setTimeout(() => { if (ROUTE[0] === "settings") render(false); }, 3000);
+  return holder;
 }
 async function setNetwork() {
   const n = await api("/api/network");
@@ -1104,7 +1125,16 @@ async function setNetwork() {
 }
 async function setPhones() {
   const ph = ST.phones || {};
-  return el("div", { class: "grid2" }, ["sell", "buy"].map(ch => panel(ch === "sell" ? "Farmers' phone (sell number)" : "Buyers' and drivers' phone (buy number)", "",
+  const tp = ST.mode === "sim" ? await api("/api/testphone/status") : null;
+  const testPanel = tp ? panel("Dure Test Phone", "simulation only",
+    el("p", {}, tp.seen_seconds !== null && tp.seen_seconds < 20 ? tag(tp.playing ? "connected, playing " + tp.playing : "connected", "good")
+      : tag(tp.paired ? "paired, not seen" : "not paired", tp.paired ? "warn" : "")),
+    el("p", { class: "small" }, "An Android phone that texts this simulation as any virtual farmer, buyer or driver. It has no SIM and uses no internet: everything goes over the USB cable."),
+    el("ol", { class: "small" }, el("li", {}, "On any Android phone (Android 11 or newer), turn on USB debugging and plug it into this laptop."),
+      el("li", {}, "Press Connect test phone. Dure installs the app if the phone does not have it, and pairs it."),
+      el("li", {}, "On the phone, choose who you are and text Dure.")),
+    el("button", { class: "primary", onclick: () => act(() => api("/api/testphone/pair", {}), "Test phone connected") }, tp.paired ? "Connect again" : "Connect test phone")) : null;
+  return el("div", { class: "grid2" }, testPanel, ...["sell", "buy"].map(ch => panel(ch === "sell" ? "Farmers' phone (sell number)" : "Buyers' and drivers' phone (buy number)", "",
     el("p", {}, (ph[ch] || {}).connected ? tag("connected", "good") : tag(ST.mode === "sim" ? "simulated" : "not connected", ST.mode === "sim" ? "" : "bad")),
     el("ol", { class: "small" }, el("li", {}, "Install the Dure Relay app on the phone and open it once."), el("li", {}, "Turn on USB debugging and plug the phone into this laptop."),
       el("li", {}, `Double-click "Pair ${ch} phone" in the Dure folder of the Start menu.`)))));
