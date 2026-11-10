@@ -117,7 +117,7 @@ main { padding: 22px; max-width: 1560px; margin: 0 auto; }
 .kpi .lab { color: var(--muted); font-size: 13px; }
 
 /* tasks rail */
-.rail { position: sticky; top: 76px; display: flex; flex-direction: column; gap: 12px; }
+.rail { position: sticky; top: 76px; z-index: 3; display: flex; flex-direction: column; gap: 12px; }
 .rail-head { display: flex; justify-content: space-between; align-items: baseline; }
 .task { background: var(--paper); border: 1px solid var(--line); border-left: 4px solid var(--amber); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
 .task.money { border-left-color: var(--green); }
