@@ -1,37 +1,72 @@
 # Dure Market Operator (local edition)
 
-Dure runs a weekly soybean market for smallholder farmers by SMS, on one Windows laptop with
-no internet. Two Android phones on USB carry the texts: one number for farmers (sell), one for
-buyers and truck drivers (buy). The laptop collects offers, decides when to auction, runs a
-sealed-bid auction among buyers, asks every farmer to accept or refuse their price, tenders the
-pickup to truck drivers, records the intake check, and tells the operator whom to pay.
+Dure runs a weekly coffee market for smallholder farmers in Ermera, Timor-Leste, by SMS, on one
+Windows laptop with no internet. Two Android phones on USB carry the texts: one number for farmers
+(sell), one for buyers and truck drivers (buy). Farmers text offers in English or Tetum, with a
+photo if they like; buyers answer a demand survey and bid; Dure splits the coffee into products by
+grade, runs the auctions, books trucks, holds buyers' prepayments in an escrow ledger and hands the
+operator only the decisions that need a person.
 
-Pilot assumptions: Zambia, soybean, English only, weekly cycle (Mon-Wed offers, Thu auction,
-Fri pickup, Sat payment). All of it is configurable in `settings.json`.
+The coffee-tl profile is the default (`--profile soy-zm` keeps the original Zambian soybean market).
 
 ## Run it
 
-**Windows, easiest:** install Python 3.12 from python.org (tick "Add python.exe to PATH"),
-unzip Dure, double-click `run-demo.bat`. The first run installs packages (needs internet once).
+Install `Dure-Setup-<version>.exe` from the Releases page. It contains the program, the AI models
+(signed model pack) and both phone apps. Open **Dure**; on the sign-in screen choose
+**Simulation** (virtual farmers, buyers and drivers, time runs fast) or **Live market**.
 
-**Build Dure.exe on your own Windows laptop:** with Python 3.12 installed, double-click
-`build-exe.bat`. It installs the build tools, runs all tests, downloads and verifies adb, and
-produces `dist\Dure\Dure.exe` plus `Dure-windows.zip`. The local AI library is installed from
-the maintainer's prebuilt Windows wheel, pinned by SHA-256; if it cannot be installed, the build
-continues without it (SMS are then read by rules only).
-
+From source:
 
 ```
 python -m pip install -r requirements.txt
-python -m dure --demo          # simulated market with 40 virtual farmers, 4 buyers, 6 drivers
+python -m dure --demo          # simulation: 40 farmers, 4 buyers, 6 drivers, three past weeks
 python -m dure                 # live market
 ```
 
-The dashboard opens in its own window (or at http://127.0.0.1:8710). On first start you create
-the operator account. In demo mode, use the +1 h / +6 h / +1 day buttons to move time.
+The Windows installer is built by `.github/workflows/build-windows.yml` (Actions, "Run workflow",
+optional version `v0.2.0`): tests, dependency audit, PyInstaller, the window check, the model pack
+(signature, fingerprint and self-test), both APKs, Inno Setup, and SHA-256 fingerprints.
 
-The Windows installer is built by `.github/workflows/build-windows.yml` (push a tag `v0.1.0`):
-tests, dependency audit, PyInstaller, Inno Setup, and a SHA-256 fingerprint of the installer.
+## Phone apps
+
+| App | For | How it connects |
+| --- | --- | --- |
+| Dure Relay (`android-relay/`) | the two market phones with SIM cards | real SMS and MMS photos; `adb forward` over USB |
+| Dure Test Phone (`android-testphone/`) | practising with the simulation | no SIM, no internet; `adb reverse` over USB |
+
+Both are plain Android apps (Android 11+, no third-party libraries).
+
+- **Relay:** install, open once, then double-click *Pair sell phone* / *Pair buy phone* in the Start
+  menu (`python -m dure pair sell|buy`). Pairing hands the app a fresh 48-character secret and
+  checks it before saving. The app shows its status, which SIM it uses, and counts of texts and photos.
+- **Test Phone:** in Simulation, open Settings, Phones and press *Connect test phone* with any Android
+  phone plugged in (USB debugging on). Dure installs the app if it is missing and pairs it. On the
+  phone, choose who you are (any virtual farmer, buyer or driver) and text Dure as in the phone's own
+  Messages app; farmers can attach a photo. While you play a person, the simulation stops answering
+  for them. The app can reach only 127.0.0.1 and refuses to work with a Live market.
+
+CI signs both APKs with Dure's key when the repository secrets `DURE_KEYSTORE_B64` and
+`DURE_KEYSTORE_PASS` exist; otherwise with a throwaway debug key (then each new APK must be
+installed after uninstalling the old one).
+
+## AI models
+
+| Job | Model | Result |
+| --- | --- | --- |
+| Farmer offers (EN/TET) | coffee rules engine v2.1 + reader v3 (Qwen2.5-0.5B, Dure LoRA v3, Q8_0) | held-out test 6: 54/64 with rules (rules alone 50/64) |
+| Buyer demand answers | buyer rules + reader v3 | held-out set of 20: model alone 19/20, with rules 20/20* |
+| Coffee photo grade | CLIP ViT-B/32 int8 ONNX + Dure heads v3, 6 views | advisory: final grades come from the intake check |
+| Fair price | `dure/pricing.py` (reference price, grade spreads, recent clearings) | shown with its working |
+
+*The buyer rules were corrected after seeing two of those 20 messages, so the rules figure is no
+longer a clean held-out score; the model-alone figure is.
+
+Models are delivered as **signed model packs** (`.durepack`): an Ed25519-signed manifest, a
+SHA-256 for every file and the pack's own checks (farmer and buyer texts, sample photos). To
+update the AI without reinstalling, copy a new pack into the folder shown on Settings, AI and
+press Install: Dure checks the signature, the fingerprints and the self-test before switching,
+and keeps the old pack for rollback. Build a pack with `tools/make_pack.py` (needs the private
+key); the Windows build bundles the pack on the `models` branch (Git LFS) with `tools/bundle_pack.py`.
 
 ## How decisions are made
 
@@ -45,21 +80,6 @@ tests, dependency audit, PyInstaller, Inno Setup, and a SHA-256 fingerprint of t
 
 The brain starts in **shadow mode**: it only advises and is scored against the rules on the AI
 page. Authority can be handed over one action at a time. Money never moves without a person.
-
-## AI models
-
-| Tier | Job | Tested model | Size | Result |
-| --- | --- | --- | --- | --- |
-| 1 SMS reader | read free-text farmer SMS | Qwen2.5-0.5B-Instruct Q4_K_M | 0.49 GB | held-out set: 93% intents, 96% fields (rules alone 87% / 92%), 0.65 s per message on 2 CPU cores |
-| 2 Operator brain | propose market actions | Qwen3-4B Q4_K_M | 2.5 GB | not reliable enough for authority yet; keep in shadow (see `tools/eval_brain.py`) |
-
-Put `.gguf` files in the `models` folder shown on the AI page and choose them there. A model
-loads only if its SHA-256 matches `dure/ai/known_models.json` or a hash pasted from the
-official download page. To improve the reader: `tools/make_reader_data.py`, then
-`tools/finetune_reader.py` on a free GPU, then `tools/eval_reader.py` on the held-out set.
-
-Photo grading is not included yet; photos sent by MMS are not processed. Final grades always
-come from the intake check (scale, moisture meter, sieve).
 
 ## Security
 
@@ -86,6 +106,11 @@ come from the intake check (scale, moisture meter, sieve).
   fingerprint-checked before loading.
 - Phones: the relay app must answer only on the phone's 127.0.0.1 and prove a shared 40+
   character token on every response; adb is called without a shell and with a checked serial.
+  The test phone needs its own 48-character secret, works only in Simulation, may contact only
+  127.0.0.1 (network security config) and asks for no SMS, contacts or storage permissions.
+- Network: off by default. When allowed, Dure may contact only the weather service and a
+  configured mobile-money host over HTTPS; every other connection is blocked inside the program.
+- Model packs: Ed25519 signature, per-file SHA-256, self-test before use, rollback.
 - Data: SQLite in the user's own profile folder (owner-only permissions where supported);
   encrypted backups (scrypt + AES-256-GCM); CSV exports neutralise spreadsheet formulas.
 - Build: pinned dependencies, `pip-audit` in CI, adb checksum-verified, `diskcache`
@@ -96,35 +121,18 @@ and a Windows password); a stolen phone with its SIM (keep phones in a locked bo
 SIM PIN); SMS itself is not encrypted on the mobile network; farmers' replies carry no PIN (a
 spoofed YES only commits that farmer's own lot and the pickup code check stops a wrong pickup;
 a spoofed NO can be reversed by the farmer); a local Windows user who keeps failing sign-ins can
-lock the dashboard for 15 minutes; the installer and APK are not code-signed until certificates
-are bought; the operator brain is a small model and stays advisory.
-
-## Phones (Android relay app)
-
-`android-relay/` is a small Android app (no third-party libraries, Android 11+) that passes SMS
-between the SIM and the laptop over USB. Build it with `.github/workflows/build-relay.yml` or
-`gradle assembleRelease`, install it on each phone, open it once, then on the laptop:
-
-```
-python -m dure pair sell     # farmers' phone plugged in
-python -m dure pair buy      # buyers' and drivers' phone plugged in
-```
-
-Pairing creates a fresh 48-character secret, hands it to the app, and checks that the app
-answers with it before saving. The app serves only on the phone's 127.0.0.1, so it is reachable
-over USB (adb port forwarding) and never over Wi-Fi. Replace the debug signing key in
-`android-relay/app/build.gradle.kts` with your own release key before the pilot.
+lock the dashboard for 15 minutes; the installer is not code-signed until a certificate is bought; the operator brain is a small model and stays advisory.
 
 ## Tests
 
 ```
-python -m pytest -q          # full simulated weeks, scenario playbook, attack tests
-python tools/eval_reader.py data/reader_holdout.jsonl --model <gguf> --sha256 <hash>
-python tools/eval_brain.py --model <gguf> --sha256 <hash>
+python -m pytest -q                                   # simulated weeks, scenarios, attack tests
+python tools/eval_coffee_reader.py --model <gguf>     # farmer test 6
+BUYER_TEST=buyer_test2.json python tools/buyer/eval_buyer.py --model <gguf>
 ```
 
 ## Not built yet
 
-- Photo grading model (photos are not processed; grades come from the intake check).
-- Backfill after quality rejections at intake (backfill after farmer NO votes is built).
-- Code signing for the Windows installer and the Android app.
+- Code signing for the Windows installer.
+- Payments through a mobile-money API (the escrow ledger and the network allowlist are ready; payouts
+  are made by hand and recorded).
