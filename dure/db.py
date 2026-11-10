@@ -257,7 +257,16 @@ class DB:
     def many(self, sql: str, rows: list) -> None:
         if rows:
             with self.lock:
-                self.conn.executemany(sql, rows)
+                if self.conn.in_transaction:
+                    self.conn.executemany(sql, rows)
+                else:
+                    self.conn.execute("BEGIN")                 # one commit for the batch, not one per row
+                    try:
+                        self.conn.executemany(sql, rows)
+                        self.conn.execute("COMMIT")
+                    except Exception:
+                        self.conn.execute("ROLLBACK")
+                        raise
 
     def q(self, sql: str, args: tuple | list = ()) -> list[dict]:
         with self.lock:

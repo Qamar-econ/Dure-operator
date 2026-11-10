@@ -328,7 +328,7 @@ class Market:
                            "ON p.id=l.farmer_id WHERE l.status IN ('offered','in_auction','priced','yes','unsold')"):
             base = {"dry": 10, "not_dry": 45, "unknown": 25}.get(l["dryness"], 25)
             age = (now - parse(l["created_at"])).total_seconds() / 86400
-            risk = round(min(100, base + 3 * age + (25 if rain else 0) + 10 * (l["strikes"] or 0)), 1)
+            risk = float(round(min(100, base + 3 * age + (25 if rain else 0) + 10 * (l["strikes"] or 0))))   # whole points
             if risk != l["risk"]:
                 upd.append((risk, l["id"]))
         self.db.many("UPDATE lots SET risk=? WHERE id=?", upd)        # one batch per tick, only the lots that changed
