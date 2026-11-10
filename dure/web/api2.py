@@ -82,6 +82,10 @@ class Mode(BaseModel):
 
 
 
+class Theme(BaseModel):
+    theme: Literal["dark", "light"]
+
+
 class TpSend(BaseModel):
     pid: int = Field(gt=0)
     text: str = Field(min_length=1, max_length=480)
@@ -127,7 +131,7 @@ def register(app, ctx: dict) -> None:
     def state_(s=Depends(session)):
         w = m.week()
         return {"mode": "sim" if sim is not None else "live", "now": m.nows(), "speed": state["speed"],
-                "paused": bool(db.flag("paused")), "market": rt.settings.market_name, "crop": rt.settings.crop,
+                "paused": bool(db.flag("paused")), "theme": db.flag("theme") or "dark", "market": rt.settings.market_name, "crop": rt.settings.crop,
                 "currency": rt.settings.currency, "profile": rt.settings.profile, "week": w["label"], "phase": w["phase"],
                 "tasks": db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'"),
                 "critical": db.val("SELECT COUNT(*) FROM alerts WHERE seen=0 AND level='critical'"),
@@ -593,6 +597,11 @@ def register(app, ctx: dict) -> None:
             raise HTTPException(400, "bad photo")
         m.handle_photo(m.s.sell_channel, p["phone"], data)
         m.pump_outbox()
+        return {"ok": True}
+
+    @app.post("/api/theme")
+    def set_theme(body: Theme, s=Depends(session)):
+        db.set_flag("theme", body.theme, m.nows())
         return {"ok": True}
 
     @app.get("/api/mode")

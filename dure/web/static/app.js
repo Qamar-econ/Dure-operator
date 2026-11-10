@@ -182,6 +182,10 @@ async function startApp() {
 
 async function loadState() {
   ST = await api("/api/state");
+  if (ST.theme && (ST.theme === "dark") !== DARK) {          // the laptop's saved choice wins (the window forgets storage)
+    try { localStorage.setItem("dure-theme", ST.theme); } catch (e) { }
+    if (!sessionStorage.getItem("dure-theme-reload")) { try { sessionStorage.setItem("dure-theme-reload", "1"); } catch (e) { } location.reload(); return; }
+  }
   document.querySelectorAll("#modeswitch button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === ST.mode)));
   $("pause").setAttribute("aria-pressed", String(ST.paused));
   $("pause").textContent = ST.paused ? "Resume market" : "Pause market";
@@ -277,8 +281,10 @@ function weekStrip(cal) {
 // Grade colours (validated: CVD and normal-vision separation pass; gold has low contrast, so every
 // grade mark carries its letter or a legend). Text never wears a data colour.
 const GC = { A: "#3a8a4c", B: "#d0951c", C: "#9c4a28", any: "#8a9a94" };
-const INK = "#e6ecf5", INK2 = "#b4c0d4", MUTED = "#8a97ad", GRID = "#24324d", SURF = "#121d33";
-const ACCENT = "#7aa2e3", WARM = "#e9876b";
+const DARK = (() => { try { return localStorage.getItem("dure-theme") !== "light"; } catch (e) { return true; } })();
+document.documentElement.dataset.theme = DARK ? "dark" : "light";
+const INK = DARK ? "#e6ecf5" : "#14233f", INK2 = DARK ? "#b4c0d4" : "#3f4c63", MUTED = DARK ? "#8a97ad" : "#6a7488", GRID = DARK ? "#2e3f5e" : "#e6eaf1", SURF = DARK ? "#1c2b47" : "#ffffff";
+const ACCENT = DARK ? "#7aa2e3" : "#1d3461", WARM = DARK ? "#e9876b" : "#a8452a";
 let TIP = null;
 function tipShow(e, text) {
   if (!TIP) { TIP = el("div", { class: "tip", role: "tooltip" }); document.body.append(TIP); }
@@ -346,7 +352,7 @@ function poolDonut(pool) {
   const parts = ["A", "B", "C"].map(g => ({ g, v: pool.supply[g] || 0 })).filter(p => p.v > 0);
   const tot = parts.reduce((a, p) => a + p.v, 0);
   const g = svg("svg", { viewBox: `0 0 ${S} ${S}`, class: "donut", role: "img", "aria-label": `Pool: ${kg(tot)}, by grade` });
-  g.append(svg("circle", { cx: c, cy: c, r: (R + r) / 2, fill: "none", stroke: "#1a263f", "stroke-width": R - r }));
+  g.append(svg("circle", { cx: c, cy: c, r: (R + r) / 2, fill: "none", stroke: (DARK ? "#22324f" : "#eef1f6"), "stroke-width": R - r }));
   let a0 = -Math.PI / 2;
   const P = (a, rad) => [c + rad * Math.cos(a), c + rad * Math.sin(a)];
   for (const p of parts) {
@@ -400,7 +406,7 @@ function supplyDemand(pool) {
     g.append(svg("g", { "data-tip": tip },
       svg("rect", { x: 0, y: y - 6, width: W, height: rowH - 4, fill: "transparent" }),
       svg("text", { x: 0, y: y + 15, "font-size": 14, fill: INK, "font-weight": 600 }, "Grade " + r.g),
-      svg("rect", { x: L, y: y + 2, width: W - L - R, height: 18, rx: 4, fill: "#1a263f" }),
+      svg("rect", { x: L, y: y + 2, width: W - L - R, height: 18, rx: 4, fill: (DARK ? "#22324f" : "#eef1f6") }),
       svg("path", { d: barPath(L, y + 2, x(r.s) - L, 18), fill: GC[r.g] }),
       r.d ? svg("g", {}, svg("line", { x1: x(r.d), x2: x(r.d), y1: y - 3, y2: y + 25, stroke: INK, "stroke-width": 2.5, "stroke-linecap": "round" })) : null,
       svg("text", { x: W - R + 10, y: y + 10, "font-size": 13, fill: INK, "font-weight": 600 }, kg(r.s)),
@@ -1199,12 +1205,18 @@ async function setPhones() {
     el("ol", { class: "small" }, el("li", {}, "Install the Dure Relay app on the phone and open it once."), el("li", {}, "Turn on USB debugging and plug the phone into this laptop."),
       el("li", {}, `Double-click "Pair ${ch} phone" in the Dure folder of the Start menu.`)))));
 }
+function themePanel() {
+  const pick = async (t) => { try { localStorage.setItem("dure-theme", t); } catch (e) { } await api("/api/theme", { theme: t }).catch(() => { }); location.reload(); };
+  return panel("Appearance", "this computer only", el("div", { class: "seg", role: "group" },
+    el("button", { "aria-pressed": String(DARK), onclick: () => pick("dark") }, "Dark"),
+    el("button", { "aria-pressed": String(!DARK), onclick: () => pick("light") }, "Light")));
+}
 async function setAccounts() {
   const users = await api("/api/users");
   const cur = el("input", { type: "password", maxlength: 128, required: true, autocomplete: "current-password" });
   const nw = el("input", { type: "password", minlength: 12, maxlength: 128, required: true, autocomplete: "new-password" });
   const un = el("input", { maxlength: 32, required: true }), up = el("input", { type: "password", minlength: 12, maxlength: 128, required: true });
-  return el("div", { class: "grid2" },
+  return el("div", { class: "grid2" }, themePanel(),
     panel("Operator accounts", "", table([{ h: "User", f: u => u.username }, { h: "Role", f: u => u.role }, { h: "Since", f: u => u.created_at }], users),
       el("form", { class: "form", onsubmit: async (e) => { e.preventDefault(); await act(() => api("/api/users", { username: un.value.trim(), password: up.value }), "Operator added"); up.value = ""; } },
         el("label", {}, "New operator", un), el("label", {}, "Password (12+)", up), el("button", { type: "submit" }, "Add"))),

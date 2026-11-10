@@ -356,7 +356,7 @@ svg text { font-family: var(--body); }
 /* week agenda */
 .agenda { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .aday { background: var(--line2); border-radius: 10px; padding: 8px 8px 10px; min-height: 150px; display: flex; flex-direction: column; gap: 5px; }
-.aday.today { background: var(--line2); box-shadow: inset 0 0 0 1.5px var(--leaf); }
+.aday.today { background: #e3e9f5; box-shadow: inset 0 0 0 1.5px var(--leaf); }
 .aday.past .dname { color: var(--muted); }
 .dname { font-weight: 700; font-size: 13px; color: var(--ink); display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px; }
 .tag-today { font-size: 10.5px; font-weight: 700; color: #fff; background: var(--leaf); border-radius: 999px; padding: 1px 7px; }
@@ -377,34 +377,34 @@ svg text { font-family: var(--body); }
 
 
 /* ---------------------------------------------------------------- dark navy theme */
-:root {
+html[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0b1426; --paper: #121d33; --ink: #e6ecf5; --ink2: #b4c0d4; --muted: #8a97ad; --line: #24324d; --line2: #1a263f;
+  --bg: #152238; --paper: #1c2b47; --ink: #e6ecf5; --ink2: #b4c0d4; --muted: #8a97ad; --line: #2e3f5e; --line2: #22324f;
   --leaf: #7aa2e3; --leaf2: #1b2b4a; --leafd: #a9c3ef; --sky: #7aa2e3; --sky2: #1b2b4a;
   --cherry: #e9876b; --cherry2: #3b211d; --amber: #e3ad55; --amber2: #33281a; --green: #74c389; --green2: #16301f;
   --parch2: #33291a; --shadow: 0 1px 2px rgba(0,0,0,.35), 0 0 0 1px rgba(255,255,255,.02);
 }
-html, body { background: var(--bg); color: var(--ink); }
-.top { background: #0e1830; border-bottom: 1px solid var(--line); }
-.top .nav a { color: var(--ink2); } .top .nav a:hover { background: rgba(255,255,255,.06); }
-.top .nav a[aria-current="page"] { background: var(--leaf); color: #0b1426; }
-input, select, textarea { background: #0e1830; border-color: var(--line); color: var(--ink); }
-button { background: #1c2a45; border-color: var(--line); color: var(--ink); }
-button:hover { background: #24365a; }
-button.primary, .task button.primary { background: var(--cherry); border-color: var(--cherry); color: #1a0d09; }
-button.ghost { background: transparent; color: var(--ink2); }
-.clock, .speed, .switch { background: #0e1830; border-color: var(--line); }
-.speed button[aria-pressed="true"], .switch button[aria-pressed="true"] { background: var(--leaf); color: #0b1426; }
-.aday { background: #0f1a2f; } .aday.today { background: #17284a; box-shadow: inset 0 0 0 1.5px var(--leaf); }
-.aitem { background: var(--paper); } .tag-today { background: var(--leaf); color: #0b1426; }
-th { background: #16223b; color: var(--ink2); }
-.tip { background: #e6ecf5; color: #0b1426; }
-.tag.good { color: var(--green); } .tag.warn { color: var(--amber); } .tag.bad, .tag.blocked { color: var(--cherry); }
-.delta.up { color: var(--green); } .delta.down { color: var(--cherry); }
-.scrim { background: rgba(0,0,0,.55); }
-.switch button[aria-pressed="true"].sim, .switch button[aria-pressed="true"].live { background: var(--leaf); color: #0b1426; }
-.pausebtn { background: transparent; color: var(--cherry); border-color: var(--cherry); }
-.seg button[aria-pressed="true"], .speed button[aria-pressed="true"] { background: var(--leaf); color: #0b1426; }
-.msg.dure .bub { background: #2a4a85; color: #f1f5fc; }
-.msg.them .bub { background: #1f2c47; color: var(--ink); }
-.pausebtn[aria-pressed="true"] { background: var(--cherry); color: #1a0d09; }
+html[data-theme="dark"] html, html[data-theme="dark"] body { background: var(--bg); color: var(--ink); }
+html[data-theme="dark"] .top { background: #182740; border-bottom: 1px solid var(--line); }
+html[data-theme="dark"] .top .nav a { color: var(--ink2); } html[data-theme="dark"] .top .nav a:hover { background: rgba(255,255,255,.06); }
+html[data-theme="dark"] .top .nav a[aria-current="page"] { background: var(--leaf); color: #152238; }
+html[data-theme="dark"] input, html[data-theme="dark"] select, html[data-theme="dark"] textarea { background: #182740; border-color: var(--line); color: var(--ink); }
+html[data-theme="dark"] button { background: #25365a; border-color: var(--line); color: var(--ink); }
+html[data-theme="dark"] button:hover { background: #2d4269; }
+html[data-theme="dark"] button.primary, html[data-theme="dark"] .task button.primary { background: var(--cherry); border-color: var(--cherry); color: #1a0d09; }
+html[data-theme="dark"] button.ghost { background: transparent; color: var(--ink2); }
+html[data-theme="dark"] .clock, html[data-theme="dark"] .speed, html[data-theme="dark"] .switch { background: #182740; border-color: var(--line); }
+html[data-theme="dark"] .speed button[aria-pressed="true"], html[data-theme="dark"] .switch button[aria-pressed="true"] { background: var(--leaf); color: #152238; }
+html[data-theme="dark"] .aday { background: #1a2942; } html[data-theme="dark"] .aday.today { background: #22375e; box-shadow: inset 0 0 0 1.5px var(--leaf); }
+html[data-theme="dark"] .aitem { background: var(--paper); } html[data-theme="dark"] .tag-today { background: var(--leaf); color: #152238; }
+html[data-theme="dark"] th { background: #1f2f4c; color: var(--ink2); }
+html[data-theme="dark"] .tip { background: #e6ecf5; color: #152238; }
+html[data-theme="dark"] .tag.good { color: var(--green); } html[data-theme="dark"] .tag.warn { color: var(--amber); } html[data-theme="dark"] .tag.bad, html[data-theme="dark"] .tag.blocked { color: var(--cherry); }
+html[data-theme="dark"] .delta.up { color: var(--green); } html[data-theme="dark"] .delta.down { color: var(--cherry); }
+html[data-theme="dark"] .scrim { background: rgba(0,0,0,.55); }
+html[data-theme="dark"] .switch button[aria-pressed="true"].sim, html[data-theme="dark"] .switch button[aria-pressed="true"].live { background: var(--leaf); color: #152238; }
+html[data-theme="dark"] .pausebtn { background: transparent; color: var(--cherry); border-color: var(--cherry); }
+html[data-theme="dark"] .seg button[aria-pressed="true"], html[data-theme="dark"] .speed button[aria-pressed="true"] { background: var(--leaf); color: #152238; }
+html[data-theme="dark"] .msg.dure .bub { background: #34589a; color: #f1f5fc; }
+html[data-theme="dark"] .msg.them .bub { background: #28395a; color: var(--ink); }
+html[data-theme="dark"] .pausebtn[aria-pressed="true"] { background: var(--cherry); color: #1a0d09; }

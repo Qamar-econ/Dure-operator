@@ -520,3 +520,11 @@ def test_test_phone_needs_its_secret_and_simulation(tmp_path):
     rt2, c2, _ = make(tmp_path / "live", sim=False)
     rt2.settings.testphone = {"serial": "emulator-5554", "token": "x" * 48}
     assert c2.get("/api/testphone/people", headers=h).status_code == 404
+
+
+def test_theme_choice_is_saved(tmp_path):
+    rt, c, _ = make(tmp_path)
+    csrf = login(c)
+    assert c.post("/api/theme", json={"theme": "light"}, headers={"x-csrf": csrf}).status_code == 200
+    assert c.get("/api/state").json()["theme"] == "light"
+    assert c.post("/api/theme", json={"theme": "pink"}, headers={"x-csrf": csrf}).status_code == 422
