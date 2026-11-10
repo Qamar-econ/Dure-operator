@@ -1348,7 +1348,7 @@ class Market:
         for a in self.db.q("SELECT * FROM allocations WHERE auction_id=? AND book=? AND dropped=0 AND confirmed=0",
                            (au["id"], book)):
             self.send_to(a["buyer_id"], f"You won: {self.auction_label(au)}, {book.replace('premium-', 'grade ').replace('blended', 'mixed lot')}\n"
-                                        f"{a['kg']:,.0f} kg at {money(a['price'])}/kg\nReply OK #PIN within {mins} min to confirm "
+                                        f"{a['kg']:,.0f} kg at {money(a['price'])}/kg (delivery within ±10%, you pay for the kg delivered and checked)\nReply OK #PIN within {mins} min to confirm "
                                         f"(or CONFIRM {self.auction_label(au)} #PIN).")
 
     def resolve_reserve(self, auction_id: int, book: str, accept: bool) -> None:
@@ -1452,7 +1452,7 @@ class Market:
             lots.sort(key=lambda l: (_fits(l), -(l["risk"] or 0), l["id"]))
             cum, chosen = 0.0, []
             for l in lots:
-                if allocs and cum + l["kg"] <= sold * 1.05:
+                if allocs and cum + l["kg"] <= sold * 1.10:     # within the buyers' ±10% delivery tolerance
                     chosen.append(l); cum += l["kg"]
             wavg = (sum(weights[l["prelim_grade"]] * l["kg"] for l in chosen) / cum) if cum else 1.0
             meta["books"][book]["wavg"] = wavg
