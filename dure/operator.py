@@ -24,6 +24,8 @@ class Operator:
         self.m = market
         self.brain = brain or Brain(None)
         market.operator = self
+        from .brain import Brain as Conductor
+        self.conductor = Conductor(self)          # the Dure Mind: acts alone only when safe, else hands over
         self._last_brain_hour: str | None = None
 
     # ------------------------------------------------------------------ logging & approvals
@@ -108,6 +110,12 @@ class Operator:
         elif act == "approve_auction_plan":
             if approve:
                 self.m.approve_plan(p["auction_id"], note or "operator")
+        elif act == "review_photo":
+            if approve:
+                for c in p.get("lots", []):
+                    l = self.m.lot(c)
+                    if l:
+                        self.m.rep(l["farmer_id"], "photo_reuse", -5, c)
         elif act == "review_competition":
             if approve:
                 for b in self.m.db.q("SELECT DISTINCT buyer_id FROM bids WHERE auction_id=?", (p["auction_id"],)):
@@ -117,6 +125,11 @@ class Operator:
                 self._do("early_auction", {})
             else:
                 self.m.db.set_flag("early_rejected_week", w["id"], self.m.nows())
+        elif approve and act in ("express_auction", "send_storage_advice", "send_vote_reminder", "open_main_auction"):
+            v = check(self.m, act, p)                 # handed over by the brain: the guardrails check again before acting
+            if v.level != "blocked":
+                self._do(act, v.params or p)
+                self.log("operator", act, v.params or p, "approved after the Dure Mind asked", v.level, True)
         return "approved" if approve else "rejected"
 
     # ------------------------------------------------------------------ state for the policies
@@ -255,8 +268,38 @@ class Operator:
         self.money_tick()
         self.surveillance()
 
+    def anomalies(self) -> None:
+        """Dure Mind's watch on the farmer side: each signal goes to a person once, never acted on alone."""
+        m, db = self.m, self.m.db
+        hour = m.now.strftime("%Y-%m-%d %H")
+        if db.flag("anom_hour") == hour:
+            return                                  # once an hour is plenty
+        db.set_flag("anom_hour", hour, m.nows())
+        rows = db.q("SELECT l.code, l.photo_hash, p.farmer_code, p.id pid FROM lots l JOIN participants p ON p.id=l.farmer_id "
+                    "WHERE l.photo_hash IS NOT NULL ORDER BY l.id DESC LIMIT 400")
+        seen: dict = {}
+        for r in rows:
+            for h, prev in seen.items():
+                if prev["code"] != r["code"] and bin(int(h, 16) ^ int(r["photo_hash"], 16)).count("1") <= 4:
+                    key = f"anom:photo:{min(prev['code'], r['code'])}:{max(prev['code'], r['code'])}"
+                    if not db.flag(key):
+                        db.set_flag(key, True, m.nows())
+                        self.request_approval("review_photo", {"lots": [prev["code"], r["code"]]},
+                            f"The photos for {prev['code']} ({prev['farmer_code']}) and {r['code']} ({r['farmer_code']}) look "
+                            f"like the same picture. Check both lots at intake; approve to note it on the farmers' records.", "brain")
+                    break
+            seen.setdefault(r["photo_hash"], r)
+        for f in db.q("SELECT p.id, p.farmer_code, COUNT(*) n, SUM(CASE WHEN l.photo_grade < l.final_grade THEN 1 ELSE 0 END) up "
+                      "FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.photo_grade IS NOT NULL AND l.final_grade IS NOT NULL "
+                      "GROUP BY p.id HAVING n >= 3"):
+            if f["up"] >= 3 and f["up"] / f["n"] >= 0.6 and not db.flag(f"anom:upgrade:{f['id']}:{f['up']}"):
+                db.set_flag(f"anom:upgrade:{f['id']}:{f['up']}", True, m.nows())
+                m.alert(f"Dure Mind: {f['farmer_code']}'s photos looked better than the hand check {f['up']} of {f['n']} times. "
+                        f"Ask the inspector to look closely at this farmer's next lot.", "warn")
+
     def surveillance(self) -> None:
         """Market surveillance: signs of buyers colluding or one buyer dominating go to a person."""
+        self.anomalies()
         m, db = self.m, self.m.db
         for au in db.q("SELECT * FROM auctions WHERE status IN ('confirm','vote','done') ORDER BY id DESC LIMIT 3"):
             if db.flag(f"surv:{au['id']}"):
@@ -358,6 +401,12 @@ class Operator:
             return "blocked"
         if v.level == "approve":
             self.request_approval(action, v.params or params, reason, source)
+            return "approve"
+        level, reason = self.conductor.gate(action, v.params or params, v.level, reason, state)
+        if level == "blocked":
+            return "blocked"
+        if level == "approve":
+            self.request_approval(action, v.params or params, reason, "brain")
             return "approve"
         self._do(action, v.params or params)
         self.log(source, action, v.params or params, reason, v.level, True, state=state)

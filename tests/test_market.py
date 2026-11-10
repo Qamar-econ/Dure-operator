@@ -236,7 +236,11 @@ def test_rain_triggers_storage_advice_and_express_auction():
     rt.db.set_flag("rain_forecast", True, m.nows())
     advance_to(rt, clock, clock.now() + timedelta(hours=4))
     acts = {d["action"] for d in rt.db.q("SELECT action FROM decisions WHERE executed=1")}
-    assert "send_storage_advice" in acts and "express_auction" in acts
+    assert "send_storage_advice" in acts
+    # a new market has no auction history: the brain hands the express deal to a person instead of opening it alone
+    task = rt.db.one("SELECT * FROM approvals WHERE action='express_auction' AND status='pending'")
+    assert task and "Dure brain asks first" in task["reason"]
+    rt.operator.resolve(task["id"], True)
     assert rt.db.one("SELECT * FROM auctions WHERE kind='express'")
     assert any("dry it more" in t for t in gw.inbox_of["+2609720000"])
 
@@ -466,6 +470,9 @@ def test_express_lots_are_picked_up_the_next_day():
         say(rt, gw, f"+26097400{i:04d}", "10 bags still drying"); say(rt, gw, f"+26097400{i:04d}", "OK")
     rt.db.set_flag("rain_forecast", True, m.nows())
     advance_to(rt, clock, clock.now() + timedelta(hours=3))
+    task = rt.db.one("SELECT * FROM approvals WHERE action='express_auction' AND status='pending'")
+    if task:                                   # new market: the brain asks first
+        rt.operator.resolve(task["id"], True)
     au = rt.db.one("SELECT * FROM auctions WHERE kind='express'")
     assert au
     say(rt, gw, "+260961000001", f"BID BLEND 9 1500 #{pin}", "buy")

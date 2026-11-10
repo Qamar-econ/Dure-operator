@@ -25,6 +25,7 @@ ACTIONS: dict[str, dict] = {
     "award_truck_over_cap": {"level": "approve", "params": {}, "desc": "Award a truck job above the transport cap."},
     "apply_quality_penalty": {"level": "approve", "params": {}, "desc": "Apply the graduated quality penalty to a farmer."},
     "resolve_dispute":      {"level": "approve", "params": {}, "desc": "Order a re-test of the sealed sample."},
+    "review_photo":         {"level": "approve", "params": {}, "desc": "Two lots were sent with what looks like the same photo."},
     "approve_auction_plan": {"level": "approve", "params": {}, "desc": "Review the products and starting prices before bidding opens."},
 }
 

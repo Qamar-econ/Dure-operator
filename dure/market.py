@@ -446,6 +446,13 @@ class Market:
         if not self.grader or not self.grader.available:
             raise ValueError("photo grader not loaded (see the AI page)")
         res = self.grader.grade_bytes(data)          # validates size and format before decoding
+        try:                                         # 64-bit perceptual hash: the same photo sent for two lots
+            im = self.grader.open_image(data).convert("L").resize((9, 8))
+            px = list(im.getdata())
+            ph = format(sum(1 << i for i in range(64) if px[(i // 8) * 9 + i % 8] > px[(i // 8) * 9 + i % 8 + 1]), "016x")
+            self.db.x("UPDATE lots SET photo_hash=? WHERE id=?", (ph, l["id"]))
+        except Exception:
+            pass
         fname = None
         if self.photo_dir:
             self.photo_dir.mkdir(parents=True, exist_ok=True)
@@ -1095,6 +1102,8 @@ class Market:
                   (aid, self.nows(), *ids))
         plan = self.assign_pools(ids, w["id"])
         plan["start"] = self.start_prices(aid, plan)
+        if getattr(self, "operator", None):
+            plan["brain"] = self.operator.conductor.plan_confidence(plan)
         self.db.x("UPDATE auctions SET plan=? WHERE id=?", (json.dumps(plan), aid))
         self.db.x("UPDATE weeks SET reserve=? WHERE id=?", (json.dumps(self.reserve()), w["id"]))
         if kind == "main":
@@ -1102,8 +1111,10 @@ class Market:
         if planned:
             self.operator.request_approval("approve_auction_plan", {"auction_id": aid},
                                            f"{self.auction_label(self.db.one('SELECT * FROM auctions WHERE id=?', (aid,)))}: Dure has "
-                                           f"designed the products and starting prices. Review and adjust them before "
-                                           f"{opens:%a %H:%M}; if nobody does, bidding opens with Dure's plan.")
+                                           f"designed the products and starting prices (confidence: {plan.get('brain', {}).get('level', 'n/a')}"
+                                           + "".join(f"; {r}" for r in plan.get('brain', {}).get('reasons', [])[:2])
+                                           + f"). Review and adjust them before {opens:%a %H:%M}; if nobody does, "
+                                           f"bidding opens with Dure's plan.")
             for l in lots:
                 self.send_to(l["farmer_id"], f"The pool is closed. {l['code']} goes to auction {opens:%a %H:%M}. "
                                              f"I'll text you the price.")
@@ -1213,7 +1224,7 @@ class Market:
                         "WHERE d.week_id=? AND d.kg>0 ORDER BY p.name", (au["week_id"],))
         return {"id": aid, "label": self.auction_label(au), "status": au["status"], "opens_at": au["opens_at"],
                 "approved_by": au["approved_by"], "approved_at": au["approved_at"], "books": books, "plan": plan.get("books", {}),
-                "start": plan.get("start", {}), "movable": movable, "requests": dem, "total_kg": sum(l["kg"] for l in lots),
+                "start": plan.get("start", {}), "brain": plan.get("brain"), "movable": movable, "requests": dem, "total_kg": sum(l["kg"] for l in lots),
                 "min_book_kg": self.s.guardrails.min_book_kg, "edited": plan.get("edited")}
 
     def edit_plan(self, aid: int, targets: dict, starts: dict, by: str) -> dict:

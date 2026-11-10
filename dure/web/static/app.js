@@ -649,8 +649,20 @@ function sayNow(h) {
   if (ph === "postponed") return "This week's auction was postponed. Offers stay in the pool for next week.";
   return "This week's market is closed. The next one opens on Monday.";
 }
+function brainPanel(b) {
+  const row = (d, kind) => el("li", {}, el("b", {}, d.label), el("span", { class: "muted small" }, ` ${dayhm(d.created_at)}`),
+    el("div", { class: "small" }, (d.reason || "").slice(0, 160)));
+  return el("section", { class: "brain" },
+    el("div", { class: "rail-head" }, el("h3", {}, "Dure Mind"),
+      el("span", { class: "muted small" }, b.planner_ready ? `learned ${b.buyers_known} buyers from ${b.learned_deals} deals` : "learning: rules decide until 2 deals")),
+    el("p", { class: "small muted" }, "Acts alone only on low-risk steps it is sure about; money, doubt and anything new come to you, with its reasons."),
+    b.handed.length ? [el("h4", {}, `Handed to you (${b.handed.length})`), el("ul", {}, b.handed.slice(0, 3).map(d => row(d)))] : null,
+    b.done.length ? [el("h4", {}, "Done on its own"), el("ul", {}, b.done.slice(0, 4).map(d => row(d)))] : null,
+    b.trust.length ? [el("h4", {}, "How often you agreed"), el("ul", { class: "trust" }, b.trust.map(t => el("li", {},
+      `${t.action}: ${t.approved} of last ${t.n} approved`, t.suggest ? el("span", { class: "tag good" }, "could be automated") : null)))] : null);
+}
 const PAGES_today = async function () {
-  const h = await api("/api/home");
+  const [h, brain] = await Promise.all([api("/api/home"), api("/api/brain").catch(() => null)]);
   const cal = h.calendar, pool = h.pool;
   const tw = h.trends.weeks;
   const lastPrice = [...tw].reverse().find(w => w.avg_price);
@@ -684,6 +696,7 @@ const PAGES_today = async function () {
     el("div", { class: "rail-head" }, el("h3", {}, "Needs you"), el("span", { class: "muted small" }, h.tasks.length ? `${ST.tasks} waiting` : "")),
     h.tasks.length ? h.tasks.map(t => taskCard(t, true)) : el("div", { class: "empty-rail" }, "Nothing waits for you. Dure will put decisions here."),
     ST.tasks > h.tasks.length ? el("a", { href: "#/today/tasks", onclick: (e) => { e.preventDefault(); openTasks(); } }, `See all ${ST.tasks}`) : null,
+    brain ? brainPanel(brain) : null,
     h.alerts.length ? el("div", { id: "alerts" }, el("h3", {}, "Alerts"), el("div", { class: "stack" }, h.alerts.slice(0, 6).map(a => el("div", { class: "alert " + a.level }, a.text))),
       el("button", { class: "ghost small", onclick: () => act(() => api("/api/alerts/seen", {}), "Cleared") }, "Mark all as seen")) : null,
     el("div", {}, el("h3", {}, "What Dure did"), journal(h.journal)));
@@ -841,6 +854,9 @@ async function planEditor(aid) {
           el("h4", {}, BOOKNAME(b)), el("div", { class: "small muted" }, `${bk.lots} lots`),
           el("div", { class: "chips" }, tag(fit[0], fit[1]), tag(`${st.buyers || 0} buyer${st.buyers === 1 ? "" : "s"}, ${st.competition || "no"} competition`, st.competition === "weak" ? "warn" : ""),
             st.accept_share !== null && st.accept_share !== undefined ? tag(`${Math.round(st.accept_share * 100)}% of kg asked at or under fair`, st.accept_share >= 0.7 ? "good" : "warn") : null))),
+        st.ai ? el("div", { class: "aifc small" }, el("b", {}, "AI forecast: "),
+          `clears about ${money(st.ai.p50)} (likely ${money(st.ai.p10)}-${money(st.ai.p90)}), ${st.ai.bidders} bidders, ${Math.round(st.ai.p_fair * 100)}% chance of reaching fair, about ${kg(st.ai.sold_kg)} sold.`,
+          st.rule_price ? el("span", { class: "muted" }, ` Rules alone would open at ${money(st.rule_price)}.`) : null) : null,
         kgCtl, st.fair ? bandSlider(st, (p) => save({}, { [b]: p })) : el("p", { class: "small muted" }, "No price estimate yet for this product."),
         el("div", { class: "why small" }, el("b", {}, "Why: "), [pl.reason, st.why].filter(Boolean).join("; ")));
     });
@@ -853,6 +869,7 @@ async function planEditor(aid) {
           el("div", { class: "small muted" }, done ? `Approved by ${v.approved_by}. Bidding opens ${dayhm(v.opens_at)}.`
             : `Dure's proposal${v.edited ? `, changed by ${v.edited.by}` : ""}. Adjust if needed and approve before ${dayhm(v.opens_at)}; otherwise bidding opens with this plan.`)),
         el("div", { class: "row" }, done ? tag("approved", "good") : el("button", { class: "primary", onclick: () => act(() => api(`/api/deals/${aid}/plan/approve`, {}), "Plan approved", () => render(false)) }, "Approve plan"))),
+      v.brain ? el("div", { class: "pconf " + v.brain.level }, el("b", {}, `Dure's confidence: ${v.brain.level}. `), v.brain.reasons.join("; ") + ".") : null,
       el("div", { class: "pgrid" }, cards),
       panel("What buyers asked for", "this week's survey answers", reqs));
   }

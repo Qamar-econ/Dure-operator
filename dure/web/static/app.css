@@ -476,3 +476,11 @@ html[data-theme="dark"] .pausebtn[aria-pressed="true"] { background: var(--cherr
 .bhead { font-size: 21px; line-height: 1.35; font-weight: 600; margin: 4px 0 6px; max-width: 70ch; }
 .bdoc ul { margin: 0; padding-left: 18px; max-width: 90ch; } .bdoc li { margin-bottom: 7px; line-height: 1.45; }
 .bdoc a.rows { cursor: pointer; font-size: 12.5px; } .bdoc .ck { color: var(--green); font-size: 12px; }
+
+/* Dure Mind */
+.brain { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--paper); box-shadow: var(--shadow); margin-bottom: 14px; }
+.brain h4 { margin: 10px 0 4px; font-size: 13.5px; } .brain ul { margin: 0; padding-left: 16px; } .brain li { margin-bottom: 6px; }
+.brain .trust .tag { margin-left: 6px; }
+.pconf { border-radius: 10px; padding: 10px 14px; border: 1px solid var(--line); background: var(--paper); }
+.pconf.low { border-color: var(--amber, #d0951c); } .pconf.high { border-color: var(--green, #3a8a4c); }
+.aifc { background: var(--line2, rgba(127,127,127,.08)); border-radius: 8px; padding: 8px 10px; }

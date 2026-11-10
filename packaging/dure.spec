@@ -3,7 +3,7 @@
 from PyInstaller.utils.hooks import collect_all, collect_data_files
 
 datas = collect_data_files("dure", includes=["web/static/*", "ai/*.json", "ai/samples/*.jpg", "icon.png"])
-binaries, hiddenimports = [], ["uvicorn.logging", "uvicorn.loops.auto", "uvicorn.protocols.http.auto",
+binaries, hiddenimports = [], ["dure.brain", "dure.ai.planner", "dure.web.xlsx", "uvicorn.logging", "uvicorn.loops.auto", "uvicorn.protocols.http.auto",
                                "uvicorn.lifespan.on", "clr", "webview.platforms.winforms",
                                "webview.platforms.edgechromium"]
 import importlib.util

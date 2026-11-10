@@ -226,7 +226,8 @@ class DB:
                  ("participants", "address", "TEXT"),
                  ("participants", "verified", "INTEGER NOT NULL DEFAULT 1"),   # 0 = registered by SMS, not yet checked
                  ("participants", "subscription_until", "TEXT"),
-                 ("auctions", "opens_at", "TEXT"),             # main auction: bidding opens (after the plan review)
+                 ("auctions", "opens_at", "TEXT"),
+                 ("lots", "photo_hash", "TEXT"),               # perceptual hash: catches one photo reused for many lots             # main auction: bidding opens (after the plan review)
                  ("auctions", "approved_by", "TEXT"),          # who approved the auction plan
                  ("auctions", "approved_at", "TEXT")]   # buyers: monthly service fee paid until                # product plan: which books, why (json)
         with self.lock:

@@ -27,16 +27,16 @@ TASK_KIND = {
     "postpone_week": ("market", "Postpone the auction"), "early_auction": ("market", "Early auction"),
     "pay_farmers": ("money", "Pay farmers"), "pay_drivers": ("money", "Pay drivers"), "refund_buyer": ("money", "Refund buyer"),
     "buyer_not_prepaid": ("money", "Buyer has not prepaid"), "verify_farmer": ("people", "New farmer"),
-    "review_competition": ("market", "Check competition"), "express_auction": ("market", "Express auction"),
+    "review_competition": ("market", "Check competition"), "review_photo": ("quality", "Same photo twice"), "express_auction": ("market", "Express auction"),
     "approve_auction_plan": ("market", "Auction plan"),
 }
 APPROVE_LABEL = {"pay_farmers": "Pay now", "pay_drivers": "Pay now", "refund_buyer": "Refund", "verify_farmer": "Approve farmer",
                  "buyer_not_prepaid": "Allow on credit", "accept_below_reserve": "Accept price",
                  "award_truck_over_cap": "Book truck", "apply_quality_penalty": "Apply penalty",
                  "resolve_dispute": "Order re-test", "postpone_week": "Postpone", "early_auction": "Open auction",
-                 "review_competition": "Note on record", "approve_auction_plan": "Approve plan"}
+                 "review_competition": "Note on record", "review_photo": "Note on record", "approve_auction_plan": "Approve plan"}
 REJECT_LABEL = {"buyer_not_prepaid": "Drop buyer", "verify_farmer": "Refuse", "accept_below_reserve": "Refuse price",
-                "resolve_dispute": "Keep result", "review_competition": "Normal", "pay_farmers": "Not yet",
+                "resolve_dispute": "Keep result", "review_competition": "Normal", "review_photo": "Different photos", "pay_farmers": "Not yet",
                 "pay_drivers": "Not yet", "refund_buyer": "Not yet", "approve_auction_plan": "Review"}
 
 
@@ -359,6 +359,10 @@ def register(app, ctx: dict) -> None:
         audit(s["username"], "export", {"tab": "workbook"})
         return Response(workbook(sheets), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": 'attachment; filename="dure-registry.xlsx"'})
+
+    @app.get("/api/brain")
+    def brain_feed(s=Depends(session)):
+        return op.conductor.feed()
 
     @app.get("/api/brief")
     def brief_(s=Depends(session)):
