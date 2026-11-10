@@ -1013,6 +1013,9 @@ class Market:
                             (lid,)) for lid in lot_ids]
         wid = week_id or (lots[0]["week_id"] if lots else None)
         demand = self.demand_by_grade(wid) if wid else {}
+        pl = self.planner() if wid else None
+        if pl and pl.ready and demand:      # what buyers will really take, from their record, not only what they said
+            demand = pl.effective_demand(wid)
         surveyed = bool(demand)
         pool = {l["id"]: "blended" for l in lots}
         plan = {"surveyed": surveyed, "books": {}}
@@ -1021,7 +1024,8 @@ class Market:
                           key=lambda l: (-l["rep"], l["id"]))
             sup = sum(l["kg"] for l in prem)
             dem = (demand.get(gr) or {}).get("kg", 0)
-            book = {"supply_kg": sup, "demand_kg": dem, "buyers": (demand.get(gr) or {}).get("buyers", 0),
+            book = {"supply_kg": sup, "demand_kg": dem, "stated_kg": (demand.get(gr) or {}).get("stated_kg"),
+                    "buyers": (demand.get(gr) or {}).get("buyers", 0),
                     "top_price": (demand.get(gr) or {}).get("top_price")}
             if not prem:
                 continue
@@ -1176,7 +1180,22 @@ class Market:
                          "accept_share": round(accept / kg, 2) if kg else None,
                          "why": f"fair {money(fair)}" + (f", farmers' middle ask {money(ask_mid)}" if ask_mid else ", no asks")
                                 + (f", {out_n} outlier ask(s) left out" if out_n else "") + f", {comp} competition"}
+            pl = self.planner()
+            if pl.ready:                    # learned buyers + simulated auction decide the opening price, inside the bounds
+                fc = pl.forecast(book, fair, kg, seed=aid)
+                if fc.get("p_sale"):
+                    ai_start, ai_why = pl.opening_price(fair, fc, ask_mid)
+                    o = out[book]
+                    o.update(rule_price=o["price"], price=ai_start, ai=fc, by="Dure AI",
+                             why=ai_why + "; " + o["why"],
+                             accept_share=round((sum(k for p_, k in asks if p_ <= fc["p50"]) +
+                                                 sum(l["kg"] for l in lots if not l["ask_price"])) / kg, 2) if kg else None)
         return out
+
+    def planner(self):
+        """Learned buyer behaviour, refitted from the market's own history each time a plan is drafted."""
+        from .ai.planner import Planner
+        return Planner(self).fit()
 
     def plan_view(self, aid: int) -> dict:
         """Everything the plan review needs: products, their grade mix and kg, starting prices, demand, requests."""
