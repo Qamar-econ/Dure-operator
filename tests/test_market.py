@@ -541,3 +541,15 @@ def test_trucks_are_booked_from_the_driver_database():
     assert jobs and all(j["status"] in ("accepted", "picking", "delivered") for j in jobs)
     assert db.q("SELECT * FROM decisions WHERE action='auto_book_truck'")
     assert not db.q("SELECT * FROM truck_bids")          # booked directly, no open tender needed
+
+
+def test_credit_approval_is_not_asked_again():
+    from dure.sim import Simulator
+    s = Simulator(seed=7, db_path=":memory:")
+    s.rt.settings.trucks.auto_book = True
+    for _ in range(4 * 24 * 6):
+        s.step(15, operator=False)
+        for a in s.rt.db.q("SELECT id FROM approvals WHERE status='pending' AND action='buyer_not_prepaid'"):
+            s.rt.operator.resolve(a["id"], True)
+    rows = s.rt.db.q("SELECT params, COUNT(*) n FROM approvals WHERE action='buyer_not_prepaid' GROUP BY params")
+    assert rows and all(r["n"] == 1 for r in rows), rows

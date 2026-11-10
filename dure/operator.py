@@ -295,7 +295,10 @@ class Operator:
             w = db.one("SELECT * FROM weeks WHERE id=?", (au["week_id"],))
             due_by = m.times(w)["tender_close"] if au["kind"] == "main" else parse(au["round2_close"])
             for inv in invs:
-                if inv["status"] in ("unpaid", "deposit paid") and m.s.billing.prepay_before_pickup and m.now >= due_by:
+                credit_ok = db.val("SELECT 1 FROM approvals WHERE action='buyer_not_prepaid' AND status='approved' AND params=?",
+                                   (json.dumps({"auction_id": au["id"], "buyer_id": inv["buyer_id"]}, sort_keys=True),))
+                if inv["status"] in ("unpaid", "deposit paid") and m.s.billing.prepay_before_pickup and m.now >= due_by \
+                        and not credit_ok:      # once a person allowed credit, do not ask again for this buyer and deal
                     self.request_approval("buyer_not_prepaid", {"auction_id": au["id"], "buyer_id": inv["buyer_id"]},
                                           f"{inv['buyer']} has paid {money(inv['received'])} of {money(inv['total'])} for "
                                           f"{label}. Approve to let the pickup go ahead on credit; reject to drop the buyer "
