@@ -121,7 +121,7 @@ class ManualTruck(BaseModel):
 
 
 class AIMode(BaseModel):
-    brain_mode: Literal["off", "shadow", "active"]
+    brain_mode: Literal["off", "shadow"]
     brain_actions_enabled: list[str] = Field(default_factory=list, max_length=10)
 
 
@@ -547,6 +547,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
     @app.post("/api/ai")
     def ai_mode(body: AIMode, s=Depends(session), _l=Depends(write_lock)):
         from ..guardrails import BRAIN_ACTIONS
+        body.brain_actions_enabled = []          # nothing is handed to a language model to execute
         bad = [a for a in body.brain_actions_enabled if a not in BRAIN_ACTIONS]
         if bad:
             raise HTTPException(400, f"not brain actions: {bad}")

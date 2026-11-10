@@ -61,7 +61,7 @@ class Guardrails:
 class AIConfig:
     reader_model: str = ""                  # path to a GGUF file, empty = rules only
     brain_model: str = ""                   # path to a GGUF file, empty = rule policy only
-    brain_mode: str = "shadow"              # off | shadow | active
+    brain_mode: str = "shadow"              # off | shadow (a model only gives a logged second opinion)
     # In active mode only these actions may come from the brain; others stay rule-based.
     brain_actions_enabled: list = field(default_factory=list)
     reader_min_confidence: float = 0.6

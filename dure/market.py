@@ -722,7 +722,12 @@ class Market:
             self.send(ph, self.tr(p, "suspended", date=f"{parse(p['suspended_until']):%d %b}"))
             return
         offer = dict(state.get("offer", {}))
-        offer.update({k: v for k, v in it.fields.items() if k != "lot"})
+        new = {k: v for k, v in it.fields.items() if k != "lot"}
+        if "bags" in new and "kg" not in new:
+            offer.pop("kg", None)          # "make it 8 bags": the amount is now 8 bags, not the old kg
+        if "kg" in new and "bags" not in new:
+            offer.pop("bags", None)
+        offer.update(new)
         ref = self.reference_price()
         if offer.get("price") and ref and not (ref / 3 <= offer["price"] <= ref * 3):
             bad = offer.pop("price")
@@ -913,7 +918,16 @@ class Market:
             n = self.db.val("SELECT COUNT(*) FROM allocations WHERE buyer_id=? AND dropped=0", (p["id"],))
             self.send(ph, f"{w['label']} phase: {w['phase']}. Your awards so far: {n}.")
             return
-        self.send(ph, "Not understood. Reply HELP for buyer commands.")
+        text = state.get("_text", "") if isinstance(state, dict) else ""
+        if re.search(r"(?<![\d.])\$?\d+(?:\.\d+)?(?![\d.])", text) and not self.db.val(
+                "SELECT 1 FROM auctions WHERE status IN ('round1','round2')"):
+            nxt = self.times(w).get("bidding_open")
+            self.send(ph, "No auction is open for bids right now."
+                          + (f" The next one opens {nxt:%a %H:%M}; I'll text you the lots." if nxt and nxt > self.now else
+                             " I'll text you when the next one opens."))
+            return
+        self.send(ph, "Sorry, I didn't get that. To bid, reply with your price and PIN, e.g. '2.85 #PIN'. "
+                      "To say what you want this week: 'A 1000kg 3.10'. HELP for more.")
 
     def record_demand(self, p, items: list, text: str = "") -> None:
         """A buyer's answer to the demand survey. A new answer replaces the buyer's earlier one this week."""

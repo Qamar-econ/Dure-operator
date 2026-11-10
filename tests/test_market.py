@@ -327,7 +327,7 @@ def test_brain_in_shadow_mode_only_logs():
     assert rt.operator.shadow_score()["proposals"] >= 1
 
 
-def test_brain_in_active_mode_acts_through_guardrails():
+def test_a_language_model_never_acts_even_if_settings_ask_for_it():
     st = Settings(); st.ai.brain_mode = "active"; st.ai.brain_actions_enabled = ["send_storage_advice", "early_auction"]
     rt, clock, gw = small_market(st)
     m = rt.market
@@ -340,11 +340,7 @@ def test_brain_in_active_mode_acts_through_guardrails():
         {"action": "early_auction", "reason": "why not"}]}))
     rt.operator._last_brain_hour = None
     clock.advance(60); rt.step()
-    executed = rt.db.q("SELECT * FROM decisions WHERE source='brain' AND executed=1")
-    assert [d["action"] for d in executed] == ["send_storage_advice"]
-    # the early auction is refused: 300 kg is far below the minimum volume
-    assert rt.db.one("SELECT * FROM decisions WHERE source='brain' AND action='early_auction' AND verdict='blocked'")
-    assert not rt.db.one("SELECT * FROM approvals WHERE action='early_auction'")
+    assert not rt.db.q("SELECT * FROM decisions WHERE source='brain' AND executed=1")
     assert not rt.db.one("SELECT * FROM auctions")
 
 

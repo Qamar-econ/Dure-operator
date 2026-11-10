@@ -58,6 +58,9 @@ def english_amounts(text: str) -> str:
     """Write amounts in digits before reading: 'two hundred kg' -> '200 kg', 'half a ton' -> '500 kg',
     '1.5 bags' -> '75 kg' (bags of 50 kg). Everything else is left as the farmer wrote it."""
     t = text
+    # "3 dollars a kilo", "$3 per kg": the 'a' is 'per', not one kilo
+    t = re.sub(r"(?:(\d+(?:\.\d+)?)\s*(?:dollars?|usd|bucks)|\$\s*(\d+(?:\.\d+)?))\s+(?:a|an|per|each|for each|for a|for one)\s+"
+               r"(?:kilo|kilos|kg|kgs|kilogram|kilograms)\b", lambda m: f"${m.group(1) or m.group(2)}/kg", t, flags=re.I)
     t = re.sub(r"\bhalf (?:a )?(?:ton|tonne)\b", "500 kg", t, flags=re.I)
     t = re.sub(r"\b(?:a|one) (?:ton|tonne)\b", "1000 kg", t, flags=re.I)
     words = "|".join(sorted(_EN, key=len, reverse=True))
@@ -413,9 +416,9 @@ class Reader:
             f["any"] = True
         if p["q"] and "kg" not in f and "price" not in f and not h.get("any"):
             return Intent("question", {**f, "topics": p["q"]}, 0.9, parser)
-        if h.get("crop") == "other":
+        if h.get("crop") == "other" and rd.get("crop") == "other":     # only when the message names another crop
             return Intent("other_crop", f, 0.9, parser)
-        if "kg" in f or "price" in f or h.get("crop") == "coffee" or h.get("any"):
+        if "kg" in f or "bags" in f or "price" in f or h.get("crop") == "coffee" or h.get("any"):
             if lot:
                 f["lot"] = lot
             return Intent("sell", f, 0.9 if "kg" in f else 0.6, parser)

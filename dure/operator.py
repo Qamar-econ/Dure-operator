@@ -4,8 +4,7 @@ Each tick the rule policy proposes actions. Each hour the AI brain (if a model i
 proposes too. Depending on the brain mode:
   off     - rules only
   shadow  - rules act; the brain's proposals are logged and scored against the rules
-  active  - for actions listed in ai.brain_actions_enabled the brain's proposal is used,
-            everything else stays rule-based
+  (an "active" mode that let the model act was removed: decisions go through Dure Mind and people)
 Every proposal, from either source, passes the guardrails before anything happens.
 """
 from __future__ import annotations
@@ -259,10 +258,7 @@ class Operator:
                     self.log("brain", p["action"], p["params"], p["reason"], v.level, False, "shadow",
                              agreed=(key(p) in rule_keys) if p["action"] != "no_action" else not rule_keys, state=s)
                 self.m.db.set_flag("last_shadow_agreed", agreed, self.m.nows())
-            elif ai.brain_mode == "active":
-                enabled = set(ai.brain_actions_enabled)
-                acting = [p for p in rules if p["action"] not in enabled] + \
-                         [dict(p, source="brain") for p in brain_props if p["action"] in enabled]
+            # an optional language model may only give a second opinion that is logged; it never acts
         for p in acting:
             self.execute(p["action"], p.get("params", {}), p.get("reason", ""), p.get("source", "rules"), s)
         self.money_tick()

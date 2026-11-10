@@ -7,8 +7,9 @@ It acts alone only when the risk is low and it is confident. Otherwise it hands 
 recommendation and its reasons. The guardrails still check everything, and the brain can only make a decision MORE
 cautious than the guardrails say, never less.
 
-It learns from the person: an action type the operator keeps turning down is asked first from then on; one the
-operator keeps approving unchanged is reported as a candidate to automate, which only the operator can switch on.
+It learns from the person: an action type the operator keeps turning down is asked first from then on. Important
+decisions (money, products and prices, anything a guardrail marks for approval) are never automated, however often
+the operator has agreed.
 """
 from __future__ import annotations
 
@@ -89,8 +90,7 @@ class Brain:
         for a in sorted({r["action"] for r in db.q("SELECT DISTINCT action FROM approvals WHERE status<>'pending'")}):
             r = self.record(a, 10)
             if r["n"]:
-                trust.append({"action": LABEL.get(a, a), "approved": r["approved"], "n": r["n"],
-                              "suggest": r["approved"] >= 8 and a not in MONEY})
+                trust.append({"action": LABEL.get(a, a), "approved": r["approved"], "n": r["n"]})
         pl = self.m.planner()
         return {"learned_deals": pl.n_deals, "buyers_known": len(pl.buyers), "planner_ready": pl.ready,
                 "done": [dict(d, label=LABEL.get(d["action"], d["action"])) for d in done],

@@ -659,7 +659,7 @@ function brainPanel(b) {
     b.handed.length ? [el("h4", {}, `Handed to you (${b.handed.length})`), el("ul", {}, b.handed.slice(0, 3).map(d => row(d)))] : null,
     b.done.length ? [el("h4", {}, "Done on its own"), el("ul", {}, b.done.slice(0, 4).map(d => row(d)))] : null,
     b.trust.length ? [el("h4", {}, "How often you agreed"), el("ul", { class: "trust" }, b.trust.map(t => el("li", {},
-      `${t.action}: ${t.approved} of last ${t.n} approved`, t.suggest ? el("span", { class: "tag good" }, "could be automated") : null)))] : null);
+      `${t.action}: ${t.approved} of last ${t.n} approved`)))] : null);
 }
 const PAGES_today = async function () {
   const [h, brain] = await Promise.all([api("/api/home"), api("/api/brain").catch(() => null)]);
@@ -856,7 +856,7 @@ async function planEditor(aid) {
             st.accept_share !== null && st.accept_share !== undefined ? tag(`${Math.round(st.accept_share * 100)}% of kg asked at or under fair`, st.accept_share >= 0.7 ? "good" : "warn") : null))),
         st.ai ? el("div", { class: "aifc small" }, el("b", {}, "AI forecast: "),
           `clears about ${money(st.ai.p50)} (likely ${money(st.ai.p10)}-${money(st.ai.p90)}), ${st.ai.bidders} bidders, ${Math.round(st.ai.p_fair * 100)}% chance of reaching fair, about ${kg(st.ai.sold_kg)} sold.`,
-          st.rule_price ? el("span", { class: "muted" }, ` Rules alone would open at ${money(st.rule_price)}.`) : null) : null,
+          null) : el("div", { class: "aifc small muted" }, "Opening price from the rules: Dure Mind forecasts after 2 deals of history."),
         kgCtl, st.fair ? bandSlider(st, (p) => save({}, { [b]: p })) : el("p", { class: "small muted" }, "No price estimate yet for this product."),
         el("div", { class: "why small" }, el("b", {}, "Why: "), [pl.reason, st.why].filter(Boolean).join("; ")));
     });

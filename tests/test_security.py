@@ -140,7 +140,7 @@ def test_input_validation(tmp_path):
     assert c.post("/api/inspections", json={"lot": "S-0001'; DROP TABLE lots;--", "kg": 1, "moisture": 1, "foreign": 1, "splits": 1},
                   headers=h).status_code == 422
     assert c.post("/api/ai", json={"brain_mode": "active", "brain_actions_enabled": ["apply_quality_penalty"]},
-                  headers=h).status_code == 400   # engine-only actions can never be handed to the brain
+                  headers=h).status_code == 422   # a language model can never be given actions to execute
 
 
 def test_new_pin_shown_once_and_only_hash_stored(tmp_path):
