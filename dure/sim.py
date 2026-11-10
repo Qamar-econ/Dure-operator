@@ -270,7 +270,9 @@ class Simulator:
                 approve = a["action"] != "accept_below_reserve" or self.rng.random() < 0.5
                 op.resolve(a["id"], approve, "operator (simulated)")
                 self.events.append(f"{now:%a %H:%M} operator {'approved' if approve else 'rejected'} {a['action']}")
-        # virtual buyers pay their invoices by bank transfer, most within a few hours
+
+    def buyers_pay(self) -> None:
+        """Virtual buyers pay their invoices by bank transfer, most within a few hours."""
         from . import ledger
         for au in self.rt.db.q("SELECT id FROM auctions WHERE status='done'"):
             for inv in ledger.invoices(self.m, au["id"]):
@@ -303,6 +305,7 @@ class Simulator:
                 if p.pid not in self.held:
                     self.react(p, text)
             p.seen = len(box)
+        self.buyers_pay()
         if operator:
             self.operator_step()
 

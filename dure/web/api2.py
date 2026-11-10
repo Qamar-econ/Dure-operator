@@ -115,7 +115,7 @@ def register(app, ctx: dict) -> None:
                 while acc >= 15:
                     acc -= 15
                     try:
-                        sim.step(15)
+                        sim.step(15, operator=False)    # the person at the dashboard makes the decisions
                     except Exception as e:      # keep running; the error is shown on the dashboard
                         m.alert(f"Simulation error: {e!r}", "critical")
                         state["speed"] = 0
