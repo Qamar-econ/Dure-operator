@@ -64,7 +64,7 @@ def check(m, action: str, params: dict | None) -> Verdict:
 
     # Market facts the guardrails check for every proposer (rules or AI) alike.
     offered_kg = m.db.val("SELECT COALESCE(SUM(kg),0) FROM lots WHERE week_id=? AND status='offered'", (w["id"],))
-    buyers = m.db.val("SELECT COUNT(DISTINCT buyer_id) FROM demand WHERE week_id=?", (w["id"],))
+    buyers = m.db.val("SELECT COUNT(DISTINCT buyer_id) FROM demand WHERE week_id=? AND kg>0", (w["id"],))
     market_ok = offered_kg >= g.min_auction_kg and buyers >= g.min_buyers
     postpones_left = (m.db.flag("postpones_in_a_row", 0) or 0) < g.max_postpones_in_a_row
     level = spec["level"]

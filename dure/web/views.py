@@ -81,7 +81,7 @@ def forming_deal(m, w: dict) -> dict | None:
     return {"id": f"pool-{w['id']}", "label": f"{w['label']} pool", "week": w["label"], "week_id": w["id"], "kind": "pool",
             "stage": 0, "stage_name": "Pooling", "status": w["phase"], "lots": len(lots),
             "farmers": len({l["farmer_id"] for l in lots}), "kg": sum(l["kg"] for l in lots), "sold_kg": 0, "value": 0,
-            "buyers": m.db.val("SELECT COUNT(DISTINCT buyer_id) FROM demand WHERE week_id=?", (w["id"],)), "bidders": 0,
+            "buyers": m.db.val("SELECT COUNT(DISTINCT buyer_id) FROM demand WHERE week_id=? AND kg>0", (w["id"],)), "bidders": 0,
             "avg_price": None, "issues": 0, "opened": iso(t["round1_close"])}
 
 

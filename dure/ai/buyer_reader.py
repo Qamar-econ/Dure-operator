@@ -23,7 +23,7 @@ NUMW = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven":
         "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
 QTY = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(kg|kgs|kilos?|kilograms?|t|tons?|tonnes?|mt|bags?|sacks?)\b"
                  r"(?:\s*(?:of|\()?\s*(\d{2})\s*(?:kg|kgs)\b\)?(?:\s*each)?)?", re.I)
-PRICE = re.compile(r"(?:\$\s*|usd\s*)(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:usd|/\s*kg|/kg|per\s*k(?:g|ilo))|"
+PRICE = re.compile(r"(?:\$\s*|usd\s*)(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:usd|dollars?|/\s*kg|/kg|per\s*k(?:g|ilo))|"
                    r"(?:@|at|max(?:imum)?|up to|around|price|budget|not more than|at most)\s*\$?\s*(\d+(?:\.\d+)?)(?!\d|\s*cents)|"
                    r"(\d{2,3})\s*cents|\b(\d\.\d{1,2})\b", re.I)
 
@@ -32,7 +32,8 @@ CLAUSE = re.compile(r"[;\n]|,(?!\d{3}\b)|\band\b|\balso\b|\+")
 
 
 def _words(text: str) -> str:
-    t = text.lower()
+    from .reader import english_amounts
+    t = english_amounts(text).lower()
     t = re.sub(r"\b(one|two|three|four|five)\s+dollars?\s+(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)\b",
                lambda m: f"{NUMW[m.group(1)]}.{NUMW[m.group(2)]}", t)
     return t

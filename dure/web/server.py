@@ -300,7 +300,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
                     "SELECT prelim_grade g, SUM(kg) kg, COUNT(*) n FROM lots WHERE week_id=? AND status NOT IN "
                     "('cancelled') GROUP BY g", (w["id"],))},
             "counts": {r["status"]: r["n"] for r in db.q("SELECT status, COUNT(*) n FROM lots WHERE week_id=? GROUP BY status", (w["id"],))},
-            "demand": db.one("SELECT COUNT(DISTINCT buyer_id) buyers, COALESCE(SUM(kg),0) kg FROM demand WHERE week_id=?", (w["id"],)),
+            "demand": db.one("SELECT COUNT(DISTINCT buyer_id) buyers, COALESCE(SUM(kg),0) kg FROM demand WHERE week_id=? AND kg>0", (w["id"],)),
             "approvals": db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'"),
             "alerts": db.q("SELECT * FROM alerts WHERE seen=0 ORDER BY id DESC LIMIT 20"),
             "reference": {"price": m.reference_price(), "age_days": m.reference_age_days()},

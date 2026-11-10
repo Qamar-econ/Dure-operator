@@ -66,7 +66,7 @@ def english_amounts(text: str) -> str:
         a, h, b = m.group(1), m.group(2), m.group(3)
         v = _EN[a.lower()] * (100 if h else 1) + (_EN[b.lower()] if b else 0)
         return str(v) + m.group(4)
-    t = re.sub(rf"\b({words})(?:\s+(hundred))?(?:\s+(?:and\s+)?({words}))?(\s*(?:kg|kgs|kilos?|kilograms?|bags?|sacks?)\b)",
+    t = re.sub(rf"\b({words})(?:\s+(hundred))?(?:\s+(?:and\s+)?({words}))?(\s*(?:kg|kgs|kilos?|kilograms?|bags?|sacks?|tons?|tonnes?)\b)",
                num, t, flags=re.I)
     t = re.sub(r"\b(\d+\.\d+)\s*(?:bags?|sacks?)\b", lambda m: f"{float(m.group(1)) * 50:g} kg", t, flags=re.I)
     return t

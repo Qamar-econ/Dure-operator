@@ -123,7 +123,7 @@ class Operator:
         t = m.times(w)
         g = m.s.guardrails
         offered = m.db.q("SELECT * FROM lots WHERE week_id=? AND status='offered' ORDER BY risk DESC", (w["id"],))
-        demand = m.db.q("SELECT buyer_id, kg, price FROM demand WHERE week_id=?", (w["id"],))
+        demand = m.db.q("SELECT buyer_id, kg, price FROM demand WHERE week_id=? AND kg>0", (w["id"],))
         done = [r["action"] for r in m.db.q(
             "SELECT DISTINCT action FROM decisions WHERE executed=1 AND created_at>=? AND action<>'no_action'",
             (w["anchor"],))]

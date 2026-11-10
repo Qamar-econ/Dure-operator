@@ -608,3 +608,18 @@ def test_buyer_can_bid_with_just_a_price_and_confirm_with_ok():
     s.gw.inject("buy", b.phone, "2.97")                                    # no PIN: refused
     s.rt.step()
     assert "PIN" in s.gw.inbox_of[b.phone][-1]
+
+
+def test_buyer_same_as_last_week_and_nothing_this_week():
+    from dure.sim import Simulator
+    from dure.config import Settings
+    from datetime import timedelta
+    s = Simulator(seed=7, db_path=":memory:", settings=Settings.for_profile("coffee-tl"), history_weeks=1)
+    s.run_until(s.clock.now().replace(hour=9))
+    b = next(p for p in s.people if p.role == "buyer"); s.held.add(b.pid)
+    wk = s.m.week()["id"]
+    s.gw.inject("buy", b.phone, "same as last week"); s.rt.step()
+    assert "Noted" in s.gw.inbox_of[b.phone][-1] or "no earlier answer" in s.gw.inbox_of[b.phone][-1]
+    s.gw.inject("buy", b.phone, "nothing this week"); s.rt.step()
+    assert "nothing for you" in s.gw.inbox_of[b.phone][-1]
+    assert not s.rt.db.val("SELECT COUNT(*) FROM demand WHERE week_id=? AND buyer_id=? AND kg>0", (wk, b.pid))

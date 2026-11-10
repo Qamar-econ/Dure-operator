@@ -596,6 +596,7 @@ class Market:
                 lang = it.fields.get("lang") if it.fields.get("lang") in self.s.languages else self.s.languages[0]
                 self.send(phone, messages.text(lang, "register"), channel)
             return
+        state = dict(state, _text=text)
         getattr(self, f"_in_{role}")(p, it, state)
         if on_behalf:
             self.send(on_behalf, f"Received for Dure farmer {p['farmer_code']}. Replies go to the farmer's own phone.", channel)
@@ -862,6 +863,20 @@ class Market:
             return
         if it.intent == "demand" and it.fields.get("items"):
             return self.record_demand(p, it.fields["items"])
+        low = (state.get("_text") or "").lower()
+        if it.intent in ("other", "unknown") and re.search(r"\bsame as (last|previous) week\b|\bsame again\b|\bsame order\b", low):
+            prev = self.db.one("SELECT week_id FROM demand WHERE buyer_id=? AND week_id<? ORDER BY week_id DESC LIMIT 1", (p["id"], w["id"]))
+            if not prev:
+                self.send(ph, "I have no earlier answer from you. Reply with grade, kg and top price, e.g. 'A 2000kg 2.90'.")
+                return
+            rows = self.db.q("SELECT grade, kg, price FROM demand WHERE buyer_id=? AND week_id=?", (p["id"], prev["week_id"]))
+            return self.record_demand(p, [[r["grade"] or "any", r["kg"], r["price"]] for r in rows], "same as last week")
+        if it.intent in ("other", "unknown") and re.search(r"\b(no need|nothing|none|not this week|no coffee|skip)\b", low):
+            self.db.x("DELETE FROM demand WHERE week_id=? AND buyer_id=?", (w["id"], p["id"]))
+            self.db.x("INSERT INTO demand(week_id,buyer_id,grade,kg,price,text,created_at) VALUES(?,?,?,?,?,?,?)",
+                      (w["id"], p["id"], "any", 0.0, None, "nothing this week", self.nows()))
+            self.send(ph, f"Noted: nothing for you in {w['label']}. You can still bid in the auction. Reply any time to change it.")
+            return
         if it.intent == "bid" and it.fields.get("book"):
             return self._bid(p, it.fields)
         if it.intent == "confirm":
@@ -898,7 +913,7 @@ class Market:
 
     def demand_by_grade(self, week_id: int) -> dict:
         rows = self.db.q("SELECT COALESCE(grade,'any') g, SUM(kg) kg, COUNT(DISTINCT buyer_id) n, MAX(price) top "
-                         "FROM demand WHERE week_id=? GROUP BY g", (week_id,))
+                         "FROM demand WHERE week_id=? AND kg>0 GROUP BY g", (week_id,))
         return {r["g"]: {"kg": r["kg"], "buyers": r["n"], "top_price": r["top"]} for r in rows}
 
     def demand_survey(self, w: dict, reminder: bool = False) -> None:
