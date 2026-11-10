@@ -20,7 +20,7 @@ from ..security import csv_safe, encrypt_file, hash_secret, new_token, token_has
 STATIC = Path(__file__).parent / "static"
 COOKIE = "dure_session"
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
-       "font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+       "font-src 'self'; frame-src https://embed.windy.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 NAME_RE = r"^[\w .,'()\-]{1,60}$"
 
 

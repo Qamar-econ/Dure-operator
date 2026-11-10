@@ -304,3 +304,6 @@ tr.click:hover td { background: #fbf6ea; }
 @media (max-width: 760px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .chart { max-height: 420px; }
+
+.wx-slot { height: 420px; margin-top: 10px; border-radius: 10px; background: #e9e2d3; }
+.windy { width: 100%; height: 100%; border: 0; border-radius: 10px; display: block; }

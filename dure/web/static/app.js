@@ -212,6 +212,7 @@ async function render(fresh) {
     const y = window.scrollY;
     const content = await page(ROUTE.slice(1));
     $("main").replaceChildren(el("div", { class: "page" }, content));
+    requestAnimationFrame(syncWx);
     if (!fresh) window.scrollTo(0, y); else window.scrollTo(0, 0);
   } catch (e) { if (!String(e.message).includes("sign in")) toast(e.message, true); }
   finally { rendering = false; }
@@ -489,7 +490,28 @@ function weatherIcon(kind, night, size = 84) {
   }
   return g;
 }
+// the live weather map (Windy): shown only when the operator allowed the weather service on the Network page
+// The map lives outside the page so the 4-second refresh never reloads it; it is laid over the page's slot.
+let WXHOST = null;
+function syncWx() {
+  const slot = document.querySelector(".wx-slot");
+  if (!slot || !ST || !ST.weather_widget) { if (WXHOST) WXHOST.style.display = "none"; return; }
+  if (!WXHOST) { WXHOST = el("div", { class: "wxhost" }, windy()); document.body.append(WXHOST); }
+  const r = slot.getBoundingClientRect();
+  WXHOST.style.cssText = `display:block;position:absolute;left:${r.left + window.scrollX}px;top:${r.top + window.scrollY}px;width:${r.width}px;height:${r.height}px;z-index:5`;
+}
+window.addEventListener("resize", () => syncWx());
+function windy() {
+  const q = new URLSearchParams({ lat: ST.lat, lon: ST.lon, detailLat: ST.lat, detailLon: ST.lon, zoom: 8, level: "surface", overlay: "rain",
+    product: "ecmwf", menu: "", message: "true", marker: "true", calendar: "now", pressure: "", type: "map", location: "coordinates",
+    detail: "true", metricWind: "km/h", metricTemp: "°C", radarRange: "-1" });
+  return el("iframe", { class: "windy", title: "Live weather map and forecast for the market (Windy.com)", loading: "lazy",
+    src: "https://embed.windy.com/embed2.html?" + q.toString(), sandbox: "allow-scripts allow-same-origin allow-popups", referrerpolicy: "no-referrer" });
+}
 function weatherPanel(w) {
+  if (ST.weather_widget) return el("section", { class: "panel wx" },
+    el("div", { class: "row", style: "justify-content:space-between" }, el("b", {}, "Weather"), el("span", { class: "small muted" }, w && w.rain_soon ? "heavy rain likely within 48 h" : "live, Windy.com")),
+    el("div", { class: "wx-slot" }), w && w.rain_soon ? el("div", { class: "wx-alert" }, "Heavy rain likely in the next 48 hours. Lots at risk get storage advice; Dure may suggest an express deal.") : null);
   if (!w) return panel("Weather", "", el("p", { class: "muted" }, ST.mode === "sim" ? "The forecast appears once the simulated clock runs." :
     "Turn on the weather service in Settings, Network, to see the forecast for the market."));
   const n = w.now, hours = (w.hours || []).slice(0, 24);

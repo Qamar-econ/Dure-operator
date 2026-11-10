@@ -118,6 +118,8 @@ def register(app, ctx: dict) -> None:
                 "critical": db.val("SELECT COUNT(*) FROM alerts WHERE seen=0 AND level='critical'"),
                 "phones": rt.gateway.status(), "weather": db.flag("weather"), "rain": bool(db.flag("rain_forecast")),
                 "network": rt.settings.network.enabled, "user": s["username"],
+                "weather_widget": rt.settings.network.enabled and rt.settings.network.weather,
+                "lat": rt.settings.network.latitude, "lon": rt.settings.network.longitude,
                 "ai": {"reader": rt.reader_llm.info(), "photo": bool(m.grader and m.grader.available),
                        "coffee_reader": bool(getattr(m.reader.coffee_model, "available", False))}}
 
