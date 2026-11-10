@@ -1,6 +1,7 @@
 /* Dure operator console. The website's design language, tuned for daily work: ivory paper, teal ink,
    rust for what needs a person, gold and leaf for the coffee. Fonts are bundled (the laptop is offline):
    Literata for headings and figures, Atkinson Hyperlegible Next for text, Fraunces for the Dure wordmark. */
+@font-face { font-family: "Newsreader"; src: url("/static/newsreader-latin-opsz-normal.woff2") format("woff2"); font-weight: 200 800; font-display: block; }
 @font-face { font-family: "Literata"; src: url("/static/literata-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
 @font-face { font-family: "Literata"; src: url("/static/literata-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
 @font-face { font-family: "Literata"; src: url("/static/literata-latin-400-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
@@ -42,6 +43,7 @@ h3 { font-size: 17px; }
 .auth-side .big em { font-style: italic; font-weight: 400; color: var(--cherry); }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
 .wordmark { height: 30px; width: auto; display: block; overflow: visible; }
+.wordmark text { font-variation-settings: "opsz" 72; }
 .auth .wordmark { height: 44px; }
 .mark { width: 32px; height: 32px; border-radius: 8px; display: block; }
 .modepick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
