@@ -277,8 +277,8 @@ function weekStrip(cal) {
 // Grade colours (validated: CVD and normal-vision separation pass; gold has low contrast, so every
 // grade mark carries its letter or a legend). Text never wears a data colour.
 const GC = { A: "#3a8a4c", B: "#d0951c", C: "#9c4a28", any: "#8a9a94" };
-const INK = "#14233f", INK2 = "#3f4c63", MUTED = "#6a7488", GRID = "#e6eaf1", SURF = "#ffffff";
-const ACCENT = "#1d3461", WARM = "#a8452a";
+const INK = "#e6ecf5", INK2 = "#b4c0d4", MUTED = "#8a97ad", GRID = "#24324d", SURF = "#121d33";
+const ACCENT = "#7aa2e3", WARM = "#e9876b";
 let TIP = null;
 function tipShow(e, text) {
   if (!TIP) { TIP = el("div", { class: "tip", role: "tooltip" }); document.body.append(TIP); }
@@ -346,7 +346,7 @@ function poolDonut(pool) {
   const parts = ["A", "B", "C"].map(g => ({ g, v: pool.supply[g] || 0 })).filter(p => p.v > 0);
   const tot = parts.reduce((a, p) => a + p.v, 0);
   const g = svg("svg", { viewBox: `0 0 ${S} ${S}`, class: "donut", role: "img", "aria-label": `Pool: ${kg(tot)}, by grade` });
-  g.append(svg("circle", { cx: c, cy: c, r: (R + r) / 2, fill: "none", stroke: "#eef1f6", "stroke-width": R - r }));
+  g.append(svg("circle", { cx: c, cy: c, r: (R + r) / 2, fill: "none", stroke: "#1a263f", "stroke-width": R - r }));
   let a0 = -Math.PI / 2;
   const P = (a, rad) => [c + rad * Math.cos(a), c + rad * Math.sin(a)];
   for (const p of parts) {
@@ -400,7 +400,7 @@ function supplyDemand(pool) {
     g.append(svg("g", { "data-tip": tip },
       svg("rect", { x: 0, y: y - 6, width: W, height: rowH - 4, fill: "transparent" }),
       svg("text", { x: 0, y: y + 15, "font-size": 14, fill: INK, "font-weight": 600 }, "Grade " + r.g),
-      svg("rect", { x: L, y: y + 2, width: W - L - R, height: 18, rx: 4, fill: "#eef1f6" }),
+      svg("rect", { x: L, y: y + 2, width: W - L - R, height: 18, rx: 4, fill: "#1a263f" }),
       svg("path", { d: barPath(L, y + 2, x(r.s) - L, 18), fill: GC[r.g] }),
       r.d ? svg("g", {}, svg("line", { x1: x(r.d), x2: x(r.d), y1: y - 3, y2: y + 25, stroke: INK, "stroke-width": 2.5, "stroke-linecap": "round" })) : null,
       svg("text", { x: W - R + 10, y: y + 10, "font-size": 13, fill: INK, "font-weight": 600 }, kg(r.s)),
@@ -650,7 +650,7 @@ const PAGES_today = async function () {
     panel("Quality by village", "share of grade C at the intake check, last six weeks", qualityHeat(h.quality)),
     el("div", { class: "grid2" },
       panel("Price paid to farmers", "average per kg, against the reference price", lineChart(h.trends.weeks,
-        [{ key: "avg_price", label: "paid to farmers", color: ACCENT, emph: true }, { key: "reference", label: "reference price", color: "#a39b8a" }], money, { label: "Average price by week" })),
+        [{ key: "avg_price", label: "paid to farmers", color: ACCENT, emph: true }, { key: "reference", label: "reference price", color: "#8a97ad" }], money, { label: "Average price by week" })),
       panel("Coffee offered and sold", "kg per week", volumeColumns(h.trends.weeks))),
     panel("Does Dure pay for itself?", "Dure's fees and subscriptions minus SMS cost, per week", netColumns(h.economics)));
   const rail = el("aside", { class: "rail" },
@@ -981,7 +981,7 @@ async function openPerson(pid) {
         { h: "Stops", num: 1, f: j => j.stops.length }, { h: "Price", num: 1, f: j => money(j.price) }, { h: "Status", f: j => tag(words(j.status)) }], d.jobs, { empty: "No jobs yet." })) : null;
   const chat = chatPane(pid, p);
   drawer(el("div", { class: "person" }, el("div", { class: "stack" },
-    el("div", { class: "idcard" }, el("div", { class: "avatar", style: `background:${{ farmer: "#4e8b5c", buyer: "#6b4226", driver: "#2c4f57", inspector: "#7b7466" }[p.role]}` }, initials),
+    el("div", { class: "idcard" }, el("div", { class: "avatar", style: `background:${{ farmer: "#4e8b5c", buyer: "#6b4226", driver: "#2c4f57", inspector: "#8a97ad" }[p.role]}` }, initials),
       el("div", {}, el("h2", {}, p.name), el("div", { class: "muted" }, [cap(p.role), p.code, p.village, p.phone].filter(Boolean).join(", ")),
         p.verified === false ? tag("registered by SMS: needs your check", "warn") : null)),
     actions, d.tasks.length ? el("div", { class: "stack" }, d.tasks.map(t => taskCard(t, true))) : null,
@@ -994,7 +994,7 @@ function repChart(ev, cur) {
   const W = 600, H = 90, xs = (i) => 10 + i / Math.max(1, pts.length - 1) * (W - 20), ys = (r) => H - 10 - (Math.max(0, Math.min(100, r)) / 100) * (H - 20);
   return svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart" }, svg("line", { x1: 0, x2: W, y1: ys(70), y2: ys(70), stroke: "#e2ede2", "stroke-dasharray": "4 4" }),
     svg("polyline", { points: pts.map((p, i) => `${xs(i)},${ys(p[1])}`).join(" "), fill: "none", stroke: "#4e8b5c", "stroke-width": 2.5 }),
-    svg("text", { x: W - 4, y: ys(70) - 4, "text-anchor": "end", "font-size": 11, fill: "#7b7466" }, "premium pool from 70"));
+    svg("text", { x: W - 4, y: ys(70) - 4, "text-anchor": "end", "font-size": 11, fill: "#8a97ad" }, "premium pool from 70"));
 }
 function truckProfileForm(pid, t) {
   t = t || { truck: "", capacity_kg: "", routes: [], rate_per_kg: "", min_charge: "", days: [] };
