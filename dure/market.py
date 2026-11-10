@@ -796,6 +796,10 @@ class Market:
         code = it.fields.get("lot")
         l = self.lot(code) if code else self.db.one(
             "SELECT * FROM lots WHERE farmer_id=? AND status='priced' ORDER BY id LIMIT 1", (p["id"],))
+        if not l and it.intent == "no":
+            # 'NO' with no code after an automatic YES: the farmer's lot in the auction still open for answers
+            l = self.db.one("SELECT l.* FROM lots l JOIN auctions a ON a.id=l.auction_id WHERE l.farmer_id=? "
+                            "AND l.status='yes' AND a.status='vote' ORDER BY l.id DESC LIMIT 1", (p["id"],))
         if not l and it.intent == "yes":
             # a farmer may take back a NO (accidental, or sent by someone else) while the vote is open
             l = self.db.one("SELECT * FROM lots WHERE farmer_id=? AND status='no' AND auction_id IS NOT NULL "
@@ -804,7 +808,9 @@ class Market:
             self.send(p["phone"], self.tr(p, "no_price_waiting"))
             return
         vc = self._vote_open(l)
-        if l["status"] not in ("priced", "no") or (l["status"] == "no" and (it.intent != "yes" or not vc)):
+        if l["status"] == "yes" and it.intent == "no" and vc:
+            pass                                  # an automatic YES can be withdrawn while the vote is open
+        elif l["status"] not in ("priced", "no") or (l["status"] == "no" and (it.intent != "yes" or not vc)):
             self.send(p["phone"], self.tr(p, "no_price_waiting"))
             return
         if it.intent == "yes":
@@ -812,7 +818,7 @@ class Market:
             self.db.x("UPDATE lots SET status='yes', pickup_code=?, updated_at=? WHERE id=?", (code_pin, self.nows(), l["id"]))
             self.send(p["phone"], self.tr(p, "vote_yes", code=l["code"], p=money(l["offered_price"]), pin=code_pin))
         else:
-            self.db.x("UPDATE lots SET status='no', updated_at=? WHERE id=?", (self.nows(), l["id"]))
+            self.db.x("UPDATE lots SET status='no', pickup_code=NULL, updated_at=? WHERE id=?", (self.nows(), l["id"]))
             until = self.tr(p, "vote_no_until", code=l["code"], t=f"{vc:%a %H:%M}") if vc else ""
             self.send(p["phone"], self.tr(p, "vote_no", code=l["code"], until=until))
 
@@ -1455,9 +1461,18 @@ class Market:
                     p = meta["books"][book]["price"]
                     if book == "blended":
                         p = round(p * weights[l["prelim_grade"]] / wavg, 2)
+                    est = p * l["kg"]
+                    if l["ask_price"] and p >= l["ask_price"]:
+                        # the farmer's minimum is a standing order: met, so it is a YES without another text
+                        pin = new_code(4)
+                        self.db.x("UPDATE lots SET status='yes', offered_price=?, pickup_code=?, updated_at=? WHERE id=?",
+                                  (p, pin, self.nows(), l["id"]))
+                        self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "auto_yes", code=l["code"], p=money(p),
+                                                             ask=money(l["ask_price"]), est=money(est), pin=pin,
+                                                             t=f"{vote_close:%a %H:%M}"))
+                        continue
                     self.db.x("UPDATE lots SET status='priced', offered_price=?, updated_at=? WHERE id=?",
                               (p, self.nows(), l["id"]))
-                    est = p * l["kg"]
                     self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "priced", code=l["code"], p=money(p),
                                                          g=l["prelim_grade"], est=money(est), t=f"{vote_close:%a %H:%M}"))
                 else:

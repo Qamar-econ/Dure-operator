@@ -40,6 +40,7 @@ EN = {
     "saved": "Listed: lot {code}.\nThis week's pool so far: {kg} kg.\nI'll text you the price after the auction. CANCEL {code} to withdraw.",
     "saved_photo": "\nIf you can, send one photo of your beans spread out, for a first look at the grade.",
     "no_price_waiting": "No price is waiting for you right now. Text STATUS to see your lots.",
+    "auto_yes": "Sold: {code} at {p}/kg, at or above your minimum {ask}.\nAbout {est} for your lot.\nYour pickup code: {pin}. Give it to the driver.\nReply NO {code} by {t} if you no longer want to sell.",
     "vote_yes": "Sold: {code} at {p}/kg.\nYour pickup code: {pin}. Give it to the driver.\nI'll text you the pickup time.",
     "vote_no": "OK, {code} stays with you. No penalty, and you're free to sell elsewhere.{until}",
     "vote_no_until": "\nChanged your mind? Reply YES {code} before {t}.",
