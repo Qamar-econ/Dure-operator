@@ -302,7 +302,7 @@ function weekStrip(cal) {
 // Grade colours (validated: CVD and normal-vision separation pass; gold has low contrast, so every
 // grade mark carries its letter or a legend). Text never wears a data colour.
 const GC = { A: "#3a8a4c", B: "#d0951c", C: "#9c4a28", any: "#8a9a94" };
-const DARK = (() => { try { return localStorage.getItem("dure-theme") !== "light"; } catch (e) { return true; } })();
+const DARK = (() => { try { return localStorage.getItem("dure-theme") === "dark"; } catch (e) { return false; } })();
 document.documentElement.dataset.theme = DARK ? "dark" : "light";
 const INK = DARK ? "#e6ecf5" : "#14233f", INK2 = DARK ? "#b4c0d4" : "#3f4c63", MUTED = DARK ? "#8a97ad" : "#6a7488", GRID = DARK ? "#2e3f5e" : "#e6eaf1", SURF = DARK ? "#1c2b47" : "#ffffff";
 const ACCENT = DARK ? "#7aa2e3" : "#1d3461", WARM = DARK ? "#e9876b" : "#a8452a";
