@@ -566,3 +566,15 @@ def test_escrow_never_goes_negative():
             s.rt.operator.resolve(a["id"], True)
         for au in s.rt.db.q("SELECT id FROM auctions"):
             assert ledger.escrow(s.m, au["id"]) >= -0.01, (au["id"], ledger.escrow(s.m, au["id"]))
+
+
+def test_tetum_sack_count_becomes_kg():
+    from dure.sim import Simulator
+    from dure.config import Settings
+    s = Simulator(seed=7, db_path=":memory:", settings=Settings.for_profile("coffee-tl"))
+    s.run_until(s.clock.now().replace(hour=7))
+    f = next(p for p in s.people if p.role == "farmer")
+    s.gw.inject("sell", f.phone, "Bondia, hau iha kafe saku 2 grade B, folin 2.75")
+    s.rt.step()
+    reply = s.gw.inbox_of[f.phone][-1]
+    assert "100 kg" in reply and "2.75" in reply, reply

@@ -43,6 +43,23 @@ def numbers_in(text: str) -> set[float]:
             total, cur, seen = 0, 0, False
     return found
 
+TET_NUM = {"ida": 1, "rua": 2, "tolu": 3, "haat": 4, "lima": 5, "neen": 6, "hitu": 7, "ualu": 8, "sia": 9, "sanulu": 10,
+           "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+SACK = r"(?:saku|sakus|sacos?|sacks?|bags?|karon|karung)"
+_N = r"(\d{1,3}|" + "|".join(TET_NUM) + r")"
+
+
+def sack_count(text: str) -> int | None:
+    """Number of sacks a coffee SMS states, in either order: '2 saku', 'saku 2', 'saku rua', 'three bags'."""
+    low = text.lower()
+    m = re.search(_N + r"\s*" + SACK + r"\b", low) or re.search(r"\b" + SACK + r"\s*(?:kafe\s*)?" + _N + r"\b(?!\s*(?:kg|\.\d))", low)
+    if not m:
+        return None
+    v = m.group(1)
+    n = int(v) if v.isdigit() else TET_NUM[v]
+    return n if 0 < n <= 1000 else None
+
+
 FARMER_INTENTS = ["sell", "edit", "cancel", "status", "price", "yes", "no", "ok", "dispute",
                   "help", "register", "received", "not_received", "unknown"]
 BUYER_INTENTS = ["demand", "bid", "confirm", "status", "help", "unknown"]
@@ -362,6 +379,8 @@ class Reader:
                 f[fk] = float(v)
         if f.get("kg") and not (0 < f["kg"] <= 50000):
             f.pop("kg")
+        if "kg" not in f and (bags := sack_count(text)):
+            f["bags"] = bags           # "saku 2", "2 sacks", "karon tolu": the engine turns bags into kg
         if h.get("grade") in ("A", "B", "C"):
             f["grade"] = h["grade"]
         if h.get("any"):
