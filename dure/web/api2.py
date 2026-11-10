@@ -265,6 +265,7 @@ def register(app, ctx: dict) -> None:
             if sim is None:
                 raise HTTPException(400, "writing as the person is for simulation only")
             ch = m.s.sell_channel if p["role"] == "farmer" else m.s.buy_channel
+            sim.held.add(pid)               # you are playing this person now: the simulation stops answering for them
             rt.gateway.inject(ch, p["phone"], body.text)
             m.poll(); m.tick(); op.tick(); m.pump_outbox()
         else:

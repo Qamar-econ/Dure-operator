@@ -986,7 +986,7 @@ function chatPane(pid, p) {
     el("header", {}, el("div", {}, el("b", {}, "SMS with " + p.name), el("div", { class: "small muted" }, p.phone + (ST.mode === "sim" ? ", simulated phone" : ""))),
       el("span", { class: "live-dot", title: "updates live" }, "live")),
     thread, who, form,
-    el("div", { class: "small muted" }, ST.mode === "sim" ? "Test replies go into the simulation as if this person sent them." : "Messages go out from the Dure number through the relay phone. PINs are never shown."));
+    el("div", { class: "small muted" }, ST.mode === "sim" ? "Test replies go into the simulation as if this person sent them. From then on, you answer for them." : "Messages go out from the Dure number through the relay phone. PINs are never shown."));
   const timer = setInterval(() => load().catch(() => { }), 2500);
   pane._stop = () => clearInterval(timer);
   load().then(() => { thread.scrollTop = thread.scrollHeight; });
