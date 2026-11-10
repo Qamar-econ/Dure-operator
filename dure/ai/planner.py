@@ -23,6 +23,8 @@ import numpy as np
 MIN_DEALS = 2          # main or express deals with a result before the planner speaks
 PRIOR_N = 3.0          # pseudo-observations pulling a new buyer towards the pooled behaviour
 DRAWS = 400
+CAL = 2.5              # spread calibration: a backtest (3 markets x 8 weeks) found the raw p10-p90 range held the
+                       # actual price only 40% of the time; 2.5x the learned spread brings it near the nominal 80%
 
 
 @dataclass
@@ -126,7 +128,7 @@ class Planner:
             bids = []
             for bm in models:
                 if rng.random() < (bm.p_mixed if book == "blended" else bm.p_grade):
-                    bids.append((fair * rng.normal(bm.bid_mu, bm.bid_sd), float(rng.choice(bm.kg))))
+                    bids.append((fair * rng.normal(bm.bid_mu, bm.bid_sd * CAL), float(rng.choice(bm.kg))))
             nb[d] = len(bids)
             if not bids:
                 prices[d] = np.nan

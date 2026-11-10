@@ -823,7 +823,7 @@ function bandSlider(st, onset) {
     el("div", { class: "track" },
       el("i", { class: "ok", style: `left:${pct(st.fair * 0.94)};width:calc(${pct(st.fair)} - ${pct(st.fair * 0.94)})` }),
       el("i", { class: "mk fair", style: `left:${pct(st.fair)}`, title: "fair price " + money(st.fair) }),
-      st.ai !== undefined ? el("i", { class: "mk ai", style: `left:${pct(st.ai)}`, title: "Dure's suggestion " + money(st.ai) }) : null, inp),
+      st.aiPrice !== undefined ? el("i", { class: "mk ai", style: `left:${pct(st.aiPrice)}`, title: "Dure's suggestion " + money(st.aiPrice) }) : null, inp),
     el("div", { class: "bandrow small muted" }, el("span", {}, money(lo)), el("span", {}, `fair ${money(st.fair)}`), el("span", {}, money(hi))));
 }
 async function planEditor(aid) {
@@ -837,7 +837,7 @@ async function planEditor(aid) {
     const books = Object.keys(v.books).sort((a, b) => a === "blended" ? 1 : b === "blended" ? -1 : a < b ? -1 : 1);
     const cards = books.map(b => {
       const bk = v.books[b], st = v.start[b] || {}, pl = v.plan[b] || {};
-      st.ai = ai[b];
+      st.aiPrice = ai[b];
       const dem = st.demand_kg || 0, ratio = dem ? bk.kg / dem : null;
       const fit = dem ? (ratio > 1.3 ? ["more than asked for", "warn"] : ratio < 0.7 ? ["less than asked for", "warn"] : ["about what buyers asked for", "good"]) : ["no buyer asked for it", "warn"];
       const g = b === "blended" ? null : b.slice(-1);

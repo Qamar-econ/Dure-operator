@@ -241,6 +241,19 @@ class Simulator:
             if "report picked" in low and t.get("job") or (t.get("job") and t.get("todo") and "report picked" in " ".join(t.get("lists", [])[-1:]).lower()):
                 self.schedule_pickup(p)
 
+    def own_photo(self, p: Person, grade: str) -> bytes:
+        """Each virtual farmer's own picture: the sample for the grade, cropped and lit a little differently."""
+        import io
+        from PIL import Image, ImageEnhance
+        im = Image.open(SAMPLES / f"sample_{grade}.jpg").convert("RGB")
+        w, h = im.size
+        r = p.rng
+        dx, dy = int(w * r.uniform(0, 0.08)), int(h * r.uniform(0, 0.08))
+        im = im.crop((dx, dy, w - int(w * r.uniform(0, 0.08)), h - int(h * r.uniform(0, 0.08))))
+        im = ImageEnhance.Brightness(im).enhance(r.uniform(0.92, 1.08))
+        buf = io.BytesIO(); im.save(buf, "JPEG", quality=r.randint(80, 92))
+        return buf.getvalue()
+
     def schedule_pickup(self, p: Person) -> None:
         t, r = p.traits, p.rng
         now = self.clock.now()
@@ -303,7 +316,7 @@ class Simulator:
                 continue
             for _, ch, text in due:
                 if ch == "photo":
-                    self.m.handle_photo(self.m.s.sell_channel, p.phone, (SAMPLES / f"sample_{text}.jpg").read_bytes())
+                    self.m.handle_photo(self.m.s.sell_channel, p.phone, self.own_photo(p, text))
                 else:
                     self.gw.inject(ch, p.phone, text)
         self.inspector_step()

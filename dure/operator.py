@@ -271,20 +271,16 @@ class Operator:
         if db.flag("anom_hour") == hour:
             return                                  # once an hour is plenty
         db.set_flag("anom_hour", hour, m.nows())
-        rows = db.q("SELECT l.code, l.photo_hash, p.farmer_code, p.id pid FROM lots l JOIN participants p ON p.id=l.farmer_id "
-                    "WHERE l.photo_hash IS NOT NULL ORDER BY l.id DESC LIMIT 400")
-        seen: dict = {}
-        for r in rows:
-            for h, prev in seen.items():
-                if prev["code"] != r["code"] and bin(int(h, 16) ^ int(r["photo_hash"], 16)).count("1") <= 4:
-                    key = f"anom:photo:{min(prev['code'], r['code'])}:{max(prev['code'], r['code'])}"
-                    if not db.flag(key):
-                        db.set_flag(key, True, m.nows())
-                        self.request_approval("review_photo", {"lots": [prev["code"], r["code"]]},
-                            f"The photos for {prev['code']} ({prev['farmer_code']}) and {r['code']} ({r['farmer_code']}) look "
-                            f"like the same picture. Check both lots at intake; approve to note it on the farmers' records.", "brain")
-                    break
-            seen.setdefault(r["photo_hash"], r)
+        # the very same photo file sent for lots of different farmers: one task per photo
+        for g in db.q("SELECT photo_hash h, GROUP_CONCAT(l.code) codes, GROUP_CONCAT(DISTINCT p.farmer_code) farmers, "
+                      "COUNT(DISTINCT l.farmer_id) nf FROM lots l JOIN participants p ON p.id=l.farmer_id "
+                      "WHERE photo_hash IS NOT NULL GROUP BY photo_hash HAVING nf >= 2"):
+            if not db.flag(f"anom:photo:{g['h']}:{g['nf']}"):
+                db.set_flag(f"anom:photo:{g['h']}:{g['nf']}", True, m.nows())
+                codes = g["codes"].split(",")[:6]
+                self.request_approval("review_photo", {"lots": codes},
+                    f"The same photo was sent for {g['nf']} farmers' lots ({', '.join(codes)}; farmers {g['farmers']}). "
+                    f"Check these lots at intake; approve to note it on the farmers' records.", "brain")
         for f in db.q("SELECT p.id, p.farmer_code, COUNT(*) n, SUM(CASE WHEN l.photo_grade < l.final_grade THEN 1 ELSE 0 END) up "
                       "FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.photo_grade IS NOT NULL AND l.final_grade IS NOT NULL "
                       "GROUP BY p.id HAVING n >= 3"):

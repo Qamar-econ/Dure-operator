@@ -70,6 +70,8 @@ class Brain:
             name = book.replace("premium-", "grade ").replace("blended", "mixed lot")
             if ai and ai.get("bidders", 9) < 1.5:
                 score -= 1; reasons.append(f"{name}: about {ai['bidders']:g} bidder expected, so little competition")
+            if ai and st.get("kg") and ai.get("sold_kg") is not None and ai["sold_kg"] < 0.6 * st["kg"]:
+                score -= 1; reasons.append(f"{name}: buyers likely take only about {ai['sold_kg']:,.0f} of {st['kg']:,.0f} kg")
             if ai and ai.get("p_sale", 1) < 0.7:
                 score -= 1; reasons.append(f"{name}: buyers may not bid ({round(ai['p_sale'] * 100)}% chance of a sale)")
             if ai and st.get("rule_price") and abs(st["price"] - st["rule_price"]) / max(st["fair"], 0.01) > 0.08:

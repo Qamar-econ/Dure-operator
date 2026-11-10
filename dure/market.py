@@ -446,13 +446,8 @@ class Market:
         if not self.grader or not self.grader.available:
             raise ValueError("photo grader not loaded (see the AI page)")
         res = self.grader.grade_bytes(data)          # validates size and format before decoding
-        try:                                         # 64-bit perceptual hash: the same photo sent for two lots
-            im = self.grader.open_image(data).convert("L").resize((9, 8))
-            px = list(im.getdata())
-            ph = format(sum(1 << i for i in range(64) if px[(i // 8) * 9 + i % 8] > px[(i // 8) * 9 + i % 8 + 1]), "016x")
-            self.db.x("UPDATE lots SET photo_hash=? WHERE id=?", (ph, l["id"]))
-        except Exception:
-            pass
+        import hashlib                               # exact fingerprint: the same file sent for two farmers' lots
+        self.db.x("UPDATE lots SET photo_hash=? WHERE id=?", (hashlib.sha256(data).hexdigest()[:32], l["id"]))
         fname = None
         if self.photo_dir:
             self.photo_dir.mkdir(parents=True, exist_ok=True)
