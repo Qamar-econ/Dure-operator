@@ -1027,8 +1027,8 @@ class Market:
         pool = {l["id"]: "blended" for l in lots}
         plan = {"surveyed": surveyed, "books": {}}
         for gr in GRADES:
-            prem = sorted([l for l in lots if l["rep"] >= g.premium_reputation and l["prelim_grade"] == gr],
-                          key=lambda l: (-l["rep"], l["id"]))
+            prem = sorted([l for l in lots if l["rep"] >= g.premium_reputation and l["prelim_grade"] == gr
+                           and self.grade_trusted(l)], key=lambda l: (-l["rep"], l["id"]))
             sup = sum(l["kg"] for l in prem)
             dem = (demand.get(gr) or {}).get("kg", 0)
             book = {"supply_kg": sup, "demand_kg": dem, "stated_kg": (demand.get(gr) or {}).get("stated_kg"),
@@ -1061,6 +1061,23 @@ class Market:
         for lid, pl in pool.items():
             self.db.x("UPDATE lots SET pool=? WHERE id=?", (pl, lid))
         return plan
+
+    def grade_record(self, farmer_id: int) -> tuple[int, int]:
+        """(matched, checked): how often this farmer's grade before pickup (photo or own word) held at the hand check."""
+        r = self.db.one("SELECT COUNT(*) n, SUM(CASE WHEN prelim_grade=final_grade THEN 1 ELSE 0 END) ok FROM lots "
+                        "WHERE farmer_id=? AND final_grade IS NOT NULL", (farmer_id,))
+        return (r["ok"] or 0), (r["n"] or 0)
+
+    def grade_trusted(self, l: dict) -> bool:
+        """A grade product promises buyers that grade, so a lot goes in only when its grade is believable before
+        anyone has touched the beans: the farmer's grades have held at past hand checks (Beta(1,1) estimate of at
+        least 75%), or a confident photo grade agrees with what the farmer said. Otherwise it is sold in the mixed
+        lot, where each farmer is paid by the checked grade and a wrong guess costs nobody."""
+        ok, n = self.grade_record(l["farmer_id"])
+        if (ok + 1) / (n + 2) >= 0.75:
+            return True
+        return bool(l.get("photo_grade") and (l.get("photo_conf") or 0) >= 0.8
+                    and l["photo_grade"] == (l.get("stated_grade") or l["photo_grade"]))
 
     def book_of(self, l: dict) -> str:
         return f"premium-{l['prelim_grade']}" if l["pool"] == "premium" else "blended"

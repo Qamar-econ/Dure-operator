@@ -239,7 +239,7 @@ def test_rain_triggers_storage_advice_and_express_auction():
     assert "send_storage_advice" in acts
     # a new market has no auction history: the brain hands the express deal to a person instead of opening it alone
     task = rt.db.one("SELECT * FROM approvals WHERE action='express_auction' AND status='pending'")
-    assert task and "Dure brain asks first" in task["reason"]
+    assert task and "Dure Mind asks first" in task["reason"]
     rt.operator.resolve(task["id"], True)
     assert rt.db.one("SELECT * FROM auctions WHERE kind='express'")
     assert any("dry it more" in t for t in gw.inbox_of["+2609720000"])
