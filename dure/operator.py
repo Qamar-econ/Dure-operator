@@ -328,7 +328,7 @@ class Operator:
                 if deal is None:
                     continue
                 room.setdefault(deal, ledger.escrow(m, deal))
-                if room[deal] + 0.005 >= j["price"]:      # only jobs the buyers' money in escrow already covers
+                if room[deal] + 0.01 >= j["price"]:      # only jobs the buyers' money in escrow already covers
                     room[deal] -= j["price"]
                     jobs.append(j["code"])
             if jobs:

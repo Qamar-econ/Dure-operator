@@ -144,7 +144,7 @@ def pay_farmers(m, settlement_ids: list[int], method: str, by_user: str = "") ->
         s = m.db.one("SELECT s.*, l.auction_id, l.code FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE s.id=?", (sid,))
         if not s or s["status"] in ("paid", "disputed"):
             continue
-        if escrow(m, s["auction_id"]) + 0.005 < s["amount"]:
+        if escrow(m, s["auction_id"]) + 0.01 < s["amount"]:      # a cent of rounding is tolerated
             continue                       # never pay out money the buyers have not paid in
         post(m, f"farmer:{s['farmer_id']}", "escrow", s["amount"], "payout_farmer", s["auction_id"], s["code"], by_user)
         m.mark_paid(sid, method)
@@ -165,7 +165,7 @@ def pay_driver(m, job_code: str, by_user: str = "") -> bool:
     if not j or not j["price"] or m.db.val("SELECT 1 FROM ledger WHERE kind='payout_driver' AND ref=?", (job_code,)):
         return False
     au = job_deal(m, job_code)
-    if au is None or escrow(m, au) + 0.005 < j["price"]:
+    if au is None or escrow(m, au) + 0.01 < j["price"]:
         return False
     post(m, f"driver:{j['driver_id']}", "escrow", j["price"], "payout_driver", au, job_code, by_user)
     return True
