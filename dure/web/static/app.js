@@ -768,17 +768,104 @@ async function PAGES_deals(args) {
       el("div", { class: "small muted" }, `${kg(d.kg)}, ${d.farmers} farms${d.buyers ? `, ${d.buyers} buyers` : ""}${d.issues ? `, ${d.issues} waiting` : ""}`))))));
   if (!id) return el("div", { class: "panel" }, el("p", {}, "No deals yet. The first pool forms when the week opens on Monday."));
   const d = await api("/api/deals/" + id);
-  return el("div", { class: "deals-layout" }, list, dealView(d, args[1] || "summary"));
+  const planned = d.summary.status === "planned";
+  const view = dealView(d, args[1] || (planned ? "plan" : "summary"));
+  if (planned && (args[1] || "plan") === "plan") view.append(await planEditor(d.summary.id));
+  return el("div", { class: "deals-layout" }, list, view);
 }
 function stepper(stage) {
   return el("div", { class: "stepper" }, STAGES.map((s, i) => el("div", { class: "step " + (i < stage ? "done" : i === stage ? "now" : "") }, s)));
 }
+// ------------------------------------------------------------------ auction plan review
+// Dure proposes the products (one ring per auction), their kg and opening prices. The operator moves kg between a
+// grade product and the mixed lot (the total never changes), sets opening prices inside the allowed band, and approves.
+const BOOKNAME = (b) => b === "blended" ? "Mixed lot" : "Grade " + b.slice(-1);
+function planRing(book, mix, kgv, size = 132) {
+  const c = size / 2, R = size / 2 - 6, r = R - 18, tot = Object.values(mix).reduce((a, v) => a + v, 0) || 1;
+  const g = svg("svg", { viewBox: `0 0 ${size} ${size}`, width: size, height: size, class: "ring" });
+  g.append(svg("circle", { cx: c, cy: c, r: (R + r) / 2, fill: "none", stroke: GRID, "stroke-width": R - r }));
+  let a0 = -Math.PI / 2;
+  for (const k of ["A", "B", "C"]) {
+    const v = mix[k] || 0; if (!v) continue;
+    const sw = v / tot * Math.PI * 2, a = a0, b = a0 + sw - (sw < Math.PI * 2 - 0.01 ? 0.03 : 0), large = b - a > Math.PI ? 1 : 0;
+    const P = (t, rad) => `${c + rad * Math.cos(t)} ${c + rad * Math.sin(t)}`;
+    g.append(svg("path", { d: sw >= Math.PI * 2 - 0.01 ? `M${c} ${c - R}A${R} ${R} 0 1 1 ${c - 0.01} ${c - R}Z M${c} ${c - r}A${r} ${r} 0 1 0 ${c + 0.01} ${c - r}Z`
+      : `M${P(a, R)}A${R} ${R} 0 ${large} 1 ${P(b, R)}L${P(b, r)}A${r} ${r} 0 ${large} 0 ${P(a, r)}Z`, fill: GC[k], "fill-rule": "evenodd" },
+      svg("title", {}, `Grade ${k}: ${kg(v)} (${Math.round(v / tot * 100)}%)`)));
+    a0 += sw;
+  }
+  g.append(svg("text", { x: c, y: c + 2, "text-anchor": "middle", "font-size": 17, "font-weight": 700, fill: INK }, compact(kgv)),
+    svg("text", { x: c, y: c + 18, "text-anchor": "middle", "font-size": 10.5, fill: MUTED }, "kg"));
+  return g;
+}
+function bandSlider(st, onset) {
+  // the opening price on a band: green = Dure's recommended range (a little under fair), marks for Dure and fair
+  const lo = +(st.fair * 0.6).toFixed(2), hi = +(st.fair * 1.1).toFixed(2), pct = (v) => ((v - lo) / (hi - lo) * 100).toFixed(1) + "%";
+  const inp = el("input", { type: "range", min: lo, max: hi, step: 0.01, value: st.price, "aria-label": "opening price" });
+  const out = el("b", { class: "pv" }, money(st.price));
+  inp.oninput = () => { out.textContent = money(+inp.value); };
+  inp.onchange = () => onset(+inp.value);
+  return el("div", { class: "band" },
+    el("div", { class: "bandrow" }, el("span", { class: "muted small" }, "Opening price"), out),
+    el("div", { class: "track" },
+      el("i", { class: "ok", style: `left:${pct(st.fair * 0.94)};width:calc(${pct(st.fair)} - ${pct(st.fair * 0.94)})` }),
+      el("i", { class: "mk fair", style: `left:${pct(st.fair)}`, title: "fair price " + money(st.fair) }),
+      st.ai !== undefined ? el("i", { class: "mk ai", style: `left:${pct(st.ai)}`, title: "Dure's suggestion " + money(st.ai) }) : null, inp),
+    el("div", { class: "bandrow small muted" }, el("span", {}, money(lo)), el("span", {}, `fair ${money(st.fair)}`), el("span", {}, money(hi))));
+}
+async function planEditor(aid) {
+  const holder = el("div", { class: "plan" });
+  let v = await api(`/api/deals/${aid}/plan`);
+  const ai = {}; for (const [b, st] of Object.entries(v.start)) ai[b] = st.set_by ? undefined : st.price;
+  const save = async (targets, starts) => {
+    try { v = await api(`/api/deals/${aid}/plan`, { targets, starts }); draw(); } catch (e) { toast(e.message, true); }
+  };
+  function draw() {
+    const books = Object.keys(v.books).sort((a, b) => a === "blended" ? 1 : b === "blended" ? -1 : a < b ? -1 : 1);
+    const cards = books.map(b => {
+      const bk = v.books[b], st = v.start[b] || {}, pl = v.plan[b] || {};
+      st.ai = ai[b];
+      const dem = st.demand_kg || 0, ratio = dem ? bk.kg / dem : null;
+      const fit = dem ? (ratio > 1.3 ? ["more than asked for", "warn"] : ratio < 0.7 ? ["less than asked for", "warn"] : ["about what buyers asked for", "good"]) : ["no buyer asked for it", "warn"];
+      const g = b === "blended" ? null : b.slice(-1);
+      const kgCtl = g ? (() => {
+        const max = v.movable[g] || bk.kg, r = el("input", { type: "range", min: 0, max, step: 10, value: bk.kg, "aria-label": `kg in ${BOOKNAME(b)}` });
+        const o = el("b", {}, kg(bk.kg));
+        r.oninput = () => { o.textContent = kg(+r.value) + (+r.value < v.min_book_kg ? " (joins the mixed lot)" : ""); };
+        r.onchange = () => save({ [b]: +r.value }, {});
+        return el("div", { class: "band" }, el("div", { class: "bandrow" }, el("span", { class: "muted small" }, `Grade ${g} in its own auction (of ${kg(max)})`), o), r,
+          el("div", { class: "small muted" }, "What you take out goes to the mixed lot, and back."));
+      })() : el("div", { class: "small muted band" }, "Everything not in a grade auction. Paid by grade weight.");
+      return el("section", { class: "pcard" },
+        el("div", { class: "phead" }, planRing(b, bk.mix, bk.kg), el("div", {},
+          el("h4", {}, BOOKNAME(b)), el("div", { class: "small muted" }, `${bk.lots} lots`),
+          el("div", { class: "chips" }, tag(fit[0], fit[1]), tag(`${st.buyers || 0} buyer${st.buyers === 1 ? "" : "s"}, ${st.competition || "no"} competition`, st.competition === "weak" ? "warn" : ""),
+            st.accept_share !== null && st.accept_share !== undefined ? tag(`${Math.round(st.accept_share * 100)}% of kg asked at or under fair`, st.accept_share >= 0.7 ? "good" : "warn") : null))),
+        kgCtl, st.fair ? bandSlider(st, (p) => save({}, { [b]: p })) : el("p", { class: "small muted" }, "No price estimate yet for this product."),
+        el("div", { class: "why small" }, el("b", {}, "Why: "), [pl.reason, st.why].filter(Boolean).join("; ")));
+    });
+    const reqs = table([{ h: "Buyer", f: r => r.buyer }, { h: "Grade", f: r => gdot(r.grade || "any") }, { h: "Kg", num: 1, f: r => n0(r.kg) },
+      { h: "Up to", num: 1, f: r => r.price ? money(r.price) : "open" }, { h: "Their words", wrap: 1, f: r => r.text || "" }], v.requests, { empty: "No buyer answered the survey." });
+    const done = v.approved_by;
+    holder.replaceChildren(
+      el("div", { class: "planbar" },
+        el("div", {}, el("h3", {}, `Auction plan: ${v.books ? Object.keys(v.books).length : 0} auctions, ${kg(v.total_kg)}`),
+          el("div", { class: "small muted" }, done ? `Approved by ${v.approved_by}. Bidding opens ${dayhm(v.opens_at)}.`
+            : `Dure's proposal${v.edited ? `, changed by ${v.edited.by}` : ""}. Adjust if needed and approve before ${dayhm(v.opens_at)}; otherwise bidding opens with this plan.`)),
+        el("div", { class: "row" }, done ? tag("approved", "good") : el("button", { class: "primary", onclick: () => act(() => api(`/api/deals/${aid}/plan/approve`, {}), "Plan approved", () => render(false)) }, "Approve plan"))),
+      el("div", { class: "pgrid" }, cards),
+      panel("What buyers asked for", "this week's survey answers", reqs));
+  }
+  draw();
+  return holder;
+}
+
 function dealView(d, tab) {
   const s = d.summary;
   const isPool = s.kind === "pool";
   const tabs = isPool ? [["summary", "Pool"], ["lots", "Offers"]] :
-    [["summary", "Summary"], ["lots", "Lots"], ["bids", "Bids"], ["money", "Buyers & money"], ["trucks", "Trucks"], ["check", "Intake check"], ["journal", "Why"]];
-  const body = { summary: dealSummary, lots: dealLots, bids: dealBids, money: dealMoney, trucks: dealTrucks, check: dealCheck, journal: dealJournal }[tab] || dealSummary;
+    [...(s.status === "planned" ? [["plan", "Plan review"]] : []), ["summary", "Summary"], ["lots", "Lots"], ["bids", "Bids"], ["money", "Buyers & money"], ["trucks", "Trucks"], ["check", "Intake check"], ["journal", "Why"]];
+  const body = { plan: () => null, summary: dealSummary, lots: dealLots, bids: dealBids, money: dealMoney, trucks: dealTrucks, check: dealCheck, journal: dealJournal }[tab] || dealSummary;
   return el("div", { class: "page" },
     el("div", { class: "hero" }, el("div", { class: "when" }, `Week ${s.week.replace("W", "")}${s.kind === "express" ? ", express deal" : ""}`),
       el("div", { class: "say" }, isPool ? "This week's pool" : `Deal ${s.label}`),
