@@ -204,6 +204,7 @@ class DB:
         ensure(self)
         from .dispatch import ensure as ensure_trucks
         ensure_trucks(self)
+        self.migrate()                    # again, so the indexes on the ledger and truck tables exist from the first run
         if self.path != ":memory:":
             from .security import restrict_file
             restrict_file(self.path)
@@ -233,11 +234,30 @@ class DB:
                 cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
                 if col not in cols:
                     self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+            # lookups the market makes every tick; without them each one scans the whole season
+            have = {r[0] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            for name, table, cols in [("ix_lots_status", "lots", "status"), ("ix_lots_auction", "lots", "auction_id"),
+                                      ("ix_lots_farmer", "lots", "farmer_id"), ("ix_lots_week", "lots", "week_id"),
+                                      ("ix_lots_code", "lots", "code"), ("ix_settle_lot", "settlements", "lot_id"),
+                                      ("ix_settle_farmer", "settlements", "farmer_id"), ("ix_alloc_auction", "allocations", "auction_id"),
+                                      ("ix_bids_auction", "bids", "auction_id"), ("ix_ledger_auction", "ledger", "auction_id"),
+                                      ("ix_ledger_ref", "ledger", "ref"), ("ix_msg_phone", "messages", "phone"),
+                                      ("ix_rep_person", "reputation_events", "participant_id"),
+                                      ("ix_appr_status", "approvals", "status, action"), ("ix_people_phone", "participants", "phone")]:
+                if table in have:
+                    tcols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+                    if all(c.strip() in tcols for c in cols.split(",")):
+                        self.conn.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {table}({cols})")
 
     def x(self, sql: str, args: tuple | list = ()) -> int:
         with self.lock:
             cur = self.conn.execute(sql, args)
             return cur.lastrowid
+
+    def many(self, sql: str, rows: list) -> None:
+        if rows:
+            with self.lock:
+                self.conn.executemany(sql, rows)
 
     def q(self, sql: str, args: tuple | list = ()) -> list[dict]:
         with self.lock:

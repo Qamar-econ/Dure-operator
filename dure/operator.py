@@ -297,35 +297,44 @@ class Operator:
                                   f"Check by phone or in person, then approve to send the selling code.")
         for au in db.q("SELECT * FROM auctions WHERE status='done'"):
             label = m.auction_label(au)
-            invs = ledger.invoices(m, au["id"])
-            w = db.one("SELECT * FROM weeks WHERE id=?", (au["week_id"],))
-            due_by = m.times(w)["tender_close"] if au["kind"] == "main" else parse(au["round2_close"])
-            for inv in invs:
-                credit_ok = db.val("SELECT 1 FROM approvals WHERE action='buyer_not_prepaid' AND status='approved' AND params=?",
-                                   (json.dumps({"auction_id": au["id"], "buyer_id": inv["buyer_id"]}, sort_keys=True),))
-                if inv["status"] in ("unpaid", "deposit paid") and m.s.billing.prepay_before_pickup and m.now >= due_by \
-                        and not credit_ok:      # once a person allowed credit, do not ask again for this buyer and deal
-                    self.request_approval("buyer_not_prepaid", {"auction_id": au["id"], "buyer_id": inv["buyer_id"]},
-                                          f"{inv['buyer']} has paid {money(inv['received'])} of {money(inv['total'])} for "
-                                          f"{label}. Approve to let the pickup go ahead on credit; reject to drop the buyer "
-                                          f"(the deposit goes to the farmers).")
-                if inv["final"] and inv["balance"] < -0.01:
-                    self.request_approval("refund_buyer", {"auction_id": au["id"], "buyer_id": inv["buyer_id"]},
-                                          f"{inv['buyer']} prepaid {money(-inv['balance'])} more than the final invoice "
-                                          f"for {label} (checked weight and grades). Approve the refund.")
-            ledger.take_fees(m, au["id"])
-            pend = db.q("SELECT s.* FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE l.auction_id=? AND s.status='pending'",
-                        (au["id"],))
-            if pend:
-                owed = sum(s["amount"] for s in pend)
-                held = ledger.escrow(m, au["id"])
-                if held + 0.01 >= owed:
-                    self.request_approval("pay_farmers", {"auction_id": au["id"]},
-                                          f"Escrow for {label} holds {money(held)}. Pay {len(pend)} farmer(s) {money(owed)} "
-                                          f"for their checked lots.")
-                elif not db.flag(f"escrow_short:{au['id']}"):
-                    db.set_flag(f"escrow_short:{au['id']}", True, m.nows())
-                    m.alert(f"{label}: farmers are owed {money(owed)} but escrow holds {money(held)}. Waiting for buyers.", "warn")
+            # a deal whose money is finished (final invoices balanced, farmers paid, nothing left to check) is skipped:
+            # without this every tick re-priced every deal ever held
+            last = db.val("SELECT MAX(id) FROM ledger WHERE auction_id=?", (au["id"],))
+            if db.flag(f"money_closed:{au['id']}") != last:      # reopens when any money moves for this deal
+                invs = ledger.invoices(m, au["id"])
+                w = db.one("SELECT * FROM weeks WHERE id=?", (au["week_id"],))
+                due_by = m.times(w)["tender_close"] if au["kind"] == "main" else parse(au["round2_close"])
+                for inv in invs:
+                    credit_ok = db.val("SELECT 1 FROM approvals WHERE action='buyer_not_prepaid' AND status='approved' AND params=?",
+                                       (json.dumps({"auction_id": au["id"], "buyer_id": inv["buyer_id"]}, sort_keys=True),))
+                    if inv["status"] in ("unpaid", "deposit paid") and m.s.billing.prepay_before_pickup and m.now >= due_by \
+                            and not credit_ok:      # once a person allowed credit, do not ask again for this buyer and deal
+                        self.request_approval("buyer_not_prepaid", {"auction_id": au["id"], "buyer_id": inv["buyer_id"]},
+                                              f"{inv['buyer']} has paid {money(inv['received'])} of {money(inv['total'])} for "
+                                              f"{label}. Approve to let the pickup go ahead on credit; reject to drop the buyer "
+                                              f"(the deposit goes to the farmers).")
+                    if inv["final"] and inv["balance"] < -0.01:
+                        self.request_approval("refund_buyer", {"auction_id": au["id"], "buyer_id": inv["buyer_id"]},
+                                              f"{inv['buyer']} prepaid {money(-inv['balance'])} more than the final invoice "
+                                              f"for {label} (checked weight and grades). Approve the refund.")
+                ledger.take_fees(m, au["id"])
+                pend = db.q("SELECT s.* FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE l.auction_id=? AND s.status='pending'",
+                            (au["id"],))
+                if pend:
+                    owed = sum(s["amount"] for s in pend)
+                    held = ledger.escrow(m, au["id"])
+                    if held + 0.01 >= owed:
+                        self.request_approval("pay_farmers", {"auction_id": au["id"]},
+                                              f"Escrow for {label} holds {money(held)}. Pay {len(pend)} farmer(s) {money(owed)} "
+                                              f"for their checked lots.")
+                    elif not db.flag(f"escrow_short:{au['id']}"):
+                        db.set_flag(f"escrow_short:{au['id']}", True, m.nows())
+                        m.alert(f"{label}: farmers are owed {money(owed)} but escrow holds {money(held)}. Waiting for buyers.", "warn")
+                if (not pend and invs and all(i["final"] and abs(i["balance"]) < 0.01 for i in invs)
+                        and not db.val("SELECT 1 FROM lots WHERE auction_id=? AND status IN ('yes','picked','inspected')", (au["id"],))
+                        and not db.val("SELECT 1 FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE l.auction_id=? "
+                                       "AND s.status<>'paid'", (au["id"],))):
+                    db.set_flag(f"money_closed:{au['id']}", db.val("SELECT MAX(id) FROM ledger WHERE auction_id=?", (au["id"],)), m.nows())
             jobs, room = [], {}
             for j in db.q("SELECT * FROM truck_jobs WHERE status='delivered' AND price IS NOT NULL ORDER BY id"):
                 if db.val("SELECT 1 FROM ledger WHERE kind='payout_driver' AND ref=?", (j["code"],)):

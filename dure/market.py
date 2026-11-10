@@ -323,12 +323,15 @@ class Market:
 
     def update_risk(self) -> None:
         rain = bool(self.db.flag("rain_forecast", False))
-        for l in self.db.q("SELECT l.*, p.strikes FROM lots l JOIN participants p ON p.id=l.farmer_id "
-                           "WHERE l.status IN ('offered','in_auction','priced','yes','unsold')"):
+        now, upd = self.now, []
+        for l in self.db.q("SELECT l.id, l.dryness, l.created_at, l.risk, p.strikes FROM lots l JOIN participants p "
+                           "ON p.id=l.farmer_id WHERE l.status IN ('offered','in_auction','priced','yes','unsold')"):
             base = {"dry": 10, "not_dry": 45, "unknown": 25}.get(l["dryness"], 25)
-            age = (self.now - parse(l["created_at"])).total_seconds() / 86400
-            risk = base + 3 * age + (25 if rain else 0) + 10 * (l["strikes"] or 0)
-            self.db.x("UPDATE lots SET risk=? WHERE id=?", (round(min(100, risk), 1), l["id"]))
+            age = (now - parse(l["created_at"])).total_seconds() / 86400
+            risk = round(min(100, base + 3 * age + (25 if rain else 0) + 10 * (l["strikes"] or 0)), 1)
+            if risk != l["risk"]:
+                upd.append((risk, l["id"]))
+        self.db.many("UPDATE lots SET risk=? WHERE id=?", upd)        # one batch per tick, only the lots that changed
 
     def suspended(self, p: dict) -> bool:
         return bool(p.get("suspended_until")) and parse(p["suspended_until"]) > self.now

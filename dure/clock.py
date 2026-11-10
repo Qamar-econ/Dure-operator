@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+from functools import lru_cache
 from datetime import datetime, timedelta
 
 
@@ -51,5 +52,12 @@ def iso(t: datetime | None) -> str | None:
     return t.strftime("%Y-%m-%d %H:%M") if t else None
 
 
+@lru_cache(maxsize=8192)
+def _parse(s: str) -> datetime:
+    if len(s) == 16 and s[4] == "-" and s[10] == " ":
+        return datetime.fromisoformat(s)                       # fast path, same format as below
+    return datetime.strptime(s, "%Y-%m-%d %H:%M")
+
+
 def parse(s: str | None) -> datetime | None:
-    return datetime.strptime(s, "%Y-%m-%d %H:%M") if s else None
+    return _parse(s) if s else None
