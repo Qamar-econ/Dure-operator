@@ -210,7 +210,7 @@ async function loadState() {
     CLK.server = srv; CLK.speed = sp;
   }
   clock.classList.toggle("running", CLK.speed > 0);
-  clock.replaceChildren(el("span", { class: "pulse", "aria-hidden": "true" }),
+  clock.replaceChildren(...[el("span", { class: "pulse", "aria-hidden": "true" }),
     el("span", { class: "t", id: "clockt", title: ST.mode === "sim" ? "simulated market time" : "market time" }, clockText(new Date(CLK.base))),
     ST.next ? el("span", { class: "nx", title: `${ST.next.what}: ${dayhm(ST.next.at)}` }, (() => { const u = until(ST.next.at); return u === "now" ? `${ST.next.what} now` : `${ST.next.what} in ${u}`; })()) : null,
     ST.mode === "sim" ? el("div", { class: "spd", role: "group", "aria-label": "simulation speed" },
@@ -218,7 +218,7 @@ async function loadState() {
       el("button", { class: "pp" + (cur ? " on" : ""), title: cur ? "pause" : "play", "aria-label": cur ? "pause" : "play",
         onclick: () => setSp(cur ? 0 : (CLK.last || 60)) }, cur ? "❚❚" : "▶"),
       el("button", { title: "faster", "aria-label": "faster", disabled: cur && i === SP.length - 1 ? true : null, onclick: () => setSp(SP[Math.min(SP.length - 1, cur ? i + 1 : i)]) }, "›"),
-      el("span", { class: "lbl", title: spdTip[cur || CLK.last || 60] }, cur ? `×${cur}` : "paused")) : el("span", { class: "tag good" }, "live"));
+      el("span", { class: "lbl", title: spdTip[cur || CLK.last || 60] }, cur ? `×${cur}` : "paused")) : el("span", { class: "tag good" }, "live")].filter(Boolean));
   const b = [];
   if (ST.paused) b.push(el("div", { class: "banner paused" }, "The market is paused. No automatic decisions are made until you resume it."));
   if (ST.critical && ROUTE[0] !== "overview") b.push(el("div", { class: "banner crit" }, `${ST.critical} problem(s) need attention now.`,

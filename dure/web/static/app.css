@@ -821,3 +821,9 @@ i.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
 button.danger { color: #a8452a; }
 .clock .nx { font-size: 12px; color: var(--muted); white-space: nowrap; padding-left: 8px; border-left: 1px solid var(--line); margin-left: 2px; }
 @media (max-width: 1360px) { .clock .nx { display: none; } }
+html[data-theme="dark"] .w-owed .fill { background: linear-gradient(180deg, #2f6b40, #24532f); }
+html[data-theme="dark"] .stepper li.now, html[data-theme="dark"] .fchip.on { color: var(--paper); }
+html[data-theme="dark"] .fchip.on span { color: var(--paper); opacity: .7; }
+html[data-theme="dark"] .dots i { background: #3a8a4c44; } html[data-theme="dark"] .dots i.on { background: #5fb874; }
+html[data-theme="dark"] .crop.on { background: #3a8a4c26; }
+html[data-theme="dark"] .pc.err { background: #4a1f15; color: #f6c3b4; } html[data-theme="dark"] .pc.warn { background: #43350f; color: #f3dc9c; }
