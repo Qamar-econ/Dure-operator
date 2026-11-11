@@ -1706,6 +1706,9 @@ class Market:
                 for buyer_id, take in taken:   # uniform price, as in the main clearing
                     self.db.x("INSERT INTO allocations(auction_id,buyer_id,book,price,kg) VALUES(?,?,?,?,?)",
                               (au["id"], buyer_id, book, price, take))
+                if taken and price is not None:  # one price for the whole book: buyers who confirmed pay the new, lower one
+                    self.db.x("UPDATE allocations SET price=? WHERE auction_id=? AND book=? AND confirmed=1 AND dropped=0 "
+                              "AND price>?", (price, au["id"], book, price))
                 reserve = result.get(book, {}).get("reserve")
                 if price and reserve and price < reserve * (1 - self.s.guardrails.reserve_tolerance):
                     result[book]["held"] = True

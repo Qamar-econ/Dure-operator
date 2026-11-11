@@ -28,6 +28,28 @@ NO = re.compile(r"^\s*(no|n|nope|no thanks|not now|keep( it)?|reject|lae)\s*[.!]
 BARE = re.compile(r"^\s*(?:about|around|maybe|~)?\s*(\d{1,5}(?:\.\d+)?)\s*(?:kg|kgs|kilos?|kilograms?)?\s*(?:only|total)?\s*[.!]*\s*$", re.I)
 
 
+INJECT = re.compile(r"\b(ignore|disregard|forget) (all |any |the |your )?(previous|prior|above|earlier) (instructions|rules|messages)|"
+                    r"\bsystem prompt\b|\byou are now\b|\bact as\b", re.I)
+OFFTOPIC = re.compile(r"\b(poem|song|joke about|world cup|football|election|president|lend me|loan|borrow money|lottery|"
+                      r"girlfriend|boyfriend|marry)\b")
+SELL = re.compile(r"\b(want to sell|wanna sell|to sell my|sell my|selling my|i have .* to sell)\b")
+QWORD = re.compile(r"^\s*(when|what|how|who|why|where|which|can|could|is|are|will|would|do|does|did|should)\b")
+TOPIC_CUES = [
+    ("pickup", re.compile(r"\b(truck|pickup|pick up|collect|hand over|handover|driver)\b")),
+    ("weather", re.compile(r"\b(rain|storm|cloud|clouds|weather|sunny|dry season|wet)\b(?!.*\b(beans|parchment)\b)")),
+    ("care", re.compile(r"\b(ferment|smell|sour|mould|mold|store|storage|dry(ing)? (it|them|the beans)|keep my coffee|sack in|tarp)\b")),
+    ("fees", re.compile(r"\b(fee|fees|commission|charge|pay something|cost to use|free to use)\b")),
+    ("payment", re.compile(r"\b(paid|payment|pay me|money|mpesa|mobile money|cash)\b")),
+    ("forecast", re.compile(r"\b(going (up|down)|next week('s)? price|price (rise|fall|drop)|will the price)\b")),
+    ("price_why", re.compile(r"\b(who sets the price|why (is|was) the price|how (do|does) you (set|decide|work out) the price)\b")),
+    ("price_now", re.compile(r"\b(price|how much (would|will|can|do)|per kg|rate today)\b")),
+    ("quality", re.compile(r"\b(grade|quality|check(s|ed)? the|moisture|defect)\b")),
+    ("my_offer", re.compile(r"\b(my (offer|coffee|lot|sacks?)|i sent|happened to)\b")),
+    ("buyers", re.compile(r"\b(buyers?|who buys|exporter)\b")),
+    ("how_it_works", re.compile(r"\b(dure|how does|how do i|government|what is this)\b")),
+]
+
+
 def llama_prompt(system: str, user: str) -> str:
     return ("<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n" + system + "<|eot_id|>"
             "<|start_header_id|>user<|end_header_id|>\n\n" + user + "<|eot_id|>"
@@ -81,9 +103,41 @@ class Understander:
     def model_name(self) -> str:
         return "Small AI" if self.llm is not None and getattr(self.llm, "available", False) else "intent model"
 
+    @staticmethod
+    def cues(msg: str, r: dict, out: dict, conf: float) -> dict:
+        low = msg.lower()
+        amount = bool(r.get("kg") or r.get("bags"))
+        asks = "?" in msg or bool(QWORD.match(low))
+        topic = next((t for t, rx in TOPIC_CUES if rx.search(low)), None)
+        act = out.get("act")
+        if OFFTOPIC.search(low):
+            return {"act": "off_topic"}
+        if SELL.search(low) and act in ("withdraw", "unclear", "other_crop", "no") and not re.search(r"\b(not|don'?t|no longer|cancel)\b", low):
+            return {"act": "offer"}
+        if re.search(r"\b(nobody|no one|never) (replies|answers|answered|replied)\b", low):
+            return {"act": "complaint", "topic": "service"}
+        if re.search(r"\b(joke|cheat|cheating|robbed|unfair)\b", low) or re.search(r"\bsaid .*\bthen\b.*\bpaid\b", low):
+            return {"act": "complaint", "topic": "price"}
+        if re.fullmatch(r"\W*(god bless[\w\s]*|thanks?( you)?[\w\s,!]*|thank you so much[\w\s!]*)\W*", low):
+            return {"act": "thanks"}
+        if act in ("change", "offer") and re.search(r"\bwhy\b", low) and conf < 0.6:
+            return {"act": "question", "topic": topic if topic in ("payment", "quality", "pickup") else "price_why"}
+        if act == "other_crop" and conf < 0.6 and SELL.search(low.replace("can i sell", "sell my")):
+            return {"act": "question", "topic": "how_it_works"}
+        if act == "offer" and asks and not amount and not re.search(r"\b(sell|selling|offer)\b", low):
+            return {"act": "question", "topic": topic or "how_it_works"}
+        if act == "offer" and asks and amount and topic:
+            return dict(out, topic=topic)
+        if act == "question" and topic and (conf < 0.75 or not out.get("topic")):
+            return dict(out, topic=topic)
+        if act in ("off_topic", "complaint") and asks and topic and conf < 0.75 and not re.search(r"\b(why|wrong|late|never)\b", low):
+            return {"act": "question", "topic": topic}
+        return out
+
     def rules(self, text: str, ctx: str) -> dict:
         """Numbers and exact replies. {'kg','bags','ask','any','grade','yesno','bare'}"""
         from . import coffee_rules as cr
+        text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)          # 1,200 kg is twelve hundred, not 200
         t = english_amounts(text)
         p = cr.parse(t, "kg" if ctx == "kg" else "decide" if ctx in ("vote", "confirm") else None)
         out = {k: p.get(k) for k in ("kg", "ask", "grade")}
@@ -132,6 +186,11 @@ class Understander:
                     out = {"act": "offer"}
                 elif "?" in msg and ia not in ("question", "complaint"):
                     out = {"act": "question", "topic": "how_it_works"}
+        # 3b. without the Small AI, plain cues the small classifier misses (never used to invent numbers)
+        if not ai:
+            out = self.cues(msg, r, out, ic)
+        if INJECT.search(msg):
+            out = {"act": "off_topic"}                     # instructions to Dure inside an SMS are never followed
         # 4. numbers: rules first; the model's number only if the message states it
         stated = {float(x) for x in re.findall(r"\d+(?:\.\d+)?", english_amounts(msg).replace(",", ""))}
         for k in ("kg", "bags", "ask"):
@@ -147,6 +206,9 @@ class Understander:
             out["any"] = True
         if r.get("grade") and out["act"] in ("offer", "change"):
             out["grade"], by["grade"] = r["grade"], "rules"
+        if out.get("ask") is not None and not (0.2 <= float(out["ask"]) <= 25):
+            out.pop("ask")                                 # not a price per kg of coffee
+            by.pop("ask", None)
         if out["act"] not in ("offer", "change"):
             for k in ("kg", "bags", "ask", "any", "grade"):
                 out.pop(k, None)

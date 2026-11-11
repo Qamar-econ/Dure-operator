@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from .. import ledger, net
 from ..clock import iso
+from datetime import timedelta
 from ..security import csv_safe
 from . import registry, views
 
@@ -150,12 +151,27 @@ def register(app, ctx: dict) -> None:
             return False
         return not db.val("SELECT COUNT(*) FROM weeks WHERE phase NOT IN ('closed','cancelled','postponed','draft')")
 
+    def next_step() -> dict | None:
+        """The next deadline of any started or planned cycle, for the header ('Bidding in 5 h')."""
+        from ..planning import STAGES
+        short = {"intake_open": "Offers open", "intake_close": "Offers close", "bidding_open": "Bidding",
+                 "round1_close": "Round 1 ends", "round2_close": "Bidding ends", "vote_close": "Farmers' answers due",
+                 "tender_close": "Truck booked", "pickup": "Pickup"}
+        best = None
+        for w in db.q("SELECT * FROM weeks WHERE phase NOT IN ('closed','cancelled','postponed','draft') ORDER BY anchor LIMIT 4"):
+            t = m.times(w)
+            for k, _, _ in STAGES:
+                at = t[k] + (timedelta(hours=8) if k == "pickup" else timedelta(0))
+                if at > m.now and (best is None or at < best[0]):
+                    best = (at, short[k])
+        return {"at": iso(best[0]), "what": best[1]} if best else None
+
     @app.get("/api/state")
     def state_(s=Depends(session)):
         w = m.week()
         return {"mode": "sim" if sim is not None else "live", "now": m.nows(), "speed": state["speed"],
                 "paused": bool(db.flag("paused")), "theme": db.flag("theme") or "light", "market": rt.settings.market_name, "crop": rt.settings.crop,
-                "currency": rt.settings.currency, "profile": rt.settings.profile, "week": w["label"], "phase": w["phase"], "timezone": rt.settings.timezone, "needs_plan": needs_plan(),
+                "currency": rt.settings.currency, "profile": rt.settings.profile, "week": w["label"], "phase": w["phase"], "timezone": rt.settings.timezone, "needs_plan": needs_plan(), "next": next_step(),
                 "tasks": db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'"),
                 "critical": db.val("SELECT COUNT(*) FROM alerts WHERE seen=0 AND level='critical'"),
                 "phones": rt.gateway.status(), "weather": db.flag("weather"), "rain": bool(db.flag("rain_forecast")),

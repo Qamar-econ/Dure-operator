@@ -212,6 +212,7 @@ async function loadState() {
   clock.classList.toggle("running", CLK.speed > 0);
   clock.replaceChildren(el("span", { class: "pulse", "aria-hidden": "true" }),
     el("span", { class: "t", id: "clockt", title: ST.mode === "sim" ? "simulated market time" : "market time" }, clockText(new Date(CLK.base))),
+    ST.next ? el("span", { class: "nx", title: `${ST.next.what}: ${dayhm(ST.next.at)}` }, (() => { const u = until(ST.next.at); return u === "now" ? `${ST.next.what} now` : `${ST.next.what} in ${u}`; })()) : null,
     ST.mode === "sim" ? el("div", { class: "spd", role: "group", "aria-label": "simulation speed" },
       el("button", { title: "slower", "aria-label": "slower", disabled: cur && i === 0 ? true : null, onclick: () => setSp(SP[Math.max(0, i - 1)]) }, "‹"),
       el("button", { class: "pp" + (cur ? " on" : ""), title: cur ? "pause" : "play", "aria-label": cur ? "pause" : "play",
