@@ -116,6 +116,9 @@ def register(app, ctx: dict) -> None:
                 if k:
                     c = cnt.setdefault(k, {"n": 0, "kg": 0})
                     c["n"] += 1; c["kg"] += l["kg"]
+            out["confirms"] = [{"buyer": (m.participant(a["buyer_id"]) or {}).get("name", "?"), "name": m.book_words(a["book"]),
+                                "kg": a["kg"], "price": a["price"], "confirmed": bool(a["confirmed"])}
+                               for a in db.q("SELECT * FROM allocations WHERE auction_id=? AND dropped=0 ORDER BY id", (au["id"],))]
             vc = (res.get("_pricing") or {}).get("vote_close")
             out["votes"] = {"counts": cnt, "vote_close": vc}
         if st in ("pickup", "pay", "decide"):
@@ -234,7 +237,10 @@ def register(app, ctx: dict) -> None:
                    + (f"Best so far: {', '.join(bids)}." if bids else "No bids yet; buyers have the products and starting prices."))
         elif st == "decide":
             v = (sv.get("votes") or {}).get("counts") or {}
-            if au and any(b.get("held") for b in au["books"]):
+            if au and au["status"] == "confirm" and sv.get("confirms"):
+                okn = sum(c["confirmed"] for c in sv["confirms"])
+                say = f"Bidding is done. Buyers are confirming their wins: {okn} of {len(sv['confirms'])} so far."
+            elif au and any(b.get("held") for b in au["books"]):
                 say = "Some prices came in below the reserve: accept them or keep the coffee for the next auction."
             else:
                 yes, tot = (v.get("yes") or {}).get("n", 0), sum(x["n"] for x in v.values())

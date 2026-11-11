@@ -820,7 +820,7 @@ i.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
 .sw.k-vote, .rm-seg.k-vote { background: #e9b48f; } .sw.k-truck, .rm-seg.k-truck { background: #c6b3dc; } .sw.k-pickup, .rm-seg.k-pickup { background: #c8a27c; }
 button.danger { color: #a8452a; }
 .clock .nx { font-size: 12px; color: var(--muted); white-space: nowrap; padding-left: 8px; border-left: 1px solid var(--line); margin-left: 2px; }
-@media (max-width: 1360px) { .clock .nx { display: none; } }
+@media (max-width: 1560px) { .clock .nx { display: none; } }
 html[data-theme="dark"] .w-owed .fill { background: linear-gradient(180deg, #2f6b40, #24532f); }
 html[data-theme="dark"] .stepper li.now, html[data-theme="dark"] .fchip.on { color: var(--paper); }
 html[data-theme="dark"] .fchip.on span { color: var(--paper); opacity: .7; }

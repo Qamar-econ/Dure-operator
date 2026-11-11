@@ -52,7 +52,12 @@ class Market:
         from .talk import Talk
         from .ai.understand import Understander
         self.talk = Talk(self)
-        self.understander = Understander(lambda: getattr(getattr(self.reader, "coffee_model", None), "llm", None))
+        def small_ai():
+            # only the v4 reader speaks the understanding format (Llama 3.2 prompt, act/topic JSON); an older reader
+            # model is left to its own job (offers) and the intent model reads meaning instead
+            llm = getattr(getattr(self.reader, "coffee_model", None), "llm", None)
+            return llm if llm is not None and "reader-v4" in str(getattr(llm, "model_path", "")) else None
+        self.understander = Understander(small_ai)
         self.understander.tetum = "tet" in settings.languages
 
     # ------------------------------------------------------------------ basics
@@ -2063,6 +2068,10 @@ class Market:
         if w["phase"] == "pickup" and not self.db.val(
                 "SELECT COUNT(*) FROM lots WHERE week_id=? AND status IN ('yes','picked')", (w["id"],)):
             self.set_phase(w["id"], "settle")      # also when nothing sold: the cycle must still close
+            codes = {l["code"] for l in self.db.q("SELECT code FROM lots WHERE week_id=?", (w["id"],))}
+            for a in self.db.q("SELECT id, text FROM alerts WHERE seen=0 AND text LIKE 'Lots not picked up%'"):
+                if any(c in a["text"] for c in codes):  # the overdue pickup has been dealt with
+                    self.db.x("UPDATE alerts SET seen=1 WHERE id=?", (a["id"],))
             w = reread()
         if w["phase"] == "pickup" and now >= t["pickup"] + timedelta(days=1, hours=18) \
                 and not self.db.flag(f"pickup_overdue:{w['id']}"):

@@ -359,7 +359,7 @@ function cycleSteps(sv) {
   return el("ol", { class: "stepper", "aria-label": "Where this cycle is" }, sv.stage === "idle" ? el("li", { class: "now" }, "Between cycles") :
     sv.steps.map((x, k) => el("li", { class: k < i ? "done" : k === i ? "now" : "" }, x.name)));
 }
-const until = (s) => { const ms = tOf(s) - tOf(ST.now); if (ms <= 0) return "now"; const h = Math.floor(ms / HOUR), mi = Math.round((ms % HOUR) / 60000); return h >= 48 ? `${Math.round(h / 24)} days` : h ? `${h} h ${mi} min` : `${mi} min`; };
+const until = (s) => { const ms = tOf(s) - tOf(ST.now); if (ms <= 0) return "now"; const h = Math.floor(ms / HOUR), mi = Math.round((ms % HOUR) / 60000); return h >= 48 ? `${Math.round(h / 24)} days` : h >= 3 ? `${Math.round(ms / HOUR)} h` : h ? `${h} h ${mi} min` : `${mi} min`; };
 function card(title, aside, ...kids) { return el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, title), aside || null), ...kids); }
 function bigDonut(parts, center, sub) {
   const S = 150, c = S / 2, R = 66, r = 48, tot = parts.reduce((a, p) => a + p.v, 0) || 1;
@@ -404,6 +404,16 @@ function stageCards(o, offered, pool) {
           el("b", {}, b.best ? money(b.best) : "no bid"), el("span", { class: "small " + (d === null ? "muted" : d >= 0 ? "up" : "down") }, d === null ? `starts ${money(b.open)}` : `${d >= 0 ? "+" : ""}${d.toFixed(1)}% vs baseline`),
           el("span", { class: "muted small" }, `${b.bidders} buyer${b.bidders === 1 ? "" : "s"}, ${b.bids} bid${b.bids === 1 ? "" : "s"}`));
       })))];
+  }
+  if (sv.stage === "decide" && au && au.status === "confirm" && (sv.confirms || []).length) {
+    const cf = sv.confirms, okn = cf.filter(c => c.confirmed).length;
+    return [card("Buyers confirming", au.confirm_close ? el("span", { class: "muted small" }, `closes in ${until(au.confirm_close)}`) : null,
+      el("div", { class: "split" }, bigDonut([{ c: "#3a8a4c", v: okn }, { c: GRID, v: cf.length - okn }], `${okn}/${cf.length}`, "confirmed"),
+        el("div", { class: "lrows" }, cf.map(c => el("div", {}, el("i", { class: "dot", style: `background:${c.confirmed ? "#3a8a4c" : GRID}` }),
+          el("span", {}, `${c.buyer}: ${kg(c.kg)} ${c.name}`), el("b", {}, money(c.price))))))),
+      card("Auction result", null, table([{ h: "Product", f: b => cap(b.name) }, { h: "Kg", num: 1, f: b => n0(b.sold_kg ?? b.kg) },
+        { h: "Price", num: 1, f: b => b.price ? money(b.price) : "-" },
+        { h: "vs baseline", num: 1, f: b => b.price && b.baseline ? el("span", { class: b.price >= b.baseline ? "up" : "down" }, `${b.price >= b.baseline ? "+" : ""}${((b.price / b.baseline - 1) * 100).toFixed(1)}%`) : "" }], au.books))];
   }
   if (sv.stage === "decide") {
     const v = (sv.votes || {}).counts || {}, yes = v.yes || { n: 0, kg: 0 }, no = v.no || { n: 0, kg: 0 }, wait = v.waiting || { n: 0, kg: 0 };
