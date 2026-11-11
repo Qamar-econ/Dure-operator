@@ -52,12 +52,9 @@ class Market:
         from .talk import Talk
         from .ai.understand import Understander
         self.talk = Talk(self)
-        def small_ai():
-            # only the v4 reader speaks the understanding format (Llama 3.2 prompt, act/topic JSON); an older reader
-            # model is left to its own job (offers) and the intent model reads meaning instead
-            llm = getattr(getattr(self.reader, "coffee_model", None), "llm", None)
-            return llm if llm is not None and "reader-v4" in str(getattr(llm, "model_path", "")) else None
-        self.understander = Understander(small_ai)
+        # the Small AI (Llama 3.2 3B, loaded by app.build) reads meaning; without it the intent model does
+        self.small_ai = None
+        self.understander = Understander(lambda: self.small_ai)
         self.understander.tetum = "tet" in settings.languages
 
     # ------------------------------------------------------------------ basics

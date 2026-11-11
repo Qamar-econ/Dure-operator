@@ -127,6 +127,29 @@ def load_coffee_models(settings: Settings):
     return (_LOADED.get(key_r) if p["reader"]["path"] else None), (_LOADED.get(key_g) if p["photo"]["path"] else None)
 
 
+SMALL_AI_FILES = ("dure-reader-v4-3b-q4_k_m.gguf", "Llama-3.2-3B-Instruct-Q4_K_M.gguf")
+
+
+def load_small_ai(settings: Settings):
+    """The Small AI that reads meaning (Llama 3.2 3B): Dure's own fine-tune if installed, else the released instruct
+    model with a few-shot prompt. Loaded once and shared by the live market and the simulation. None if absent."""
+    if os.environ.get("DURE_NO_SMALL_AI"):
+        return None
+    for name in SMALL_AI_FILES:
+        for d in model_dirs():
+            f = Path(d) / name
+            if f.is_file() and not f.is_symlink():
+                key = ("small_ai", str(f))
+                if key not in _LOADED:
+                    sha = (KNOWN_MODELS.get(name) or {}).get("sha256", "")
+                    _LOADED[key] = LocalLLM(str(f), n_ctx=2048, n_threads=settings.ai.n_threads, max_tokens=48,
+                                            expected_sha256=sha)
+                llm = _LOADED[key]
+                if llm.available:
+                    return llm
+    return None
+
+
 def build(settings: Settings, db_path: str | Path, clock: Clock, gateway: Gateway) -> Runtime:
     db = DB(db_path)
     ai = settings.ai
@@ -142,6 +165,8 @@ def build(settings: Settings, db_path: str | Path, clock: Clock, gateway: Gatewa
     market = Market(db, settings, clock, gateway, Reader(None if settings.coffee else reader_llm, ai.reader_min_confidence,
                                                          coffee_model=coffee_model, crop=settings.crop))
     market.grader = grader
+    if settings.coffee:
+        market.small_ai = load_small_ai(settings)
     market.photo_dir = Path(db_path).parent / "photos"
     op = Operator(market, Brain(brain_llm))
     return Runtime(settings, db, clock, gateway, market, op, reader_llm, brain_llm)

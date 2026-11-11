@@ -22,7 +22,8 @@ def main() -> None:
     llm = None
     if len(sys.argv) > 1:
         from dure.ai.llm import LocalLLM
-        llm = LocalLLM(sys.argv[1], n_ctx=2048, max_tokens=48)
+        from dure.security import sha256_file
+        llm = LocalLLM(sys.argv[1], n_ctx=2048, max_tokens=48, expected_sha256=sha256_file(sys.argv[1]))
         if not llm.available:
             raise SystemExit(f"model did not load: {llm.error}")
     u = Understander(llm)
