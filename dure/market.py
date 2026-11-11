@@ -63,6 +63,11 @@ class Market:
     def nows(self) -> str:
         return iso(self.now)
 
+    def journal_note(self, text: str, source: str = "operator") -> None:
+        """A line in Dure's journal for something the operator decided outside the policies (e.g. a plan)."""
+        self.db.x("INSERT INTO decisions(created_at,source,mode,action,params,reason,verdict,executed) VALUES(?,?,?,?,?,?,?,?)",
+                  (self.nows(), source, "acted", "plan_cycles", "{}", text, "act", 1))
+
     def alert(self, text: str, level: str = "warn") -> None:
         self.db.x("INSERT INTO alerts(created_at,level,text) VALUES(?,?,?)", (self.nows(), level, text))
 
@@ -246,6 +251,12 @@ class Market:
 
     # ------------------------------------------------------------------ weeks
     def times(self, w: dict) -> dict:
+        if w.get("times"):                           # a planned cycle carries its own step times
+            o = json.loads(w["times"]) if isinstance(w["times"], str) else w["times"]
+            t = {k: parse(v) for k, v in o.items()}
+            p = t["pickup"]
+            t["pickup"] = p.replace(hour=0, minute=0)
+            return t
         a = parse(w["anchor"])
         sc = self.s.schedule
         return {"intake_open": at(a, sc.intake_open), "intake_close": at(a, sc.intake_close),
@@ -253,8 +264,37 @@ class Market:
                 "vote_close": at(a, sc.vote_close), "tender_close": at(a, sc.tender_close),
                 "pickup": a + timedelta(days=sc.pickup_day)}
 
+    def planning(self) -> bool:
+        """True once the operator plans cycles; before that the market runs a cycle every week by itself."""
+        return self.db.flag("planning", "auto") == "planned"
+
+    def active_cycles(self) -> list[dict]:
+        """Cycles that have started and are not finished, oldest first."""
+        if not self.planning():
+            return [self.week()]
+        now = self.nows()
+        rows = self.db.q("SELECT * FROM weeks WHERE anchor<=? AND phase NOT IN ('closed','cancelled','postponed') "
+                         "ORDER BY anchor, id", (now,))
+        for r in rows:
+            if r["phase"] == "planned":
+                self.set_phase(r["id"], "pre")
+                r["phase"] = "pre"
+        return rows
+
     def week(self) -> dict:
-        """The current market week, created at intake open on Monday."""
+        """The current market cycle. With planning on, the newest cycle that has started (or, between cycles, the
+        last one, so offers wait for the next); otherwise this calendar week, created at intake open on Monday."""
+        if self.planning():
+            rows = self.db.q("SELECT * FROM weeks WHERE anchor<=? AND phase NOT IN ('cancelled','draft') "
+                             "ORDER BY anchor DESC, id DESC LIMIT 1", (self.nows(),))
+            if rows:
+                w = rows[0]
+                if w["phase"] == "planned":
+                    self.set_phase(w["id"], "pre")
+                    w["phase"] = "pre"
+                return w
+            wid = self.db.x("INSERT INTO weeks(label,anchor,phase) VALUES(?,?,'closed')", ("Start", self.nows()))
+            return self.db.one("SELECT * FROM weeks WHERE id=?", (wid,))
         a = week_anchor(self.now)
         w = self.db.one("SELECT * FROM weeks WHERE anchor=?", (iso(a),))
         if w:
@@ -285,8 +325,9 @@ class Market:
                           ". The auction sets the real price.")
         except Exception:
             ranges = ""
+        from .planning import grows
         for f in self.db.q("SELECT * FROM participants WHERE role='farmer' AND active=1"):
-            if self.suspended(f):
+            if self.suspended(f) or not grows(self, f, w.get("crop")):
                 continue
             ref_txt = ranges or (self.tr(f, "open_ref", p=money(ref)) if ref else "")
             self.send(f["phone"], self.tr(f, "open", week=w["label"], close=f"{close:%a %H:%M}", ref=ref_txt),
@@ -596,7 +637,7 @@ class Market:
             if verdict != "ok":
                 self.db.x("UPDATE messages SET status='rejected' WHERE id=?", (mid,))
                 self.send(phone, "This number is locked for 24 h. Contact the Dure operator." if verdict == "locked"
-                          else "PIN missing or wrong. Add your PIN at the end, e.g. ... #123456", channel)
+                          else "That PIN is missing or wrong. Please add your PIN at the end of the message, e.g. '... #PIN'.", channel)
                 return
         if not p:
             regs = self.db.val("SELECT COUNT(*) FROM participants WHERE created_at>=? AND role='farmer'", (hour_ago,))
@@ -967,8 +1008,12 @@ class Market:
         award waits is a confirmation. Product and kg come from the message if given, else from the buyer's last bid
         or survey answer. The PIN is still required for both (checked after this)."""
         low = text.lower().strip()
-        if it.intent == "unknown" and re.fullmatch(r"(ok|okay|yes|confirm(ed)?|agreed?|deal)[.!]*", low):
-            if self.db.val("SELECT COUNT(*) FROM allocations a JOIN auctions u ON u.id=a.auction_id WHERE a.buyer_id=? "
+        if it.intent == "unknown" and re.search(r"\b(where are we|status|what'?s happening|any news|update\??$|when does|"
+                                                 r"when is|how much (coffee|soy\w*) is coming|my (bid|order|win)s?\b)", low):
+            return Intent("status", {}, 0.9, "rules")
+        if it.intent == "unknown" and re.fullmatch(r"(ok|okay|yes|confirm(ed)?|agreed?|deal)( confirmed| thanks| thank you)?[.!]*|"
+                                                   r"(yes|ok),? confirmed[.!]*|(thanks|thank you|great|noted)[.! ]*", low):
+            if not re.match(r"(thanks|thank you|great|noted)", low) and self.db.val("SELECT COUNT(*) FROM allocations a JOIN auctions u ON u.id=a.auction_id WHERE a.buyer_id=? "
                            "AND a.confirmed=0 AND a.dropped=0 AND u.status='confirm'", (p["id"],)):
                 return Intent("confirm", {}, 0.9, "rules")
         au = self.db.one("SELECT * FROM auctions WHERE status IN ('round1','round2') ORDER BY id DESC LIMIT 1")
@@ -1013,16 +1058,28 @@ class Market:
         w = self.week()
         ph = p["phone"]
         if it.intent == "help":
-            self.send(ph, "Dure buyer: DEMAND <kg> <max price>; BID <A|B|C|BLEND> <price/kg> <kg>; "
-                          "CONFIRM <auction>; STATUS.")
+            self.send(ph, f"Hi {p['name'].split()[0]}, just text me in your own words. To tell me what you need this week: "
+                          f"'grade A, 2 tonnes, up to {(self.reference_price() or 2.85) * 1.05:.2f}'. When an auction is open, send your price "
+                          f"and PIN, e.g. '{(self.reference_price() or 2.85):.2f} #PIN'. "
+                          f"To accept a win: 'ok #PIN'. Ask 'where are we?' any time.")
             return
+        low = (state.get("_text") or "").lower()
+        if it.intent in ("demand", "bid") and w["phase"] not in ("pre", "intake") and \
+                not re.search(r"\b(need|want|looking|order|up to|max|top|tonnes?|tons?|week)\b", low):
+            last = self.db.one("SELECT * FROM auctions WHERE week_id=? AND status NOT IN ('planned','round1','round2') "
+                               "ORDER BY id DESC LIMIT 1", (w["id"],))
+            if last:                       # a price sent after bidding closed is a late bid, not next week's order
+                close = parse(last["round2_close"] or last["round1_close"])
+                self.send(ph, f"Bidding in {self.sale_words(last)} closed at {close:%H:%M}, so that price wasn't counted. "
+                              f"I'll text you when the next auction opens.")
+                return
         if it.intent == "demand" and it.fields.get("items"):
             return self.record_demand(p, it.fields["items"])
-        low = (state.get("_text") or "").lower()
         if it.intent in ("other", "unknown") and re.search(r"\bsame as (last|previous) week\b|\bsame again\b|\bsame order\b", low):
             prev = self.db.one("SELECT week_id FROM demand WHERE buyer_id=? AND week_id<? ORDER BY week_id DESC LIMIT 1", (p["id"], w["id"]))
             if not prev:
-                self.send(ph, "I have no earlier answer from you. Reply with grade, kg and top price, e.g. 'A 2000kg 2.90'.")
+                self.send(ph, "I don't have an earlier order from you yet. Tell me the grade, how much and your top price, "
+                              "e.g. 'grade A, 2 tonnes, up to 2.90'.")
                 return
             rows = self.db.q("SELECT grade, kg, price FROM demand WHERE buyer_id=? AND week_id=?", (p["id"], prev["week_id"]))
             return self.record_demand(p, [[r["grade"] or "any", r["kg"], r["price"]] for r in rows], "same as last week")
@@ -1030,7 +1087,8 @@ class Market:
             self.db.x("DELETE FROM demand WHERE week_id=? AND buyer_id=?", (w["id"], p["id"]))
             self.db.x("INSERT INTO demand(week_id,buyer_id,grade,kg,price,text,created_at) VALUES(?,?,?,?,?,?,?)",
                       (w["id"], p["id"], "any", 0.0, None, "nothing this week", self.nows()))
-            self.send(ph, f"Noted: nothing for you in {w['label']}. You can still bid in the auction. Reply any time to change it.")
+            self.send(ph, "Understood, nothing for you this week. You're still welcome to bid when the auction opens, "
+                          "and you can change your mind any time.")
             return
         if it.intent == "bid" and it.fields.get("book"):
             return self._bid(p, it.fields)
@@ -1038,19 +1096,18 @@ class Market:
             rows = self.db.q("SELECT a.* FROM allocations a JOIN auctions u ON u.id=a.auction_id "
                              "WHERE a.buyer_id=? AND a.confirmed=0 AND a.dropped=0 AND u.status='confirm'", (p["id"],))
             if not rows:
-                self.send(ph, "Nothing waiting for confirmation.")
+                self.send(ph, "You have nothing waiting for your OK right now.")
                 return
             for a in rows:
                 self.db.x("UPDATE allocations SET confirmed=1 WHERE id=?", (a["id"],))
             self.rep(p["id"], "confirmed_on_time", 2)
             total = sum(a["kg"] * a["price"] for a in rows)
             dep = total * self.s.guardrails.deposit_rate
-            self.send(ph, f"Confirmed. Thank you!\nAward about {money(total)}\nPlease pay the {money(dep)} deposit to Dure now; "
-                          f"the rest before pickup. Final kg follow once farmers have answered.")
+            self.send(ph, f"Thank you, it's confirmed. The total is about {money(total)}. Please send the {money(dep)} deposit "
+                          f"to Dure now and the rest before pickup. I'll text the final weights once the farmers have handed over.")
             return
         if it.intent == "status":
-            n = self.db.val("SELECT COUNT(*) FROM allocations WHERE buyer_id=? AND dropped=0", (p["id"],))
-            self.send(ph, f"{w['label']} phase: {w['phase']}. Your awards so far: {n}.")
+            self.send(ph, self.buyer_status(p))
             return
         text = state.get("_text", "") if isinstance(state, dict) else ""
         if re.search(r"(?<![\d.])\$?\d+(?:\.\d+)?(?![\d.])", text) and not self.db.val(
@@ -1060,8 +1117,47 @@ class Market:
                           + (f" The next one opens {nxt:%a %H:%M}; I'll text you the lots." if nxt and nxt > self.now else
                              " I'll text you when the next one opens."))
             return
-        self.send(ph, "Sorry, I didn't get that. To bid, reply with your price and PIN, e.g. '2.85 #PIN'. "
-                      "To say what you want this week: 'A 1000kg 3.10'. HELP for more.")
+        if re.fullmatch(r"\W*(ok|okay|thanks|thank you|ok thanks|great|noted|good)\W*", low):
+            self.send(ph, "You're welcome. I'll text you when there's news.")
+            return
+        rp = self.reference_price() or (2.85 if self.s.coffee else 9.0)
+        self.send(ph, f"Sorry, I didn't catch that. To bid, send your price and PIN, e.g. '{rp:.2f} #PIN'. To tell me what "
+                      f"you need this week: 'grade A, {'1 tonne' if self.s.coffee else '10 tonnes'}, up to {rp * 1.08:.2f}'. "
+                      f"Or ask me where the market stands.")
+
+    def buyer_status(self, p) -> str:
+        """A plain-language answer to 'where are we?' for a buyer."""
+        w = self.week()
+        t = self.times(w)
+        au = self.db.one("SELECT * FROM auctions WHERE status IN ('round1','round2','confirm') ORDER BY id DESC LIMIT 1")
+        mine = self.db.q("SELECT a.*, u.status st FROM allocations a JOIN auctions u ON u.id=a.auction_id "
+                         "WHERE a.buyer_id=? AND a.dropped=0 AND u.week_id=?", (p["id"], w["id"]))
+        if au and au["status"] in ("round1", "round2"):
+            close = parse(au["round2_close"] if au["status"] == "round2" and au["round2_close"] else au["round1_close"])
+            bids = self.db.q("SELECT book, MAX(price) pr FROM bids WHERE auction_id=? AND buyer_id=? GROUP BY book",
+                             (au["id"], p["id"]))
+            yours = "; ".join(f"{self.book_words(b['book'])} at {money(b['pr'])}/kg" for b in bids)
+            return (f"{self.sale_words(au).capitalize()} is open until {close:%a %H:%M}. "
+                    + (f"Your bids: {yours}." if yours else "You haven't bid yet."))
+        if mine:
+            open_ = [a for a in mine if not a["confirmed"]]
+            kg = sum(a["kg"] for a in mine)
+            return (f"This week you've won {kg:,.0f} kg."
+                    + (f" {len(open_)} win(s) still need your OK and PIN." if open_ else " Everything is confirmed; pickup details follow."))
+        d = self.db.q("SELECT grade, kg, price FROM demand WHERE week_id=? AND buyer_id=? AND kg>0", (w["id"], p["id"]))
+        nxt = t.get("bidding_open")
+        when_ = f" Bidding opens {nxt:%a %H:%M}." if nxt and nxt > self.now else ""
+        if d:
+            return f"I have your order for this week ({self._demand_words(d)}).{when_}"
+        return f"I don't have your order for this week yet.{when_} Tell me what you need, e.g. 'grade A, 2 tonnes, up to 2.90'."
+
+    def _demand_words(self, items) -> str:
+        out = []
+        for r in items:
+            g, kg, price = (r["grade"], r["kg"], r["price"]) if isinstance(r, dict) or hasattr(r, "keys") else r
+            amt = f"{float(kg) / 1000:,.1f} tonnes".replace(".0 ", " ") if float(kg) >= 1000 else f"{float(kg):,.0f} kg"
+            out.append(f"{'any grade' if g in (None, 'any') else 'grade ' + g}, {amt}" + (f", up to {money(price)}/kg" if price else ""))
+        return "; ".join(out)
 
     def record_demand(self, p, items: list, text: str = "") -> None:
         """A buyer's answer to the demand survey. A new answer replaces the buyer's earlier one this week."""
@@ -1070,10 +1166,10 @@ class Market:
         for g, kg, price in items[:6]:
             self.db.x("INSERT INTO demand(week_id,buyer_id,grade,kg,price,text,created_at) VALUES(?,?,?,?,?,?,?)",
                       (w["id"], p["id"], g, float(kg), price, text[:200], self.nows()))
-        desc = "; ".join(f"{'any grade' if g == 'any' else 'grade ' + g} {float(kg):,.0f} kg"
-                         + (f" up to {money(price)}/kg" if price else "") for g, kg, price in items[:6])
+        desc = self._demand_words(items[:6])
         au_day = self.times(w)["round1_close"]
-        self.send(p["phone"], f"Noted for {w['label']}: {desc}. Reply again to change it. Auction {au_day:%a}.")
+        self.send(p["phone"], f"Got it: {desc}. I'll build {au_day:%A}'s auction around that and text you when "
+                              f"bidding opens. Just reply if it changes.")
 
     def demand_by_grade(self, week_id: int) -> dict:
         rows = self.db.q("SELECT COALESCE(grade,'any') g, SUM(kg) kg, COUNT(DISTINCT buyer_id) n, MAX(price) top "
@@ -1081,15 +1177,17 @@ class Market:
         return {r["g"]: {"kg": r["kg"], "buyers": r["n"], "top_price": r["top"]} for r in rows}
 
     def demand_survey(self, w: dict, reminder: bool = False) -> None:
-        ex = "A 2000kg 2.90, B 1000kg 2.50" if self.s.coffee else "A 20t 9.5, B 10t 9.0"
+        ex = "grade A, 2 tonnes, up to 2.90" if self.s.coffee else "grade A, 20 tonnes, up to 9.50"
         answered = {r["buyer_id"] for r in self.db.q("SELECT DISTINCT buyer_id FROM demand WHERE week_id=?", (w["id"],))}
+        from .planning import grows
         for b in self.db.q("SELECT * FROM participants WHERE role='buyer' AND active=1"):
-            if reminder and b["id"] in answered:
+            if (reminder and b["id"] in answered) or not grows(self, b, w.get("crop")):
                 continue
-            lead = f"Reminder: what {self.s.crop} do you want in {w['label']}?" if reminder else \
-                f"Dure {w['label']} demand survey: what {self.s.crop} do you want this week?"
-            self.send(b["phone"], f"{lead} Reply grade, kg and your top price, e.g. '{ex}'. It shapes the lots we auction "
-                                  f"on {self.times(w)['round1_close']:%a}.", self.s.buy_channel)
+            first = b["name"].split()[0]
+            lead = (f"Hi {first}, a quick reminder: how much {self.s.crop} do you need this week?" if reminder else
+                    f"Good morning {first}. How much {self.s.crop} do you need this week, and at what top price?")
+            self.send(b["phone"], f"{lead} For example: '{ex}', or 'same as last week'. Your answer shapes the lots in "
+                                  f"{self.times(w)['round1_close']:%A}'s auction.", self.s.buy_channel)
 
     def price_band(self, book: str) -> tuple[float, float] | None:
         """Accepted bid range per kg: 60% to 140% of the fair-price estimate (exchange-style price band)."""
@@ -1105,22 +1203,22 @@ class Market:
         if not au:
             pl = self.db.one("SELECT * FROM auctions WHERE status='planned' ORDER BY id DESC LIMIT 1")
             self.send(p["phone"], f"Bidding opens {parse(pl['opens_at']):%a %H:%M}. I'll text you the products and opening prices."
-                      if pl and pl["opens_at"] else "No auction is open now.")
+                      if pl and pl["opens_at"] else "No auction is open right now; I'll text you when the next one opens.")
             return
         book = f["book"]
         supply = self.book_supply(au["id"])
         if book not in supply:
-            self.send(p["phone"], f"No {self.s.crop} in book {book} this auction. Open books: {', '.join(supply) or 'none'}.")
+            self.send(p["phone"], f"There's no {self.book_words(book)} in this auction. On offer: {', '.join(self.book_words(b) for b in supply) or 'nothing'}.")
             return
         # Buyers can set conditions, but cannot block individual farmers.
         if p.get("min_grade"):
             allowed = GRADES[:GRADES.index(p["min_grade"]) + 1]
             if book == "blended" or book.split("-")[1] not in allowed:
-                self.send(p["phone"], f"Your condition is grade {p['min_grade']} or better; book {book} does not meet it.")
+                self.send(p["phone"], f"You asked for grade {p['min_grade']} or better only, so I can't take a bid on {self.book_words(book)}.")
                 return
         if not self.subscription_ok(p):
             self.send(p["phone"], f"Your Dure buyer subscription ({money(self.s.billing.buyer_monthly_fee)}/month) is not paid, "
-                                  f"so bids cannot be accepted. Contact the Dure operator.")
+                                  f"so I can't take bids yet. The Dure operator can help you sort it out.")
             self.alert(f"{p['name']} tried to bid without a paid subscription.", "warn")
             return
         # pre-trade price band: a bid far from this week's fair-price range is taken only when sent twice
@@ -1129,23 +1227,24 @@ class Market:
             key = f"bid_confirm:{p['id']}:{book}:{f['price']}"
             if not self.db.flag(key):
                 self.db.set_flag(key, True, self.nows())
-                self.send(p["phone"], f"Your bid {money(f['price'])}/kg for {book} is far from this week's range "
-                                      f"({money(band[0])}-{money(band[1])}). If it is right, send the same bid again.")
+                self.send(p["phone"], f"{money(f['price'])}/kg for {self.book_words(book)} is far outside this week's range "
+                                      f"({money(band[0])} to {money(band[1])}). If you meant it, send the same bid again.")
                 return
         st = (json.loads(au["plan"] or "{}").get("start") or {}).get(book)
         if st and f["price"] < st["price"] - 1e-9:
-            self.send(p["phone"], f"Bidding for {book.replace('premium-', 'grade ').replace('blended', 'the mixed lot')} opens at "
-                                  f"{money(st['price'])}/kg. Send a price at or above that.")
+            self.send(p["phone"], f"Bidding for {self.book_words(book)} starts at {money(st['price'])}/kg. "
+                                  f"Please send a price at or above that.")
             return
         rnd = 1 if au["status"] == "round1" else 2
         self.db.x("INSERT INTO bids(auction_id,buyer_id,book,price,kg,round,created_at) VALUES(?,?,?,?,?,?,?)",
                   (au["id"], p["id"], book, f["price"], f["kg"], rnd, self.nows()))
-        self.send(p["phone"], f"Bid received: {book.replace('premium-', 'grade ').replace('blended', 'mixed lot')}\n"
-                              f"{money(f['price'])}/kg for {f['kg']:,.0f} kg (round {rnd})\nTo change it, just send a new price.")
+        self.send(p["phone"], f"Got your bid: {money(f['price'])}/kg for {f['kg']:,.0f} kg of {self.book_words(book)}. "
+                              f"To change it, just send a new price before {parse(au['round1_close'] if rnd == 1 else (au['round2_close'] or au['round1_close'])):%a %H:%M}.")
 
     # ---------------- driver and inspector messages
     def _in_driver(self, p, it: Intent, state: dict) -> None:
         from . import dispatch
+        it.fields["_text"] = state.get("_text", "")
         dispatch.handle_driver(self, p, it)
 
     def _in_inspector(self, p, it: Intent, state: dict) -> None:
@@ -1157,6 +1256,19 @@ class Market:
             self.send(p["phone"], "Inspector: INSPECT <lot> <kg> <moisture%> <foreign%> <splits%>")
 
     # ------------------------------------------------------------------ auctions
+    def book_words(self, book: str) -> str:
+        """'premium-A' -> 'grade A coffee', 'blended' -> 'mixed-grade coffee' (buyer texts never show book codes)."""
+        if book.startswith("premium-"):
+            return f"grade {book.split('-')[1]} {self.s.crop}"
+        return f"mixed-grade {self.s.crop}"
+
+    def sale_words(self, au: dict) -> str:
+        """How buyers hear about an auction: 'Wednesday's coffee auction' or 'the quick coffee sale'."""
+        if au.get("kind") == "express":
+            return f"the quick {self.s.crop} sale"
+        d = parse(au["round1_close"]) if au.get("round1_close") else self.now
+        return f"{d:%A}'s {self.s.crop} auction"
+
     def auction_label(self, au: dict) -> str:
         w = self.db.one("SELECT label FROM weeks WHERE id=?", (au["week_id"],))
         return f"{w['label']}-{au['id']}"
@@ -1285,13 +1397,17 @@ class Market:
         starts = plan.get("start", {})
         lots = self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='in_auction'", (aid,))
         supply = self.book_supply(aid)
-        books = "\n".join(f"{b.replace('premium-', 'grade ')} {kg:,.0f} kg"
-                          + (f", opens {money(starts[b]['price'])}/kg" if starts.get(b) else "") for b, kg in sorted(supply.items()))
-        label = self.auction_label(self.db.one("SELECT * FROM auctions WHERE id=?", (aid,)))
+        books = "\n".join(f"- {kg:,.0f} kg of {self.book_words(b)}"
+                          + (f", starting at {money(starts[b]['price'])}/kg" if starts.get(b) else "") for b, kg in sorted(supply.items()))
+        sale = self.sale_words(au)
+        ex = next(iter(sorted(supply)), "blended")
+        exg = "" if len(supply) == 1 else (" mixed" if ex == "blended" else " " + ex.split("-")[1])
+        exp = f"{(starts.get(ex) or {}).get('price') or self.reference_price() or 2.85:.2f}"
         for b in self.db.q("SELECT * FROM participants WHERE role='buyer' AND active=1"):
-            self.send(b["phone"], f"Auction open: {'express deal ' if kind == 'express' else ''}{label}\n{books}\n"
-                                  f"Round 1 closes {r1:%a %H:%M}.\nReply with your price per kg and your PIN, e.g. '2.85 #PIN'. "
-                                  f"Name the product if you want another: '2.85 A 500kg #PIN'.")
+            lead = ("Rain is coming, so Dure is selling some coffee early." if kind == "express" else
+                    f"{sale.capitalize()} is open.").replace("coffee", self.s.crop)
+            self.send(b["phone"], f"{lead} On offer:\n{books}\nFirst round closes {r1:%a %H:%M}. Send your price per kg "
+                                  f"and PIN, e.g. '{exp}{exg} #PIN'. Add an amount if you want less than all of it: '{exp}{exg} 500kg #PIN'.")
         if kind == "express":           # a main auction was already announced to farmers when the pool closed
             from .talk import when
             for l in lots:
@@ -1458,11 +1574,11 @@ class Market:
         lines = []
         for book in sorted(self.book_supply(au["id"])):
             bs = self.latest_bids(au["id"], book)
-            lines.append(f"{book.replace('premium-', 'grade ')}: " + (money(bs[0]["price"]) if bs else "no bids"))
+            lines.append(f"{self.book_words(book)} " + (f"at {money(bs[0]['price'])}/kg" if bs else "has no bids yet"))
         txt = "; ".join(lines)
         for b in self.db.q("SELECT * FROM participants WHERE role='buyer' AND active=1"):
-            self.send(b["phone"], f"Round 1 closed: {self.auction_label(au)}\nBest prices now: {txt}\n"
-                                  f"Round 2 closes {parse(au['round2_close']):%H:%M}. Reply with a higher price to improve your bid.")
+            self.send(b["phone"], f"First round of {self.sale_words(au)} is done. Best prices so far: {txt}. "
+                                  f"You have until {parse(au['round2_close']):%H:%M} to raise your price, same format as before.")
 
     def clear(self, au: dict) -> None:
         """Uniform-price clearing per book; checks the reserve; opens the confirmation window."""
@@ -1478,7 +1594,7 @@ class Market:
                 r["held"] = True
                 self.operator.request_approval(
                     "accept_below_reserve", {"auction_id": au["id"], "book": book},
-                    f"{book} cleared at {money(r['price'])}/kg, below the reserve {money(reserve)}/kg.")
+                    f"{self.book_words(book).capitalize()} sold at {money(r['price'])}/kg in the auction, below the lowest price farmers should get ({money(reserve)}/kg). Accept it or keep the coffee for the next auction.")
         self.db.x("UPDATE auctions SET status='confirm', confirm_close=?, result=? WHERE id=?",
                   (iso(self.now + timedelta(minutes=self.s.schedule.confirm_minutes)), json.dumps(result), au["id"]))
         for book, r in result.items():
@@ -1505,6 +1621,10 @@ class Market:
             alloc.append((b["buyer_id"], take))
             left -= take
             price = b["price"]
+        # A sliver (under 25 kg, within the ±10% delivery tolerance) goes to the buyer above, not as a separate win.
+        if len(alloc) > 1 and alloc[-1][1] < 25 and alloc[-1][1] <= 0.1 * alloc[-2][1]:
+            alloc[-2] = (alloc[-2][0], alloc[-2][1] + alloc[-1][1])
+            alloc.pop()
         for buyer_id, kg in alloc:
             self.db.x("INSERT INTO allocations(auction_id,buyer_id,book,price,kg) VALUES(?,?,?,?,?)",
                       (au["id"], buyer_id, book, price, kg))
@@ -1514,9 +1634,10 @@ class Market:
         mins = self.s.schedule.confirm_minutes
         for a in self.db.q("SELECT * FROM allocations WHERE auction_id=? AND book=? AND dropped=0 AND confirmed=0",
                            (au["id"], book)):
-            self.send_to(a["buyer_id"], f"You won: {self.auction_label(au)}, {book.replace('premium-', 'grade ').replace('blended', 'mixed lot')}\n"
-                                        f"{a['kg']:,.0f} kg at {money(a['price'])}/kg (delivery within ±10%, you pay for the kg delivered and checked)\nReply OK #PIN within {mins} min to confirm "
-                                        f"(or CONFIRM {self.auction_label(au)} #PIN).")
+            self.send_to(a["buyer_id"], f"Congratulations, you won {a['kg']:,.0f} kg of {self.book_words(book)} at "
+                                        f"{money(a['price'])}/kg in {self.sale_words(au)}. Delivered weight can differ by up to 10%; "
+                                        f"you pay only for what is delivered and checked. Reply 'ok' with your PIN within {mins} minutes "
+                                        f"to confirm, e.g. 'ok #PIN'.")
 
     def resolve_reserve(self, auction_id: int, book: str, accept: bool) -> None:
         au = self.db.one("SELECT * FROM auctions WHERE id=?", (auction_id,))
@@ -1533,7 +1654,8 @@ class Market:
             self.db.x("UPDATE auctions SET result=? WHERE id=?", (json.dumps(result), auction_id))
             for b in {a["buyer_id"] for a in self.db.q("SELECT buyer_id FROM bids WHERE auction_id=? AND book=?",
                                                          (auction_id, book))}:
-                self.send_to(b, f"No award in {book} this week: bids were below the reserve price.")
+                self.send_to(b, f"No sale of {self.book_words(book)} this time: the bids stayed below the lowest price the farmers would accept. "
+                                 f"I'll text you about the next auction.")
 
     def end_confirm(self, au: dict) -> None:
         """Drop unconfirmed awards, re-clear once without those buyers, then price the lots."""
@@ -1545,7 +1667,8 @@ class Market:
             for a in dropped:
                 self.db.x("UPDATE allocations SET dropped=1 WHERE id=?", (a["id"],))
                 self.rep(a["buyer_id"], "no_confirm", -10, self.auction_label(au))
-                self.send_to(a["buyer_id"], f"Award in {a['book']} lapsed: no confirmation received.")
+                self.send_to(a["buyer_id"], f"I didn't get your OK in time, so your win of {a['kg']:,.0f} kg of "
+                                            f"{self.book_words(a['book'])} went to the next buyer. Bid again next time!")
             books = {a["book"] for a in dropped}
             excl = {a["buyer_id"] for a in dropped}
             supply = self.book_supply(au["id"])
@@ -1572,12 +1695,12 @@ class Market:
                     result[book]["price"] = price
                     self.operator.request_approval(
                         "accept_below_reserve", {"auction_id": au["id"], "book": book},
-                        f"After a buyer dropped out, {book} re-cleared at {money(price)}/kg, below reserve {money(reserve)}/kg.")
+                        f"After a buyer dropped out, {self.book_words(book)} re-cleared at {money(price)}/kg, below reserve {money(reserve)}/kg.")
                 else:
                     self._notify_awards(au, book)
             result["_reclear_done"] = True
             self.db.x("UPDATE auctions SET result=?, confirm_close=? WHERE id=?",
-                      (json.dumps(result), iso(self.now + timedelta(minutes=30)), au["id"]))
+                      (json.dumps(result), iso(self.now + timedelta(minutes=self.s.schedule.confirm_minutes)), au["id"]))
             return
         for a in dropped:   # second lapse: just drop
             self.db.x("UPDATE allocations SET dropped=1 WHERE id=?", (a["id"],))
@@ -1729,12 +1852,16 @@ class Market:
                 final = min(a["kg"], max(0.0, left))
                 left -= final
                 self.db.x("UPDATE allocations SET kg=? WHERE id=?", (final, a["id"]))
+                pick = self.times(self.db.one("SELECT * FROM weeks WHERE id=?", (au["week_id"],)))["pickup"]
+                what = self.book_words(book)
                 if final < a["kg"]:
-                    self.send_to(a["buyer_id"], f"{book}: farmers confirmed {final:,.0f} kg of your {a['kg']:,.0f} kg "
-                                                f"award at {money(a['price'])}/kg. Pickup Fri; quality checked at intake.")
+                    self.send_to(a["buyer_id"], f"The farmers have answered: {final:,.0f} kg of the {a['kg']:,.0f} kg of {what} "
+                                                f"you won is yours, at {money(a['price'])}/kg. Pickup is {pick:%A}, and every "
+                                                f"sack is weighed and checked at intake.")
                 else:
-                    self.send_to(a["buyer_id"], f"{book}: {final:,.0f} kg confirmed at {money(a['price'])}/kg. "
-                                                f"Pickup Fri; quality checked at intake.")
+                    self.send_to(a["buyer_id"], f"All set: the farmers confirmed all {final:,.0f} kg of {what} at "
+                                                f"{money(a['price'])}/kg. Pickup is {pick:%A}, and every sack is weighed "
+                                                f"and checked at intake.")
         self.db.x("UPDATE auctions SET status='done' WHERE id=?", (au["id"],))
         from . import dispatch
         lots = self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='yes'", (au["id"],))
@@ -1859,12 +1986,14 @@ class Market:
         w = self.week()
         t = self.times(w)
         if w["phase"] == "pre" and now >= t["intake_close"]:
-            self.set_phase(w["id"], "closed")      # started after this week's intake: wait for next Monday
+            self.set_phase(w["id"], "closed")      # started after this cycle's intake: wait for the next one
             w = self.week()
         elif w["phase"] == "pre" and now >= t["intake_open"]:
             self.open_intake(w)
+            w = self.week()
         self.update_risk()
-        if w["phase"] == "intake" and now.weekday() >= 2 and now.hour >= 9 and not self.db.flag(f"survey_reminder:{w['id']}"):
+        remind_at = t["intake_open"] + (t["intake_close"] - t["intake_open"]) * 0.55
+        if w["phase"] == "intake" and now >= remind_at and not self.db.flag(f"survey_reminder:{w['id']}"):
             self.db.set_flag(f"survey_reminder:{w['id']}", True, self.nows())
             self.demand_survey(w, reminder=True)
         day = now.strftime("%Y-%m-%d")
@@ -1898,13 +2027,21 @@ class Market:
                     self.end_vote(au)
         from . import dispatch
         dispatch.tick(self)
+        for cw in (self.active_cycles() if self.planning() else [w]):
+            self._advance(cw)
+
+    def _advance(self, w: dict) -> None:
+        """Move one cycle through truck booking, pickup and payment to closed."""
+        now, t = self.now, self.times(w)
+        reread = lambda: self.db.one("SELECT * FROM weeks WHERE id=?", (w["id"],))
         if w["phase"] == "tender" and not self.db.val(
                 "SELECT COUNT(*) FROM truck_jobs WHERE week_id=? AND status IN ('tender','awarded')", (w["id"],)):
             self.set_phase(w["id"], "pickup")
+            w = reread()
         if w["phase"] == "pickup" and not self.db.val(
                 "SELECT COUNT(*) FROM lots WHERE week_id=? AND status IN ('yes','picked')", (w["id"],)):
-            self.set_phase(w["id"], "settle")      # also when nothing sold: the week must still close
-            w = self.week()
+            self.set_phase(w["id"], "settle")      # also when nothing sold: the cycle must still close
+            w = reread()
         if w["phase"] == "pickup" and now >= t["pickup"] + timedelta(days=1, hours=18) \
                 and not self.db.flag(f"pickup_overdue:{w['id']}"):
             left = self.db.q("SELECT code FROM lots WHERE week_id=? AND status IN ('yes','picked')", (w["id"],))

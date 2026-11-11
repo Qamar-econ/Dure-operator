@@ -232,7 +232,11 @@ class DB:
                  ("messages", "media", "TEXT"),                # a photo a farmer sent: file name in the photos folder
                  ("approvals", "evidence", "TEXT"),            # what a task rests on (json): rows the operator can open
                  ("auctions", "approved_by", "TEXT"),          # who approved the auction plan
-                 ("auctions", "approved_at", "TEXT")]   # buyers: monthly service fee paid until                # product plan: which books, why (json)
+                 ("auctions", "approved_at", "TEXT"),
+                 ("weeks", "times", "TEXT"),                   # planned cycle: the time of every step (json)
+                 ("weeks", "crop", "TEXT"),
+                 ("weeks", "preset", "TEXT"),
+                 ("weeks", "series", "TEXT")]   # buyers: monthly service fee paid until                # product plan: which books, why (json)
         with self.lock:
             for table, col, decl in added:
                 cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}

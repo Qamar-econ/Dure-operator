@@ -335,6 +335,8 @@ def main() -> None:
     else:
         gw = OfflineGateway()
     rt = build(settings, live_dir / "dure.db", Clock(settings.timezone), gw)
+    if not rt.db.val("SELECT COUNT(*) FROM weeks"):     # a new market starts by planning its first cycle
+        rt.db.set_flag("planning", "planned", rt.market.nows())
     if not phones:
         rt.market.alert("No phones configured. Connect the sell and buy phones to start receiving SMS.", "warn")
     loop = Loop(rt, a.interval)
@@ -361,7 +363,7 @@ def main() -> None:
         if db_file.exists():
             db_file = sim_dir / f"demo-{int(time.time())}.db"
         sim = Simulator(seed=7, start=sim_start(), db_path=str(db_file), settings=sim_settings, farmers=SIM_FARMERS,
-                        history_weeks=SIM_WEEKS, progress=report)
+                        history_weeks=SIM_WEEKS, progress=report, plan_first=True)
         tp = sim_settings.testphone or {}
         if tp.get("serial"):
             from .pair import reverse

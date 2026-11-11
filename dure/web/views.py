@@ -170,11 +170,8 @@ def deal_detail(m, deal_id) -> dict | None:
 
 
 # ------------------------------------------------------------------ calendar
-def calendar(m) -> dict:
-    """This market week as blocks on a Monday-to-Sunday strip, plus where 'now' is."""
-    w = m.week()
+def _blocks(m, w) -> list[dict]:
     t = m.times(w)
-    a = parse(w["anchor"])
     sc = m.s.schedule
     blocks = [
         {"label": "Farmers offer", "kind": "pool", "start": t["intake_open"], "end": t["intake_close"]},
@@ -192,11 +189,35 @@ def calendar(m) -> dict:
          "end": t["pickup"] + timedelta(days=1, hours=17)},
     ]
     for au in m.db.q("SELECT * FROM auctions WHERE week_id=? AND kind='express'", (w["id"],)):
-        blocks.append({"label": f"Express deal {m.auction_label(au)}", "kind": "express",
+        blocks.append({"label": f"Quick sale {m.auction_label(au)}", "kind": "express",
                        "start": parse(au["round1_close"]) - timedelta(hours=sc.express_round_hours / 2),
                        "end": parse(au["round2_close"])})
+    return blocks
+
+
+def calendar(m) -> dict:
+    """The current Monday-to-Sunday strip with the steps of every cycle that falls in it, plus where 'now' is.
+    With planning on, the strip is the calendar week of now (cycles can be longer or start any day)."""
+    w = m.week()
+    if m.planning():
+        from ..clock import week_anchor
+        a = week_anchor(m.now)
+        end = a + timedelta(days=7)
+        blocks = []
+        rows = m.db.q("SELECT * FROM weeks WHERE phase NOT IN ('cancelled','draft') ORDER BY anchor")
+        many = len([r for r in rows if r.get("times")]) > 1
+        for r in rows:
+            for b in _blocks(m, r):
+                if b["end"] > a and b["start"] < end:
+                    blocks.append({**b, "label": (f"{r['label']}: " if many and r.get("times") else "") + b["label"],
+                                   "planned": r["phase"] == "planned"})
+        label = w["label"] if w["phase"] not in ("closed",) else f"W{a.isocalendar()[1]:02d}"
+    else:
+        a = parse(w["anchor"])
+        blocks = _blocks(m, w)
+        label = w["label"]
     days = [{"date": iso(a + timedelta(days=i)), "name": (a + timedelta(days=i)).strftime("%a %d %b")} for i in range(7)]
-    return {"week": w["label"], "phase": w["phase"], "start": iso(a), "end": iso(a + timedelta(days=7)), "now": m.nows(),
+    return {"week": label, "phase": w["phase"], "start": iso(a), "end": iso(a + timedelta(days=7)), "now": m.nows(),
             "days": days, "blocks": [{**b, "start": iso(b["start"]), "end": iso(b["end"])} for b in blocks]}
 
 
@@ -226,22 +247,43 @@ def people(m, role: str) -> list[dict]:
     db = m.db
     rows = db.q("SELECT * FROM participants WHERE role=? ORDER BY name", (role,))
     last = {r["phone"]: r for r in db.q("SELECT phone, MAX(created_at) at FROM messages GROUP BY phone")}
+    # reputation trend: the score at the end of each of the last six weeks, rebuilt backwards from the events
+    ev = {}
+    for e in db.q("SELECT participant_id pid, delta, created_at FROM reputation_events WHERE participant_id IN "
+                  "(SELECT id FROM participants WHERE role=?) ORDER BY id", (role,)):
+        ev.setdefault(e["pid"], []).append(e)
+    edges = [m.now - timedelta(days=7 * k) for k in range(5, -1, -1)]
     out = []
     for p in rows:
         r = {"id": p["id"], "name": p["name"], "phone": p["phone"], "village": p["pickup_point"], "reputation": p["reputation"],
              "active": bool(p["active"]), "suspended_until": p["suspended_until"], "strikes": p["strikes"],
              "last_message": (last.get(p["phone"]) or {}).get("at"), "capacity_kg": p["capacity_kg"],
              "locked": bool(p["locked_until"]), "has_pin": bool(p["pin_hash"])}
+        es, cur = ev.get(p["id"], []), p["reputation"]
+        spark = []
+        for edge in edges:
+            after = sum(e["delta"] or 0 for e in es if parse(e["created_at"]) > edge)
+            spark.append(round(max(0, min(100, cur - after)), 1))
+        r["rep_spark"] = spark
+        r["rep_change"] = round(spark[-1] - spark[-5], 1) if len(spark) >= 5 else 0
+        r["rep_events"] = len([e for e in es if e["delta"]])
         if role == "farmer":
             s = db.one("SELECT COUNT(*) lots, COALESCE(SUM(kg),0) kg, SUM(status IN ('settled','inspected')) sold, "
                        "SUM(status='offered') open FROM lots WHERE farmer_id=?", (p["id"],))
             r.update(lots=s["lots"], offered_kg=s["kg"], sales=s["sold"] or 0, open=s["open"] or 0,
                      earned=db.val("SELECT COALESCE(SUM(amount),0) FROM settlements WHERE farmer_id=?", (p["id"],)),
-                     unpaid=db.val("SELECT COALESCE(SUM(amount),0) FROM settlements WHERE farmer_id=? AND status<>'paid'", (p["id"],)))
+                     unpaid=db.val("SELECT COALESCE(SUM(amount),0) FROM settlements WHERE farmer_id=? AND status<>'paid'", (p["id"],)),
+                     last_offer=db.val("SELECT MAX(created_at) FROM lots WHERE farmer_id=?", (p["id"],)))
+            g = db.one("SELECT COUNT(*) n, SUM(final_grade=stated_grade) ok FROM lots WHERE farmer_id=? AND final_grade IS NOT NULL "
+                       "AND stated_grade IS NOT NULL", (p["id"],))
+            r["grade_match"] = round(100 * (g["ok"] or 0) / g["n"]) if g["n"] else None
         elif role == "buyer":
             r.update(bids=db.val("SELECT COUNT(*) FROM bids WHERE buyer_id=?", (p["id"],)),
                      won_kg=db.val("SELECT COALESCE(SUM(kg),0) FROM allocations WHERE buyer_id=? AND dropped=0", (p["id"],)),
                      spend=db.val("SELECT COALESCE(SUM(kg*price),0) FROM allocations WHERE buyer_id=? AND dropped=0", (p["id"],)),
+                     confirmed=db.val("SELECT COUNT(*) FROM allocations WHERE buyer_id=? AND confirmed=1", (p["id"],)),
+                     lapsed=db.val("SELECT COUNT(*) FROM reputation_events WHERE participant_id=? AND kind='no_confirm'", (p["id"],)),
+                     avg_price=db.val("SELECT SUM(kg*price)/NULLIF(SUM(kg),0) FROM allocations WHERE buyer_id=? AND dropped=0", (p["id"],)),
                      demand=db.q("SELECT grade, kg, price FROM demand WHERE buyer_id=? AND week_id=(SELECT MAX(id) FROM weeks)",
                                  (p["id"],)))
         elif role == "driver":

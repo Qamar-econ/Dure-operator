@@ -27,6 +27,7 @@ function tvChart(o) {
   const vals = all.map(p => p.v).concat((o.band || []).flatMap(b => [b.lo, b.hi])).filter(v => v !== null && v !== undefined);
   let lo = o.zero ? 0 : Math.min(...vals), hi = Math.max(...vals);
   const pad = (hi - lo) * 0.12 || Math.abs(hi) * 0.05 || 1; if (!o.zero) lo -= pad; hi += pad;
+  if (o.min !== undefined) lo = o.min; if (o.max !== undefined) hi = o.max;
   const X = (t) => L + (t - t0) / Math.max(1, t1 - t0) * (W - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
   const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "tv", role: "img", "aria-label": o.label || "" });
   // grid and right-hand value scale
@@ -43,6 +44,8 @@ function tvChart(o) {
     g.append(svg("line", { x1: X(t), x2: X(t), y1: T, y2: H - B, class: "grid v" }),
       svg("text", { x: X(t), y: H - 6, class: "ax", "text-anchor": "middle" }, step >= DAY ? dshort(d) : hhmm(d)));
   }
+  (o.bands || []).forEach(h => g.append(svg("line", { x1: L, x2: W - R, y1: Y(h.y), y2: Y(h.y), class: "mark", "stroke-dasharray": "4 4" }),
+    svg("text", { x: L + 4, y: Y(h.y) - 4, class: "ax" }, h.label)));
   (o.marks || []).forEach(m => {             // vertical event marks (auction close, today)
     if (m.t < t0 || m.t > t1) return;
     g.append(svg("line", { x1: X(m.t), x2: X(m.t), y1: T, y2: H - B, class: "mark " + (m.kind || "") }),
@@ -147,7 +150,6 @@ const KCOL = { pool: "k-pool", survey: "k-survey", plan: "k-plan", auction: "k-a
   truck: "k-truck", pickup: "k-pickup", pay: "k-pay", express: "k-express" };
 function gcal(cal, o = {}) {
   const start = dt(cal.start).getTime(), now = dt(cal.now).getTime();
-  const h0 = o.h0 ?? 6, h1 = o.h1 ?? 22, hpx = o.hpx ?? 18;
   const today = Math.floor((now - start) / DAY);
   const multi = [], timed = [];
   for (const b of cal.blocks) {
@@ -155,6 +157,10 @@ function gcal(cal, o = {}) {
     const ds = Math.floor((s - start) / DAY), de = Math.floor((e - 1 - start) / DAY);
     (de > ds ? multi : timed).push({ ...b, s, e, ds: Math.max(0, ds), de: Math.min(6, de) });
   }
+  // the hours shown stretch to fit any step outside the usual day (a night-time quick sale)
+  const hrs = timed.map(b => [(b.s - (start + b.ds * DAY)) / HOUR, (b.e - (start + b.ds * DAY)) / HOUR]);
+  const h0 = Math.min(o.h0 ?? 6, ...hrs.map(x => Math.floor(x[0]))), h1 = Math.max(o.h1 ?? 22, ...hrs.map(x => Math.min(24, Math.ceil(x[1]))));
+  const hpx = (o.hpx ?? 18) * (o.fit ? Math.min(1, ((o.h1 ?? 22) - (o.h0 ?? 6)) / (h1 - h0)) : 1);
   // all-day lane: one row per bar, packed
   const rows = [];
   for (const b of multi.sort((a, b) => a.s - b.s)) {
@@ -171,7 +177,8 @@ function gcal(cal, o = {}) {
       el("b", {}, b.label), ` ${dayhm(b.start)} – ${dayhm(b.end)}`)));
   const H = (h1 - h0) * hpx;
   const gutter = el("div", { class: "gc-gut gc-times", style: `height:${H}px` },
-    Array.from({ length: h1 - h0 }, (_, k) => el("span", { style: `top:${k * hpx - 6}px` }, k ? `${String(h0 + k).padStart(2, "0")}:00` : "")));
+    Array.from({ length: h1 - h0 }, (_, k) => { const every = hpx < 11 ? 3 : hpx < 15 ? 2 : 1;
+      return k && (h0 + k) % every === 0 ? el("span", { style: `top:${k * hpx - 6}px` }, `${String(h0 + k).padStart(2, "0")}:00`) : null; }).filter(Boolean));
   const cols = Array.from({ length: 7 }, (_, i) => {
     const c = el("div", { class: "gc-col" + (i === today ? " today" : i < today ? " past" : ""), style: `height:${H}px` });
     for (let k = 1; k < h1 - h0; k++) c.append(el("i", { class: "hr", style: `top:${k * hpx}px` }));
@@ -181,7 +188,9 @@ function gcal(cal, o = {}) {
     evs.forEach(b => {
       const day0 = start + i * DAY, top = Math.max(0, (b.s - day0) / HOUR - h0) * hpx, bot = Math.min(h1 - h0, (b.e - day0) / HOUR - h0) * hpx;
       const w = 100 / lanes.length;
-      c.append(el("button", { class: "gc-ev " + (KCOL[b.kind] || "") + (b.e <= now ? " past" : b.s <= now ? " now" : ""),
+      const short = bot - top < 2.2 * hpx;
+      c.append(el("button", { class: "gc-ev " + (KCOL[b.kind] || "") + (short ? " short" : "") + (b.e <= now ? " past" : b.s <= now ? " now" : ""),
+        title: `${b.label} ${hm(b.start)}–${hm(b.end)}`,
         style: `top:${top}px;height:${Math.max(hpx, bot - top - 2)}px;left:${b.lane * w}%;width:calc(${w}% - 3px)`, onclick: (e) => gcPop(e, b, cal) },
         el("b", {}, b.label), el("span", {}, `${hm(b.start)}–${hm(b.end)}`)));
     });
@@ -236,21 +245,191 @@ function gradeRows(gr, price) {
         p ? [el("b", {}, money(p.price)), el("span", { class: "muted small" }, `${money(p.low)}–${money(p.high)}`)] : el("span", { class: "muted" }, "-")));
   }), gr.any.asked ? el("div", { class: "small muted" }, `Buyers also asked for ${kg(gr.any.asked)} of any grade.`) : null);
 }
+
+// ------------------------------------------------------------------ Overview widgets: one small picture per number
+function wxIcon(kind, size = 40, night = false, onSky = false) {
+  const S = size, g = svg("svg", { viewBox: "0 0 48 48", width: S, height: S, class: "wxi", "aria-hidden": "true" });
+  const sun = (cx, cy, r) => [svg("circle", { cx, cy, r, fill: "#f2b632" }),
+    ...Array.from({ length: 8 }, (_, i) => { const a = i * Math.PI / 4, x1 = cx + Math.cos(a) * (r + 3), y1 = cy + Math.sin(a) * (r + 3);
+      return svg("line", { x1, y1, x2: cx + Math.cos(a) * (r + 7), y2: cy + Math.sin(a) * (r + 7), stroke: "#f2b632", "stroke-width": 2.4, "stroke-linecap": "round" }); })];
+  const moon = (cx, cy) => [svg("path", { d: `M${cx + 6} ${cy - 11}a11 11 0 1 0 6 18a9 9 0 0 1-6-18z`, fill: "#f4e7b8" })];
+  const cloud = (dx, dy, c) => svg("path", { d: `M${12 + dx} ${36 + dy}h22a8 8 0 0 0 0-16a11 11 0 0 0-21-2a7 7 0 0 0-1 18z`, fill: c });
+  if (kind === "sun") g.append(...(night ? moon(22, 22) : sun(24, 24, 9)));
+  else if (kind === "cloud") g.append(...(night ? moon(18, 16) : sun(17, 16, 7)), cloud(2, 0, onSky ? "#ffffff" : DARK ? "#9fb0cc" : "#c3cddc"));
+  else {
+    g.append(cloud(0, -6, onSky ? "#e9eef6" : DARK ? "#8292ad" : "#a3b0c4"));
+    for (const x of [16, 24, 32]) g.append(svg("line", { x1: x, y1: 36, x2: x - 3, y2: 44, stroke: onSky ? "#bfe0ff" : "#4f86d6", "stroke-width": 2.4, "stroke-linecap": "round" }));
+    if (kind === "storm") g.append(svg("path", { d: "M25 30l-5 8h5l-3 7 8-10h-5l3-5z", fill: "#f2b632" }));
+  }
+  return g;
+}
+const tshort = (v) => v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + " t" : Math.round(v) + " kg";
+function miniDonut(parts, center, label, ring) {
+  // parts: [{c, v, tip}]; ring: optional 0..1 outer track (e.g. offered against asked)
+  const S = 64, c = S / 2, R = 27, r = 20, ro = 30.5;
+  const tot = parts.reduce((a, p) => a + p.v, 0);
+  const g = svg("svg", { viewBox: `0 0 ${S} ${S}`, width: S, height: S, class: "mdonut", role: "img", "aria-label": label });
+  g.append(svg("circle", { cx: c, cy: c, r: (R + r) / 2, fill: "none", stroke: GRID, "stroke-width": R - r }));
+  const P = (a, rad) => [c + rad * Math.cos(a), c + rad * Math.sin(a)];
+  let a0 = -Math.PI / 2;
+  const live = parts.filter(p => p.v > 0);
+  for (const p of live) {
+    const sw = p.v / tot * Math.PI * 2, gp = live.length > 1 ? 0.06 : 0, a = a0 + gp / 2, b = a0 + sw - gp / 2, L = b - a > Math.PI ? 1 : 0;
+    const [x1, y1] = P(a, R), [x2, y2] = P(b, R), [x3, y3] = P(b, r), [x4, y4] = P(a, r);
+    const d = live.length === 1 ? `M${c} ${c - R}A${R} ${R} 0 1 1 ${c - 0.01} ${c - R}Z M${c} ${c - r}A${r} ${r} 0 1 0 ${c + 0.01} ${c - r}Z`
+      : `M${x1} ${y1}A${R} ${R} 0 ${L} 1 ${x2} ${y2}L${x3} ${y3}A${r} ${r} 0 ${L} 0 ${x4} ${y4}Z`;
+    g.append(svg("path", { d, fill: p.c, "fill-rule": "evenodd", "data-tip": p.tip }));
+    a0 += sw;
+  }
+  if (ring !== undefined && ring !== null) {
+    const f = Math.min(1, ring), e = -Math.PI / 2 + f * Math.PI * 2 - 0.0001, [sx, sy] = P(-Math.PI / 2, ro), [ex, ey] = P(e, ro);
+    g.append(svg("circle", { cx: c, cy: c, r: ro, fill: "none", stroke: GRID, "stroke-width": 2 }),
+      f > 0.005 ? svg("path", { d: `M${sx} ${sy}A${ro} ${ro} 0 ${f > 0.5 ? 1 : 0} 1 ${ex} ${ey}`, fill: "none", stroke: f >= 1 ? "#3a8a4c" : ACCENT, "stroke-width": 2, "stroke-linecap": "round" }) : null);
+  }
+  g.append(svg("text", { x: c, y: c + 4, "text-anchor": "middle", "font-size": 12.5, "font-weight": 650, fill: INK }, center));
+  return g;
+}
+function widgets(o) {
+  // small square tiles, like phone home-screen widgets: a title, one picture, one number
+  const k = o.kpi, wx = o.weather && o.weather.now, gr = o.grades;
+  const T = (cls, title, tip, ...kids) => el("div", { class: "wdg " + cls, "data-tip": tip || null }, el("span", { class: "wl" }, title), el("div", { class: "wb" }, ...kids));
+  const offParts = ["A", "B", "C"].map(g => ({ c: GC[g], v: (gr[g] || {}).offered || 0, tip: `Grade ${g} offered\n${kg((gr[g] || {}).offered || 0)}` }));
+  const askParts = ["A", "B", "C", "any"].map(g => ({ c: GC[g], v: (gr[g] || {}).asked || 0, tip: `${g === "any" ? "Any grade" : "Grade " + g} asked for\n${kg((gr[g] || {}).asked || 0)}` }));
+  const vs = k.offered_last_same_time ? k.offered / k.offered_last_same_time : null;
+  const w1 = T("w-off", "Offered", `Coffee offered this week: ${kg(k.offered)}, by grade` + (k.asked ? `\nOuter ring: ${Math.round(k.offered / k.asked * 100)}% of what buyers asked for` : "")
+      + (vs ? `\nAt this point last week: ${kg(k.offered_last_same_time)}` : ""),
+    miniDonut(offParts, tshort(k.offered), "Offered by grade", k.asked ? k.offered / k.asked : null));
+  const w2 = T("w-ask", "Buyers ask", `Buyers asked for ${kg(k.asked)} this week (${k.buyers} of ${k.buyers_total || k.buyers} answered)\n`
+      + (k.by_buyer || []).map(b => `${b.name}: ${kg(b.kg)}`).join("\n"),
+    miniDonut(askParts, tshort(k.asked), "Asked for by grade"));
+  const tot = Math.max(k.farmers_total || 0, k.farms);
+  const w3 = T("w-farms", "Farms selling", `${k.farms} of ${tot} registered farmers have coffee on offer this week` + (k.new_farms ? `\n${k.new_farms} selling for the first time` : ""),
+    miniDonut([{ c: "#3a8a4c", v: k.farms }, { c: "transparent", v: Math.max(0, tot - k.farms) }], `${k.farms}/${tot}`, "Farms selling"));
+  const paid = k.paid_week + k.owed ? k.paid_week / (k.paid_week + k.owed) : 1;
+  const w4 = T("w-owed", "Owed to farmers", `Checked at pickup and not yet paid: ${money(k.owed)}` + (k.owed_farmers ? ` to ${k.owed_farmers} farmer(s)` : "") + `\nPaid this week: ${money(k.paid_week)}`,
+    el("b", { class: "big" }, money(k.owed)), el("div", { class: "meter" }, el("u", { style: `width:${paid * 100}%` })),
+    el("span", { class: "ws" }, k.owed ? `${k.owed_farmers} waiting` : "all paid"));
+  const cov = k.owed > 0 ? k.escrow / k.owed : null, f = cov === null ? 1 : Math.min(1, cov);
+  const ga = (a) => [32 + 24 * Math.cos(Math.PI * (1 - a)), 30 - 24 * Math.sin(Math.PI * (1 - a))], [gx, gy] = ga(f);
+  const w5 = T("w-esc", "Money held", `Buyers' money Dure holds until farmers are paid: ${money(k.escrow)}\n` + (cov === null ? "Nothing is owed right now." : `Covers ${Math.round(cov * 100)}% of what is owed.`),
+    svg("svg", { viewBox: "0 0 64 34", width: 58, height: 31, class: "gauge" },
+      svg("path", { d: "M8 30A24 24 0 0 1 56 30", fill: "none", stroke: GRID, "stroke-width": 6, "stroke-linecap": "round" }),
+      svg("path", { d: `M8 30A24 24 0 0 1 ${gx} ${gy}`, fill: "none", stroke: cov === null || cov >= 1 ? "#3a8a4c" : WARM, "stroke-width": 6, "stroke-linecap": "round" })),
+    el("b", {}, money(k.escrow)));
+  let w6 = null;
+  if (wx) {
+    const nx = ((o.weather.days) || [])[1];
+    const sky = wx.kind === "sun" ? (wx.night ? "night" : "clear") : wx.kind === "cloud" ? (wx.night ? "night" : "cloudy") : "rainy";
+    w6 = el("div", { class: "wdg w-wx sky-" + sky, "data-tip": `Ermera now: ${Math.round(wx.temp)}°, ${wx.text || ""}` + ((o.weather.days || []).slice(1, 4).map(d => `\n${d.date.slice(5)}: ${d.tmin}°–${d.tmax}°, rain ${d.rain_prob}%`).join(""))
+        + (o.rain ? "\nHeavy rain likely within 48 h." : "") + `\n${o.weather.source || ""}` },
+      el("div", { class: "wxtop" }, el("span", { class: "wl" }, "Ermera"), wxIcon(wx.kind, 34, wx.night, true)),
+      el("b", { class: "temp" }, `${Math.round(wx.temp)}°`),
+      el("span", { class: "ws" }, o.rain ? "Rain coming" : (wx.text || "")));
+  }
+  return el("div", { class: "widgets" }, w1, w2, w3, w4, w5, w6);
+}
+
+// ------------------------------------------------------------------ Overview by step: what matters now
+function cycleSteps(sv) {
+  if (!sv) return null;
+  const i = sv.steps.findIndex(x => x.key === sv.stage);
+  return el("ol", { class: "stepper", "aria-label": "Where this cycle is" }, sv.stage === "idle" ? el("li", { class: "now" }, "Between cycles") :
+    sv.steps.map((x, k) => el("li", { class: k < i ? "done" : k === i ? "now" : "" }, x.name)));
+}
+const until = (s) => { const ms = tOf(s) - tOf(ST.now); if (ms <= 0) return "now"; const h = Math.floor(ms / HOUR), mi = Math.round((ms % HOUR) / 60000); return h >= 48 ? `${Math.round(h / 24)} days` : h ? `${h} h ${mi} min` : `${mi} min`; };
+function card(title, aside, ...kids) { return el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, title), aside || null), ...kids); }
+function bigDonut(parts, center, sub) {
+  const S = 150, c = S / 2, R = 66, r = 48, tot = parts.reduce((a, p) => a + p.v, 0) || 1;
+  const g = svg("svg", { viewBox: `0 0 ${S} ${S}`, width: S, height: S, class: "bdonut" });
+  g.append(svg("circle", { cx: c, cy: c, r: (R + r) / 2, fill: "none", stroke: GRID, "stroke-width": R - r }));
+  const P = (a, rad) => [c + rad * Math.cos(a), c + rad * Math.sin(a)];
+  let a0 = -Math.PI / 2; const live = parts.filter(p => p.v > 0);
+  for (const p of live) {
+    const sw = p.v / tot * Math.PI * 2, gp = live.length > 1 ? 0.04 : 0, a = a0 + gp / 2, b = a0 + sw - gp / 2, L = b - a > Math.PI ? 1 : 0;
+    const [x1, y1] = P(a, R), [x2, y2] = P(b, R), [x3, y3] = P(b, r), [x4, y4] = P(a, r);
+    g.append(svg("path", { d: live.length === 1 ? `M${c} ${c - R}A${R} ${R} 0 1 1 ${c - 0.01} ${c - R}Z M${c} ${c - r}A${r} ${r} 0 1 0 ${c + 0.01} ${c - r}Z` : `M${x1} ${y1}A${R} ${R} 0 ${L} 1 ${x2} ${y2}L${x3} ${y3}A${r} ${r} 0 ${L} 0 ${x4} ${y4}Z`, fill: p.c, "fill-rule": "evenodd", "data-tip": p.tip }));
+    a0 += sw;
+  }
+  g.append(svg("text", { x: c, y: c + 3, "text-anchor": "middle", "font-size": 22, "font-weight": 650, fill: INK }, center),
+    svg("text", { x: c, y: c + 21, "text-anchor": "middle", "font-size": 11, fill: MUTED }, sub));
+  return g;
+}
+function legendRows(items) { return el("div", { class: "lrows" }, items.map(([c, l, v]) => el("div", {}, el("i", { class: "dot", style: `background:${c}` }), el("span", {}, l), el("b", {}, v)))); }
+const BOOK_C = { "premium-A": "#3a8a4c", "premium-B": "#d0951c", "premium-C": "#9c4a28", blended: "#5b6b8c" };
+function stageCards(o, offered, pool) {
+  const sv = o.stage || {}, au = sv.auction, W = Math.max(440, Math.round((window.innerWidth - 470) * 0.55));
+  if (sv.stage === "offers" || !sv.stage) return [offered, pool];
+  if (sv.stage === "review" && au) {
+    return [card("Dure's auction plan", el("span", { class: "muted small" }, au.opens_at ? `bidding opens in ${until(au.opens_at)}` : ""),
+      table([{ h: "Product", f: b => el("span", {}, el("i", { class: "dot", style: `background:${BOOK_C[b.book]}` }), " ", cap(b.name)) }, { h: "Kg", num: 1, f: b => n0(b.kg) },
+        { h: "Starts at", num: 1, f: b => b.open ? money(b.open) : "-" }, { h: "Dure's baseline", num: 1, f: b => b.baseline ? money(b.baseline) : "-" }], au.books, { empty: "No products yet." }),
+      el("div", { class: "row" }, au.approval ? el("a", { class: "btn primary", href: "#/deals" }, "Review the plan") : tag("approved", "good"),
+        el("span", { class: "muted small" }, "If nobody changes it, bidding opens with Dure's plan."))), pool];
+  }
+  if (sv.stage === "auction" && au) {
+    const close = au.status === "round1" ? au.round1_close : au.round2_close;
+    const t0 = tOf(au.opens_at || au.books.flatMap(b => b.path.map(p => p.t))[0] || ST.now), t1 = tOf(au.round2_close || close);
+    const series = au.books.filter(b => b.path.length).map(b => ({ name: b.name, color: BOOK_C[b.book], step: true, w: 2.2,
+      pts: [...(b.open ? [{ t: t0, v: b.open }] : []), ...b.path.map(p => ({ t: tOf(p.t), v: p.v })), { t: Math.min(t1, tOf(ST.now)), v: b.path[b.path.length - 1].v }] }));
+    const bands = au.books.filter(b => b.baseline).slice(0, 1).map(b => ({ y: b.baseline, label: `baseline ${money(b.baseline)}` }));
+    return [card("Live bids", el("span", { class: "muted small" }, `${au.status === "round1" ? "first" : "second"} round closes in ${until(close)}`),
+      series.length ? tvChart({ series, fmt: (v) => money(v), w: W, h: 220, t0, t1, bands, marks: [{ t: tOf(au.round1_close), label: "round 1", kind: "" }, { t: tOf(ST.now), label: "now", kind: "now" }] })
+        : el("div", { class: "empty-chart" }, "No bids yet. Buyers were texted the products and starting prices.")),
+      card("Bid board", null, el("div", { class: "board" }, au.books.map(b => {
+        const d = b.best && b.baseline ? (b.best / b.baseline - 1) * 100 : null;
+        return el("div", { class: "bk" }, el("div", { class: "bkh" }, el("i", { class: "dot", style: `background:${BOOK_C[b.book]}` }), cap(b.name)), el("span", { class: "muted small" }, kg(b.kg) + " on offer"),
+          el("b", {}, b.best ? money(b.best) : "no bid"), el("span", { class: "small " + (d === null ? "muted" : d >= 0 ? "up" : "down") }, d === null ? `starts ${money(b.open)}` : `${d >= 0 ? "+" : ""}${d.toFixed(1)}% vs baseline`),
+          el("span", { class: "muted small" }, `${b.bidders} buyer${b.bidders === 1 ? "" : "s"}, ${b.bids} bid${b.bids === 1 ? "" : "s"}`));
+      })))];
+  }
+  if (sv.stage === "decide") {
+    const v = (sv.votes || {}).counts || {}, yes = v.yes || { n: 0, kg: 0 }, no = v.no || { n: 0, kg: 0 }, wait = v.waiting || { n: 0, kg: 0 };
+    const tot = yes.n + no.n + wait.n;
+    const held = au && au.books.some(b => b.held);
+    if (held && !tot) return [card("Your decision first", null, el("div", { class: "stack" },
+      el("p", {}, "Some prices came in below the lowest price farmers should get. Accept them or keep the coffee for the next auction; farmers are asked once you decide."),
+      el("a", { class: "btn primary", href: "#", onclick: (e) => { e.preventDefault(); openTasks(); } }, "Decide now"))),
+      card("Auction result", null, table([{ h: "Product", f: b => cap(b.name) }, { h: "Kg", num: 1, f: b => n0(b.sold_kg ?? b.kg) },
+        { h: "Price", num: 1, f: b => b.price ? money(b.price) : "-" }, { h: "", f: b => b.held ? tag("below reserve", "warn") : "" },
+        { h: "vs baseline", num: 1, f: b => b.price && b.baseline ? el("span", { class: b.price >= b.baseline ? "up" : "down" }, `${b.price >= b.baseline ? "+" : ""}${((b.price / b.baseline - 1) * 100).toFixed(1)}%`) : "" }], au.books))];
+    return [card("Farmers deciding", sv.votes && sv.votes.vote_close ? el("span", { class: "muted small" }, `answers close in ${until(sv.votes.vote_close)}`) : null,
+      el("div", { class: "split" }, bigDonut([{ c: "#3a8a4c", v: yes.n, tip: "Sold" }, { c: "#a8452a", v: no.n, tip: "Keeping it" }, { c: GRID, v: wait.n, tip: "No answer yet" }], `${yes.n}/${tot}`, "said yes"),
+        legendRows([["#3a8a4c", "Yes, sell", `${yes.n} · ${kg(yes.kg)}`], ["#a8452a", "No, keep it", `${no.n} · ${kg(no.kg)}`], [GRID, "No answer yet", `${wait.n} · ${kg(wait.kg)}`]]))),
+      card("Auction result", null, au ? table([{ h: "Product", f: b => cap(b.name) }, { h: "Kg", num: 1, f: b => n0(b.sold_kg ?? b.kg) },
+        { h: "Price", num: 1, f: b => b.price ? money(b.price) : b.held ? tag("waiting for you", "warn") : b.rejected ? tag("not sold", "bad") : "-" },
+        { h: "vs baseline", num: 1, f: b => b.price && b.baseline ? el("span", { class: b.price >= b.baseline ? "up" : "down" }, `${b.price >= b.baseline ? "+" : ""}${((b.price / b.baseline - 1) * 100).toFixed(1)}%`) : "" }], au.books) : el("p", { class: "muted" }, "No auction."))];
+  }
+  if (sv.stage === "pickup" || sv.stage === "pay") {
+    const pp = sv.pipeline || {}, pmax = Math.max(1, pp.sold || 0);
+    const pipe = card("Coffee on its way", null, el("div", { class: "pipe" }, [["Sold", pp.sold, "#5b6b8c"], ["Picked up", pp.picked, "#d0951c"], ["Checked", pp.checked, "#3a8a4c"], ["Farmer paid", pp.paid, "#1d3461"]]
+      .map(([l, v, c]) => el("div", { class: "pr" }, el("span", {}, l), el("i", {}, el("u", { style: `width:${(v || 0) / pmax * 100}%;background:${c}` })), el("b", {}, kg(v || 0))))));
+    if (sv.stage === "pickup") return [card("Trucks", null, (sv.jobs || []).length ? el("div", { class: "jobs" }, sv.jobs.map(j => el("div", { class: "job" },
+      el("div", { class: "jh" }, el("b", {}, j.code), el("span", { class: "muted small" }, j.driver || "no driver yet"), tag(words(j.status), j.status === "delivered" ? "good" : j.status === "failed" ? "bad" : "info")),
+      el("div", { class: "meter wide" }, el("u", { style: `width:${j.lots ? j.picked / j.lots * 100 : 0}%` })),
+      el("span", { class: "muted small" }, `${j.picked} of ${j.lots} farmers picked up · ${kg(j.kg_picked)} of ${kg(j.kg)} · ${j.stops} stop${j.stops === 1 ? "" : "s"}`)))) :
+      el("p", { class: "muted" }, "No truck jobs yet.")), pipe];
+    const P = sv.payments || {}, g = (k) => P[k] || { n: 0, amount: 0 };
+    return [card("Paying farmers", null, el("div", { class: "split" }, bigDonut([{ c: "#3a8a4c", v: g("paid").amount }, { c: "#d0951c", v: g("cash_reported").amount }, { c: GRID, v: g("pending").amount }],
+      money(g("paid").amount), "paid"), legendRows([["#3a8a4c", "Paid", `${g("paid").n} · ${money(g("paid").amount)}`], ["#d0951c", "Cash given, farmer to confirm", `${g("cash_reported").n} · ${money(g("cash_reported").amount)}`],
+      [GRID, "Still to pay", `${g("pending").n} · ${money(g("pending").amount)}`]]))), pipe];
+  }
+  // between cycles
+  const nx = sv.next, last = sv.last;
+  return [card(nx ? "Next cycle" : "Nothing planned", null, nx ? el("div", { class: "stack" }, el("div", { class: "nextc" }, el("b", {}, nx.label), el("span", {}, `${cap(nx.crop || "coffee")}: offers open ${dayhm(nx.times.intake_open)}, in ${until(nx.times.intake_open)}`)),
+      el("p", { class: "muted small" }, "Dure will text the farmers and buyers when offers open."), el("a", { class: "btn", href: "#/plan" }, "Open the plan"))
+    : el("div", { class: "stack" }, el("p", {}, "No cycle is running or planned. Plan the next one and Dure runs it at its time."), el("a", { class: "btn primary", href: "#/plan" }, "Plan the next cycle"))),
+  card("Last cycle", null, last ? el("div", { class: "facts" }, fact(last.label, "cycle"), fact(kg(last.kg), "sold"), fact(money(last.amt), "paid to farmers"), fact(n0(last.farmers), "farmers")) : el("p", { class: "muted" }, "No finished cycle yet."))];
+}
 const PAGES_overview = async function () {
   const o = await api("/api/glance");
   const k = o.kpi;
-  const wx = o.weather && o.weather.now;
-  const chip = (v, l, tip) => el("div", { class: "kchip", "data-tip": tip || null }, el("b", {}, v), el("span", {}, l));
   const brief = el("section", { class: "card brief" },
     el("div", { class: "bl" },
       el("div", { class: "when" }, `${longDate(o.now)} · week ${o.week.replace("W", "")}`, ST && ST.mode === "sim" ? tag("simulation", "sim") : null),
       el("div", { class: "say" }, o.brief.length ? o.brief.join(" ") : "Nothing is happening in the market right now."),
+      cycleSteps(o.stage),
       el("div", { class: "src small muted" }, "Briefing put together from the numbers on this page.")),
-    el("div", { class: "kchips" },
-      chip(kg(k.offered), "offered this week", k.offered_last_same_time ? `At this point last week: ${kg(k.offered_last_same_time)}` : null),
-      chip(n0(k.farms), "farms selling"), chip(kg(k.asked), `asked by ${k.buyers} buyer${k.buyers === 1 ? "" : "s"}`),
-      chip(money(k.owed), "owed to farmers", "Checked at pickup, not yet paid"), chip(money(k.escrow), "buyers' money held"),
-      wx ? chip(`${Math.round(wx.temp)}° ${o.rain ? "· rain soon" : ""}`, wx.text || "weather", (o.weather.days || []).slice(0, 3).map(d => `${d.date.slice(5)}: rain ${d.rain_prob}%`).join("\n")) : null));
+    widgets(o));
   const ser = o.series;
   const a0 = ser.this.length ? tOf(ser.this[0].t) : 0;
   const lastShift = ser.last.length ? a0 - tOf(ser.last[0].t) : 0;
@@ -268,7 +447,7 @@ const PAGES_overview = async function () {
   const week = el("section", { class: "card wk" },
     el("div", { class: "ch" }, el("h3", {}, `This week · ${o.week}`),
       el("div", { class: "row" }, el("a", { class: "btn small", href: "/api/calendar.ics", download: `dure-${o.week}.ics` }, "Export .ics"))),
-    gcal(o.calendar, { compact: true, h0: 6, h1: 21, hpx: 13 }));
+    gcal(o.calendar, { compact: true, h0: 6, h1: 21, hpx: 13, fit: true }));
   const alerts = el("section", { class: "card alerts", id: "alerts" },
     el("div", { class: "ch" }, el("h3", {}, "Alerts", o.n_tasks ? el("span", { class: "count" }, o.n_tasks) : null),
       o.n_tasks > o.tasks.length ? el("a", { href: "#", class: "small", onclick: (e) => { e.preventDefault(); openTasks(); } }, `All ${o.n_tasks}`) : null),
@@ -279,7 +458,7 @@ const PAGES_overview = async function () {
   const feed = el("section", { class: "card feed" },
     el("div", { class: "ch" }, el("h3", {}, "Live messages"), el("span", { class: "muted small" }, "newest first")),
     el("div", { class: "feed-list" }, o.feed.map(feedRow)));
-  return el("div", { class: "ov" }, brief, el("div", { class: "ov-main" }, el("div", { class: "ov-l" }, el("div", { class: "ov-row" }, offered, pool), week),
+  return el("div", { class: "ov" }, brief, el("div", { class: "ov-main" }, el("div", { class: "ov-l" }, el("div", { class: "ov-row" }, ...stageCards(o, offered, pool)), week),
     el("div", { class: "ov-r" }, alerts, feed)));
 };
 
@@ -389,4 +568,194 @@ async function switchModeTo(mode) {
   if (d.preparing) { simWait(() => switchModeTo(mode)); return; }
   document.querySelectorAll(".simwait").forEach(x => x.remove());
   location.hash = "#/overview"; location.reload();
+}
+
+// ------------------------------------------------------------------ sign-in slideshow
+window.addEventListener("DOMContentLoaded", function slides() {
+  const box = document.getElementById("slides"); if (!box) return;
+  const sl = [...box.querySelectorAll(".slide")], dots = box.querySelector(".dots");
+  let i = 0, t = null;
+  const show = (k) => { i = (k + sl.length) % sl.length; sl.forEach((s, j) => s.classList.toggle("on", j === i));
+    dots.querySelectorAll("button").forEach((b, j) => b.setAttribute("aria-selected", String(j === i))); };
+  sl.forEach((s, j) => dots.append(el("button", { role: "tab", "aria-label": s.querySelector(".k").textContent,
+    onclick: () => { show(j); restart(); } })));
+  const restart = () => { clearInterval(t); if (!matchMedia("(prefers-reduced-motion: reduce)").matches) t = setInterval(() => show(i + 1), 7000); };
+  show(0); restart();
+});
+
+
+// ------------------------------------------------------------------ Registry: sortable, filterable tables
+// Click a column heading to sort (again to reverse); the choice is remembered per list.
+function sortTable(cols, rows, o = {}) {
+  const key = "dure-sort-" + (o.id || "t");
+  let st = (() => { try { return JSON.parse(localStorage.getItem(key)) || o.sort || {}; } catch (e) { return o.sort || {}; } })();
+  const wrap = el("div");
+  const val = (c, r) => { const v = c.k ? c.k(r) : null; return v === null || v === undefined || v === "" ? null : v; };
+  const draw = () => {
+    const c = cols.find(x => x.h === st.h && x.k);
+    const list = c ? [...rows].sort((a, b) => { const x = val(c, a), y = val(c, b);
+      if (x === null && y === null) return 0; if (x === null) return 1; if (y === null) return -1;
+      return (typeof x === "string" ? x.localeCompare(y) : x - y) * (st.dir === "desc" ? -1 : 1); }) : rows;
+    if (!list.length) { wrap.replaceChildren(el("p", { class: "muted" }, o.empty || "Nothing here yet.")); return; }
+    wrap.replaceChildren(el("div", { class: "tw", style: o.max ? `max-height:${o.max}px` : null }, el("table", { class: "sortable" },
+      el("thead", {}, el("tr", {}, cols.map(x => el("th", { class: (x.num ? "num " : "") + (x.k ? "sk " : "") + (x.h === st.h ? "on " + st.dir : ""),
+        "aria-sort": x.h === st.h ? (st.dir === "desc" ? "descending" : "ascending") : null, tabindex: x.k ? 0 : null,
+        onclick: x.k ? () => { st = { h: x.h, dir: st.h === x.h && st.dir === "asc" ? "desc" : st.h === x.h && st.dir === "desc" ? "asc" : (x.num ? "desc" : "asc") };
+          try { localStorage.setItem(key, JSON.stringify(st)); } catch (e) { } draw(); } : null,
+        onkeydown: x.k ? (e) => { if (e.key === "Enter") e.target.click(); } : null }, x.h, x.k ? el("i", { class: "arr" }) : null)))),
+      el("tbody", {}, list.map(r => el("tr", { class: o.click ? "click" : null, onclick: o.click ? () => o.click(r) : null },
+        cols.map(x => el("td", { class: (x.num ? "num " : "") + (x.wrap ? "wrap" : "") }, x.f(r)))))))));
+    wrap._list = list;
+  };
+  draw();
+  return wrap;
+}
+function csvDownload(name, cols, rows) {
+  const q = (v) => { v = v === null || v === undefined ? "" : String(v); v = /^[=+\-@\t\r]/.test(v) ? "'" + v : v; return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+  const out = [cols.map(c => q(c.h)).join(","), ...rows.map(r => cols.map(c => q(c.csv ? c.csv(r) : c.k ? c.k(r) : "")).join(","))].join("\r\n");
+  const a = el("a", { href: URL.createObjectURL(new Blob(["﻿" + out], { type: "text/csv" })), download: name });
+  document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+function spark(vals, w = 56, h = 18) {
+  if (!vals || vals.length < 2) return el("span");
+  const lo = Math.min(...vals) - 2, hi = Math.max(...vals) + 2, X = (i) => 1 + i / (vals.length - 1) * (w - 2), Y = (v) => h - 2 - (v - lo) / (hi - lo || 1) * (h - 4);
+  const up = vals[vals.length - 1] - vals[0];
+  const col = up > 0.5 ? "#3a8a4c" : up < -0.5 ? "#a8452a" : MUTED;
+  return svg("svg", { viewBox: `0 0 ${w} ${h}`, width: w, height: h, class: "spark" },
+    svg("polyline", { points: vals.map((v, i) => `${X(i)},${Y(v)}`).join(" "), fill: "none", stroke: col, "stroke-width": 1.6, "stroke-linejoin": "round" }),
+    svg("circle", { cx: X(vals.length - 1), cy: Y(vals[vals.length - 1]), r: 2.2, fill: col }));
+}
+function repCell(r) {
+  const c = r.rep_change || 0;
+  return el("span", { class: "repc", "data-tip": `Reputation over the last 6 weeks\n${(r.rep_spark || []).map(v => Math.round(v)).join(" → ")}` },
+    spark(r.rep_spark), el("span", { class: c > 0.5 ? "up" : c < -0.5 ? "down" : "muted" }, c > 0.5 ? `+${Math.round(c)}` : c < -0.5 ? `${Math.round(c)}` : "0"));
+}
+const REP_WORDS = { fulfilled: "Delivered as promised", no_show: "Coffee not there at pickup", quality_mismatch: "Grade did not match what was said",
+  photo_reuse: "Sent a photo used before", penalty_reversed: "Penalty reversed after re-test", strike_recovered: "Warning cleared by good deliveries",
+  registered: "Registered", no_confirm: "Did not confirm a win in time", confirmed_on_time: "Confirmed a win on time", payment_default: "Did not pay",
+  competition_review: "Bidding pattern reviewed", delivered: "Delivered a truck job", no_accept: "Did not take a job they bid for" };
+function repPanel(ev, cur) {
+  const real = ev.filter(e => e.delta);
+  let v = cur; const pts = [];
+  for (let i = ev.length - 1; i >= 0; i--) { pts.unshift({ t: tOf(ev[i].created_at), v }); v -= ev[i].delta || 0; }
+  if (pts.length) pts.unshift({ t: pts[0].t - DAY, v: Math.max(0, Math.min(100, v)) });
+  if (pts.length) pts.push({ t: Math.max(pts[pts.length - 1].t, tOf(ST.now)), v: cur });
+  const chart = pts.length > 1 ? tvChart({ series: [{ name: "reputation", color: ACCENT, step: true, area: true, pts }],
+    fmt: (x) => Math.round(x), w: 560, h: 150, min: 0, max: 100, marks: [], bands: [{ y: 70, label: "premium pool from 70" }] }) : null;
+  return panel("Reputation", `${Math.round(cur)} now · ${real.length} change${real.length === 1 ? "" : "s"}`,
+    chart, real.length ? table([{ h: "When", f: e => dayhm(e.created_at) }, { h: "What happened", f: e => REP_WORDS[e.kind] || words(e.kind) },
+      { h: "About", f: e => e.note || "" }, { h: "Change", num: 1, f: e => el("b", { class: e.delta > 0 ? "up" : "down" }, (e.delta > 0 ? "+" : "") + e.delta) }],
+      [...real].reverse(), { max: 220 }) : el("p", { class: "muted small" }, "No changes yet. Delivering as promised raises it; no-shows and wrong grades lower it."));
+}
+
+// ------------------------------------------------------------------ Plan: lay out future cycles; Dure runs them
+// The operator picks a crop, a length (preset) and a start; every step can then be moved. Dure Mind checks the
+// plan as it changes. "Lock in" fixes it: at its time Dure texts the farmers and buyers of that crop, pools the
+// offers, runs the auction, books the truck and pays, as in any week. A cycle can be changed until offers open.
+const STEP_COL = { intake_open: "k-pool", intake_close: "k-plan", bidding_open: "k-auction", round1_close: "k-auction", round2_close: "k-confirm",
+  vote_close: "k-vote", tender_close: "k-truck", pickup: "k-pickup" };
+const PLAN_SEG = [["intake_open", "intake_close", "Offers", "k-pool"], ["intake_close", "bidding_open", "Review", "k-plan"],
+  ["bidding_open", "round2_close", "Auction", "k-auction"], ["round2_close", "vote_close", "Farmers decide", "k-vote"],
+  ["vote_close", "tender_close", "Truck", "k-truck"], ["pickup", null, "Pickup", "k-pickup"]];
+const PLAN_STATE = { planned: ["planned", "info"], running: ["running", "good"], done: ["done", ""] };
+const toLocalInput = (s) => s ? s.replace(" ", "T").slice(0, 16) : "";
+const fromLocalInput = (s) => s ? s.replace("T", " ").slice(0, 16) : "";
+
+function roadmap(cycles, draft, nowS, onPick) {
+  const DAYMS = DAY, now = tOf(nowS);
+  const d0 = new Date(now - 7 * DAYMS); d0.setHours(0, 0, 0, 0);
+  const start = d0.getTime() - ((d0.getDay() + 6) % 7) * DAYMS;          // a Monday, one week back
+  const last = Math.max(now + 35 * DAYMS, ...cycles.concat(draft ? [draft] : []).map(c => tOf(c.times.pickup) + 3 * DAYMS));
+  const ndays = Math.min(120, Math.ceil((last - start) / DAYMS));
+  const W = 100 / ndays;
+  const x = (t) => Math.max(0, Math.min(100, (t - start) / DAYMS * W));
+  const head = el("div", { class: "rm-head" }, Array.from({ length: ndays }, (_, i) => {
+    const d = new Date(start + i * DAYMS);
+    return el("div", { class: "rm-day" + (d.getDay() === 1 ? " mon" : "") + (d.getDate() === 1 ? " first" : ""), style: `width:${W}%` },
+      d.getDay() === 1 || i === 0 ? el("span", {}, `${d.getDate()} ${d.toLocaleString("en", { month: "short" })}`) : null);
+  }));
+  const row = (c, isDraft) => {
+    const t = c.times, segs = [];
+    for (const [a, b, name, cls] of PLAN_SEG) {
+      const s = tOf(t[a]), e = b ? tOf(t[b]) : s + DAYMS;
+      segs.push(el("div", { class: `rm-seg ${cls}`, style: `left:${x(s)}%;width:${Math.max(0.35, x(e) - x(s))}%`, "data-tip": `${name}\n${dayhm(t[a])}${b ? " – " + dayhm(t[b]) : ""}` }));
+    }
+    const st = PLAN_STATE[c.state] || ["", ""];
+    return el("div", { class: "rm-row" + (isDraft ? " draft" : "") + (c.editable ? " click" : ""), onclick: c.editable && onPick ? () => onPick(c) : null },
+      el("div", { class: "rm-name" }, el("b", {}, isDraft ? "New cycle" : c.label), el("span", { class: "muted small" }, isDraft ? "draft" : (st[0] || ""))),
+      el("div", { class: "rm-track" }, segs));
+  };
+  const rows = cycles.filter(c => tOf(c.times.pickup) + 3 * DAYMS >= start).map(c => row(c, false));
+  if (draft) rows.push(row(draft, true));
+  return el("div", { class: "roadmap" },
+    el("div", { class: "rm-row hd" }, el("div", { class: "rm-name" }), el("div", { class: "rm-track" }, head, el("div", { class: "rm-now", style: `left:${x(now)}%` }))),
+    rows.length ? rows : el("p", { class: "muted small" }, "No cycles yet."),
+    el("div", { class: "legend small" }, PLAN_SEG.map(([, , n, cls]) => el("span", {}, el("i", { class: "sw " + cls }), n))));
+}
+
+async function PAGES_plan(args) {
+  const P = await api("/api/plan");
+  const sug = P.suggestion;
+  const editing = args[0] ? P.cycles.find(c => String(c.id) === args[0] && c.editable) : null;
+  const D = editing ? { crop: editing.crop, preset: editing.preset || "custom", start: editing.times.intake_open.slice(0, 10), times: { ...editing.times }, repeat: 0, count: 1, note: editing.notes || "" }
+    : { crop: sug.crop, preset: sug.preset, start: sug.start, times: { ...sug.times }, repeat: 0, count: 1, note: "" };
+  const holder = el("div", { class: "plan-map" }), checkBox = el("div", { class: "plan-check" }), stepsBox = el("div", { class: "plan-steps" });
+  const drawMap = () => holder.replaceChildren(roadmap(P.cycles, { times: D.times, state: "draft" }, P.now, (c) => go("plan", c.id)));
+  let timer = null;
+  const runCheck = () => { clearTimeout(timer); timer = setTimeout(async () => {
+    try {
+      const r = await api("/api/plan/check", { crop: D.crop, preset: D.preset, times: D.times, repeat_weeks: D.repeat, count: D.count, note: D.note });
+      checkBox.replaceChildren(el("div", { class: "pc-h" }, el("b", {}, "Dure Mind's check"), r.ok ? tag("ready to lock in", "good") : tag("needs a change", "bad")),
+        r.errors.map(t => el("div", { class: "pc err" }, t)), r.warnings.map(t => el("div", { class: "pc warn" }, t)), r.notes.map(t => el("div", { class: "pc note" }, t)));
+      lockBtn.disabled = !r.ok;
+    } catch (e) { checkBox.replaceChildren(el("div", { class: "pc err" }, e.message)); lockBtn.disabled = true; }
+  }, 250); };
+  const changed = () => { drawMap(); runCheck(); };
+  const drawSteps = () => stepsBox.replaceChildren(...P.stages.map(s => el("label", { class: "pstep" },
+    el("span", {}, el("i", { class: "sw " + STEP_COL[s.key] }), s.name),
+    el("input", { type: s.key === "pickup" ? "date" : "datetime-local", value: s.key === "pickup" ? D.times.pickup.slice(0, 10) : toLocalInput(D.times[s.key]),
+      onchange: (e) => { D.times[s.key] = s.key === "pickup" ? e.target.value + " 00:00" : fromLocalInput(e.target.value); D.preset = "custom"; drawPresets(); changed(); } }))));
+  const relayout = async () => { if (D.preset === "custom") return; D.times = await api(`/api/plan/layout?preset=${D.preset}&start=${D.start}`); drawSteps(); changed(); };
+  // crop
+  const crops = el("div", { class: "crops" }, P.crops.map(c => el("button", { class: "crop" + (c.id === D.crop ? " on" : "") + (c.enabled ? "" : " off"), disabled: !c.enabled,
+    "aria-pressed": String(c.id === D.crop), "data-tip": c.enabled ? `${c.farmers} farmers and ${c.buyers} buyers registered\nHarvest ${new Date(2000, c.season[0] - 1).toLocaleString("en", { month: "short" })}–${new Date(2000, c.season[1] - 1).toLocaleString("en", { month: "short" })}` : "Coming later: Dure will trade more crops in the same market.",
+    onclick: () => { D.crop = c.id; changed(); } }, el("b", {}, c.name), el("span", {}, c.enabled ? `${c.farmers} farmers · ${c.buyers} buyers` : "coming later"))));
+  // length
+  const presetBox = el("div", { class: "seg presets", role: "group" });
+  const drawPresets = () => presetBox.replaceChildren(...Object.entries(P.presets).map(([k, p]) => el("button", { "aria-pressed": String(D.preset === k), "data-tip": p.about,
+    onclick: () => { D.preset = k; drawPresets(); relayout(); } }, p.label)), el("button", { "aria-pressed": String(D.preset === "custom"), disabled: D.preset !== "custom", "data-tip": "Move any step below and the plan becomes custom." }, "Custom"));
+  drawPresets();
+  const startIn = el("input", { type: "date", value: D.start, min: P.now.slice(0, 10), onchange: (e) => { D.start = e.target.value; if (D.preset === "custom") D.preset = "week"; drawPresets(); relayout(); } });
+  const useSug = el("button", { class: "ghost small", onclick: () => { Object.assign(D, { crop: sug.crop, preset: sug.preset, start: sug.start, times: { ...sug.times } }); startIn.value = sug.start; drawPresets(); drawSteps(); changed(); } }, "Use Dure's suggestion");
+  const rep = el("select", { onchange: (e) => { D.repeat = +e.target.value; D.count = D.repeat ? Math.max(2, D.count) : 1; cnt.value = D.count; cnt.disabled = !D.repeat; runCheck(); } },
+    el("option", { value: 0 }, "Once"), el("option", { value: 1 }, "Every week"), el("option", { value: 2 }, "Every 2 weeks"), el("option", { value: 4 }, "Every 4 weeks"));
+  const cnt = el("input", { type: "number", min: 2, max: 12, value: 1, disabled: true, onchange: (e) => { D.count = Math.max(1, Math.min(12, +e.target.value || 1)); } });
+  const note = el("input", { maxlength: 200, placeholder: "e.g. peak harvest, extra buyer from Dili", value: D.note, oninput: (e) => { D.note = e.target.value; } });
+  const lockBtn = el("button", { class: "primary", disabled: true, onclick: () => act(() => editing ? api(`/api/plan/${editing.id}`, { crop: D.crop, preset: D.preset, times: D.times, note: D.note })
+      : api("/api/plan", { crop: D.crop, preset: D.preset, times: D.times, repeat_weeks: D.repeat, count: D.count, note: D.note }),
+    editing ? "Plan changed" : `Locked in. Offers open ${dayhm(D.times.intake_open)}; Dure takes it from there.`, async () => { await loadState(); go("plan"); render(true); }) }, editing ? "Save changes" : "Lock in plan");
+  const form = el("section", { class: "card plan-form" },
+    el("div", { class: "ch" }, el("h3", {}, editing ? `Change ${editing.label}` : "Plan a cycle"), editing ? el("a", { href: "#/plan", class: "small" }, "New cycle instead") : useSug),
+    !editing ? el("div", { class: "sug small" }, el("b", {}, "Dure suggests: "), `${P.presets[sug.preset].label} from ${new Date(sug.start + "T12:00").toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short" })}, because ${sug.why.join("; ")}.`) : null,
+    el("div", { class: "pf" }, el("span", { class: "pl" }, "Crop"), crops),
+    el("div", { class: "pf" }, el("span", { class: "pl" }, "Length"), presetBox),
+    el("div", { class: "pf two" }, el("label", {}, "Offers open on", startIn), !editing ? el("label", {}, "Repeat", rep) : null, !editing ? el("label", {}, "How many", cnt) : null),
+    el("div", { class: "pf" }, el("span", { class: "pl" }, "Steps"), stepsBox),
+    el("label", {}, "Note for the team (optional)", note),
+    checkBox,
+    el("div", { class: "row", style: "justify-content:flex-end" },
+      editing ? el("button", { class: "ghost danger", onclick: () => confirm(`Cancel the ${editing.label} cycle? Nobody has been texted yet.`) && act(() => api(`/api/plan/${editing.id}/cancel`, {}), "Cycle cancelled", async () => { go("plan"); render(true); }) }, "Cancel this cycle") : null,
+      lockBtn),
+    el("p", { class: "muted small" }, "Locked cycles run by themselves: Dure texts the farmers and buyers of that crop when offers open, then pools, auctions, books the truck and pays. "
+      + "Price and money decisions still come to you. You can change or cancel a cycle until its offers open."));
+  drawSteps(); drawMap(); runCheck();
+  const list = el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "All cycles"), el("span", { class: "muted small" }, "click a planned cycle to change it")),
+    table([{ h: "Cycle", f: c => el("b", {}, c.label) }, { h: "Crop", f: c => cap(c.crop) }, { h: "Length", f: c => c.auto ? "1 week (automatic)" : (P.presets[c.preset] || { label: "custom" }).label },
+      { h: "Offers open", f: c => dayhm(c.times.intake_open) }, { h: "Auction", f: c => dayhm(c.times.bidding_open) }, { h: "Pickup", f: c => new Date(tOf(c.times.pickup)).toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short" }) },
+      { h: "State", f: c => tag(...(PLAN_STATE[c.state] || [c.state, ""])) }, { h: "Note", wrap: 1, f: c => c.notes || "" }],
+      [...P.cycles].reverse().slice(0, 30), { click: c => c.editable && go("plan", c.id), empty: "No cycles yet." }));
+  const intro = ST && ST.needs_plan ? el("section", { class: "card plan-intro" }, el("h2", {}, "Start by planning this week's auction"),
+    el("p", {}, "Nothing is scheduled yet. Choose the crop and how long offers stay open; Dure suggests dates from the harvest season, the last cycles and the weather, and checks your plan before you lock it in.")) : null;
+  return el("div", { class: "page plan" }, intro, el("div", { class: "plan-grid" }, el("div", { class: "stack" },
+    el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "Roadmap"), el("span", { class: "muted small" }, "the red line is now; the dashed row is the cycle you are planning")), holder), list), form));
 }

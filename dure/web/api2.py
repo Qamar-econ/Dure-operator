@@ -144,12 +144,18 @@ def register(app, ctx: dict) -> None:
         threading.Thread(target=run_sim, daemon=True).start()
 
     # ---------------------------------------------------------------- the header strip
+    def needs_plan() -> bool:
+        """Planning is on and nothing is running or planned: the operator should plan the next cycle."""
+        if not m.planning():
+            return False
+        return not db.val("SELECT COUNT(*) FROM weeks WHERE phase NOT IN ('closed','cancelled','postponed','draft')")
+
     @app.get("/api/state")
     def state_(s=Depends(session)):
         w = m.week()
         return {"mode": "sim" if sim is not None else "live", "now": m.nows(), "speed": state["speed"],
                 "paused": bool(db.flag("paused")), "theme": db.flag("theme") or "light", "market": rt.settings.market_name, "crop": rt.settings.crop,
-                "currency": rt.settings.currency, "profile": rt.settings.profile, "week": w["label"], "phase": w["phase"], "timezone": rt.settings.timezone,
+                "currency": rt.settings.currency, "profile": rt.settings.profile, "week": w["label"], "phase": w["phase"], "timezone": rt.settings.timezone, "needs_plan": needs_plan(),
                 "tasks": db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'"),
                 "critical": db.val("SELECT COUNT(*) FROM alerts WHERE seen=0 AND level='critical'"),
                 "phones": rt.gateway.status(), "weather": db.flag("weather"), "rain": bool(db.flag("rain_forecast")),

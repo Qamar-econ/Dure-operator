@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .app import Runtime, build
-from .clock import SimClock
+from .clock import SimClock, parse
 from .config import Settings
 from .sms.gateway import SimGateway
 
@@ -46,7 +46,7 @@ class Person:
 class Simulator:
     def __init__(self, seed: int = 7, start: datetime | None = None, db_path: str = ":memory:",
                  settings: Settings | None = None, farmers: int = 40, buyers: int = 4, drivers: int = 6,
-                 reference_price: float | None = None, history_weeks: int = 0, progress=None):
+                 reference_price: float | None = None, history_weeks: int = 0, progress=None, plan_first: bool = False):
         self.rng = random.Random(seed)
         start = start or datetime(2026, 11, 9, 5, 0)   # a Monday, before intake opens
         live_start = start
@@ -111,10 +111,13 @@ class Simulator:
         for k, d in enumerate([p for p in self.people if p.role == "driver"]):
             cap = self.m.participant(d.pid)["capacity_kg"]
             routes = [] if k < 2 else sorted(self.rng.sample(P["villages"], 5))
+            if k == 1:                       # one big truck serves every village on every day (a full week fits)
+                cap = max(cap, 8000 if self.coffee else 30000)
+                self.rt.db.x("UPDATE participants SET capacity_kg=? WHERE id=?", (cap, d.pid))
             self.rt.db.x("INSERT INTO driver_profiles(driver_id,truck,capacity_kg,routes,rate_per_kg,min_charge,days,base) "
-                         "VALUES(?,?,?,?,?,?,?,?)", (d.pid, trucks[k % 3], cap, json.dumps(routes),
+                         "VALUES(?,?,?,?,?,?,?,?)", (d.pid, "8 t truck" if k == 1 and self.coffee else trucks[k % 3], cap, json.dumps(routes),
                                                      round(d.traits["rate"], 3), round(d.traits["rate"] * cap * 0.15, 0),
-                                                     json.dumps([3, 4, 5, 6] if k % 2 else []), self.rng.choice(P["villages"])))
+                                                     json.dumps([3, 4, 5, 6] if k % 2 and k > 1 else []), self.rng.choice(P["villages"])))
         if history_weeks:
             # Earlier weeks are played out in full before the operator arrives, so the dashboard, the price engine and
             # Dure Mind have a past. Messages in these weeks are read by the rules and Dure's fast intent model (the
@@ -123,11 +126,17 @@ class Simulator:
             self.m.understander.fast = True
             t0, end = self.clock.now(), live_start - timedelta(minutes=15)
             total = (end - t0).total_seconds() or 1
+            from .clock import week_anchor
+            plan_at = week_anchor(live_start)       # this week is the operator's to plan: history stops at last week
             while self.clock.now() < end:
+                if plan_first and self.clock.now() + timedelta(minutes=31) >= plan_at and not self.m.planning():
+                    self.m.db.set_flag("planning", "planned", self.m.nows())
                 self.step(30)
                 if progress:
                     progress((self.clock.now() - t0).total_seconds() / total, self.clock.now())
             self.m.understander.fast = False
+        if plan_first and not self.m.planning():
+            self.m.db.set_flag("planning", "planned", self.m.nows())
 
     # ------------------------------------------------------------------
     def say(self, p: Person, text: str, delay_min: int = 0) -> None:
@@ -171,6 +180,7 @@ class Simulator:
                 f"Muli shani. My beans are {dry} now and I would like to sell them through Dure"][t["style"]]
 
     def demand_text(self, p: Person) -> str:
+        """How a trader actually answers: 'grade A 1200kg up to 3.10, and 600kg of B at 2.80 max'."""
         t, r = p.traits, p.rng
         mult = {"A": 1.12, "B": 1.0, "C": 0.76, "any": 0.95}
         parts = []
@@ -178,8 +188,71 @@ class Simulator:
             kg = int(round(t["need"] * share / 100) * 100)
             price = round(self.ref * mult[g] * t["aggr"] * r.uniform(1.0, 1.06), 2)
             unit = f"{kg}kg" if self.coffee else f"{kg / 1000:g}t"
-            parts.append(f"{'blend' if g == 'any' else g} {unit} {price}")
-        return ", ".join(parts)
+            name = "any grade" if g == "any" else f"grade {g}"
+            parts.append(r.choice([f"{name} {unit} up to {price}", f"{unit} of {name}, max {price}", f"{name} {unit} {price}"]))
+        lead = r.choice(["", "hi, ", "this week ", "we need "])
+        return lead + " and ".join(parts)
+
+    BUYER_Q = ["where are we?", "how much coffee is coming this week?", "when does bidding open?", "status?"]
+
+    def buyer_policy(self, p: Person) -> None:
+        """A virtual buyer acts on where the market is: says what it needs once the survey is out, bids while an
+        auction is open (raising a little in the second round), and accepts its wins."""
+        if p.pid in self.held or p.plans:
+            return
+        t, r, m, now = p.traits, p.rng, self.m, self.clock.now()
+        done = t.setdefault("done", set())
+        w = m.week()
+        if w["phase"] == "intake" and t["declares"] and ("demand", w["id"]) not in done and \
+                not m.db.val("SELECT 1 FROM demand WHERE week_id=? AND buyer_id=?", (w["id"], p.pid)):
+            done.add(("demand", w["id"]))
+            if r.random() < 0.15 and m.db.val("SELECT 1 FROM demand WHERE buyer_id=? AND week_id<?", (p.pid, w["id"])):
+                self.say(p, "same as last week", r.randint(30, 600))
+            else:
+                self.say(p, self.demand_text(p), r.randint(30, 900))
+            return
+        au = m.db.one("SELECT * FROM auctions WHERE status IN ('round1','round2') ORDER BY id DESC LIMIT 1")
+        if au:
+            supply = m.book_supply(au["id"])
+            starts = (json.loads(au["plan"] or "{}").get("start") or {})
+            rnd = 1 if au["status"] == "round1" else 2
+            for book, kg in sorted(supply.items()):
+                key = ("bid", au["id"], book, rnd)
+                if key in done:
+                    continue
+                done.add(key)
+                g = book.split("-")[1] if book.startswith("premium-") else "BLEND"
+                mult = ({"A": 1.12, "B": 1.0, "C": 0.76, "BLEND": 0.97} if self.coffee else
+                        {"A": 1.04, "B": 0.99, "C": 0.93, "BLEND": 0.97})[g]
+                prev = t.setdefault("bids", {}).get((au["id"], book))
+                if rnd == 1:
+                    if r.random() > 0.85:
+                        continue
+                    price = round(self.ref * mult * t["aggr"] * r.uniform(0.97, 1.02), 2)
+                    price = max(price, round((starts.get(book) or {}).get("price", 0), 2))
+                    take = int(min(kg, t["need"] * r.uniform(0.3, 0.8)) // 10 * 10) or int(kg)
+                else:
+                    if not prev or r.random() > 0.5:
+                        continue
+                    price, take = round(prev[0] * r.uniform(1.005, 1.03), 2), prev[1]
+                t["bids"][(au["id"], book)] = (price, take)
+                word = "" if len(supply) == 1 else (" mixed" if g == "BLEND" else f" {g}")
+                txt = r.choice([f"{price}{word} {take}kg", f"{price:.2f}{word} for {take} kg", f"bid {price}{word} {take}kg"])
+                close = parse(au["round1_close"] if rnd == 1 else (au["round2_close"] or au["round1_close"]))
+                room = int((close - now).total_seconds() // 60) - 35
+                if room < 1:
+                    continue
+                self.say(p, txt, r.randint(1, max(1, min(120, room))))
+                return
+        waiting = m.db.val(
+                "SELECT GROUP_CONCAT(a.id) FROM allocations a JOIN auctions u ON u.id=a.auction_id WHERE a.buyer_id=? "
+                "AND a.confirmed=0 AND a.dropped=0 AND u.status='confirm'", (p.pid,))
+        if t["confirms"] and waiting and ("ok", waiting) not in done:
+            done.add(("ok", waiting))
+            self.say(p, r.choice(["ok", "OK confirmed", "yes, confirmed", "ok thanks"]), r.randint(2, 25))
+            return
+        if r.random() < 0.0008:
+            self.say(p, r.choice(self.BUYER_Q), r.randint(1, 30))
 
     def react(self, p: Person, text: str) -> None:
         r, t, now = p.rng, p.traits, self.clock.now()
@@ -187,46 +260,9 @@ class Simulator:
         if p.role == "farmer":
             return                       # farmers act on what they know (farmer_policy), not on Dure's wording
         elif p.role == "buyer":
-            wk = re.search(r"\b(w\d+)\b", low)
-            if ("demand survey" in low or low.startswith("reminder: what")) and t["declares"] and wk \
-                    and t.get("declared") != wk.group(1):
-                t["declared"] = wk.group(1)
-                self.say(p, self.demand_text(p), r.randint(30, 900))
-            elif "auction" in low and " open:" in low:
-                books = re.findall(r"(grade [abc]|blended) ([\d,]+) kg", low)
-                for name, kg in books:
-                    kg = float(kg.replace(",", ""))
-                    g = name[-1].upper() if name.startswith("grade") else "BLEND"
-                    mult = ({"A": 1.12, "B": 1.0, "C": 0.76, "BLEND": 0.97} if self.coffee else
-                            {"A": 1.04, "B": 0.99, "C": 0.93, "BLEND": 0.97})[g]
-                    price = round(self.ref * mult * t["aggr"] * r.uniform(0.97, 1.02), 2)
-                    take = min(kg, t["need"] * r.uniform(0.3, 0.8))
-                    if r.random() < 0.85:
-                        self.say(p, f"BID {g} {price} {int(take)}", r.randint(5, 120))
-                    t.setdefault("bids", {})[g] = (price, int(take))
-            elif "round 1 best prices" in low or low.startswith("round 1 closed"):
-                for g, (price, take) in t.get("bids", {}).items():
-                    if r.random() < 0.5:
-                        self.say(p, f"BID {g} {round(price * r.uniform(1.005, 1.03), 2)} {take}", r.randint(5, 120))
-            elif (low.startswith("awarded") or low.startswith("you won")) and t["confirms"]:
-                self.say(p, "OK" if r.random() < 0.5 else "CONFIRM " + re.search(r"(w\d+-\d+)", low).group(1).upper(), r.randint(2, 40))
+            return                       # buyers act on the market's state (buyer_policy), not on Dure's wording
         elif p.role == "driver":
-            m = re.search(r"truck job (t-\d+).*?about ([\d,]+) kg", low)
-            if m and t["bids"]:
-                kg = float(m.group(2).replace(",", ""))
-                self.say(p, f"BID {m.group(1).upper()} {round(kg * t['rate'] * r.uniform(0.9, 1.1))}", r.randint(5, 90))
-            m = re.search(r"you won (t-\d+)", low)
-            if m and t["accepts"]:
-                self.say(p, f"ACCEPT {m.group(1).upper()}", r.randint(1, 20))
-            if "pickup list" in low and "code" in low:
-                t.setdefault("lists", []).append(text)
-            m = re.match(r"(?:\d+/\d+ )?(t-\d+) pickup list", low)
-            if m:
-                t["job"] = m.group(1).upper()
-            for code in re.findall(r"(s-\d{4}) (\d+)bags", low):
-                t.setdefault("todo", []).append((code[0].upper(), int(code[1])))
-            if "report picked" in low and t.get("job") or (t.get("job") and t.get("todo") and "report picked" in " ".join(t.get("lists", [])[-1:]).lower()):
-                self.schedule_pickup(p)
+            return                       # drivers act on their jobs (driver_policy), not on Dure's wording
 
     # ------------------------------------------------------------------ farmers
     YES_WORDS = ["yes", "Yes please", "ok sell it", "YES", "yes sell", "ok", "Yes thank you", "deal", "ok good"]
@@ -302,6 +338,55 @@ class Simulator:
             self.say(p, r.choice(self.QUESTIONS["odd"]), r.randint(1, 30))
         elif r.random() < 0.002 * per_step and lots and lots[0]["status"] in ("inspected", "settled", "yes"):
             self.say(p, r.choice(self.QUESTIONS["complaint"]), r.randint(1, 30))
+
+    def driver_policy(self, p: Person) -> None:
+        """A virtual driver: prices open jobs, takes the ones they win, collects at each farm with the farmer's pickup
+        code (or reports the farmer missing), then reports delivery. Everything goes through SMS."""
+        if p.pid in self.held or p.plans:
+            return
+        t, r, m, now = p.traits, p.rng, self.m, self.clock.now()
+        done = t.setdefault("done", set())
+        pin = t["pin"]
+        st = m.convo(p.phone)
+        j = m.db.one("SELECT * FROM truck_jobs WHERE code=?", (st.get("job"),)) if st.get("job") else None
+        if j and j["status"] == "tender" and ("bid", j["id"]) not in done:
+            done.add(("bid", j["id"]))
+            if t["bids"]:
+                price = round(j["total_kg"] * t["rate"] * r.uniform(0.9, 1.1))
+                self.say(p, r.choice([f"{price}", f"I can do it for ${price}", f"my price {price} dollars", f"${price}"]), r.randint(5, 35))
+            return
+        mine = m.db.one("SELECT * FROM truck_jobs WHERE driver_id=? AND status='awarded'", (p.pid,))
+        if mine and ("accept", mine["id"]) not in done:
+            done.add(("accept", mine["id"]))
+            if t["accepts"]:
+                self.say(p, r.choice(["yes", "Yes, I take the job", "ok", "accept"]), r.randint(1, 20))
+            return
+        job = m.db.one("SELECT * FROM truck_jobs WHERE driver_id=? AND status IN ('accepted','picking')", (p.pid,))
+        if job and ("run", job["id"]) not in done:
+            from .dispatch import pickup_day
+            days = t.setdefault("days", {})
+            day = days.setdefault(job["id"], pickup_day(m, job))     # the day the pickup list named (fixed once known)
+            start = day.replace(hour=8, minute=0)
+            if now < start - timedelta(minutes=30):
+                return
+            done.add(("run", job["id"]))
+            k = 0
+            for s_ in json.loads(job["stops"]):
+                for c in s_["lots"]:
+                    l = m.lot(c)
+                    if not l or l["status"] != "yes":
+                        continue
+                    k += 1
+                    tr = self.truth.get(c, {})
+                    when = max(now, start) + timedelta(minutes=20 * k)
+                    if tr.get("shows", True):
+                        p.plans.append((when, "buy", r.choice([f"picked {l['bags']} bags code {l['pickup_code']}",
+                                                                 f"got {l['bags']} sacks, code {l['pickup_code']}",
+                                                                 f"code {l['pickup_code']} {l['bags']} bags loaded"]) + f" #{pin}"))
+                        self.truth.setdefault(c, {})["delivered_by"] = when + timedelta(hours=4)
+                    else:
+                        p.plans.append((when, "buy", f"farmer {k} was not there #{pin}"))
+            p.plans.append((max(now, start) + timedelta(minutes=20 * k + 180), "buy", r.choice(["delivered", "all delivered", "arrived, unloaded"]) + f" #{pin}"))
 
     def new_truth(self, p: Person, l: dict) -> None:
         """The real quality of a farmer's new lot (what the intake check will find), and maybe a photo of it."""
@@ -388,6 +473,18 @@ class Simulator:
                 approve = a["action"] != "accept_below_reserve" or self.rng.random() < 0.5
                 op.resolve(a["id"], approve, "operator (simulated)")
                 self.events.append(f"{now:%a %H:%M} operator {'approved' if approve else 'rejected'} {a['action']}")
+        # a truck job nobody took: the operator phones the big-truck driver and assigns it (as on the Deals page)
+        from . import dispatch
+        for j in self.rt.db.q("SELECT * FROM truck_jobs WHERE status='failed'"):
+            big = next((p for p in self.people if p.role == "driver" and self.m.participant(p.pid)["capacity_kg"] >= j["total_kg"]
+                        and p.traits.get("accepts")), None)
+            if big:
+                price = round(j["total_kg"] * big.traits["rate"] * 1.1, 2)
+                dispatch.award(self.m, j["code"], big.pid, price)
+                self.rt.db.x("UPDATE truck_jobs SET status='accepted' WHERE code=?", (j["code"],))
+                dispatch.send_pickup_list(self.m, j["code"])
+                self.m.journal_note(f"Operator arranged {j['code']} by phone with {self.m.participant(big.pid)['name']} at "
+                                    f"{price:.2f} (simulated).")
 
     def buyers_pay(self) -> None:
         """Virtual buyers pay their invoices by bank transfer, most within a few hours."""
@@ -428,6 +525,10 @@ class Simulator:
         for p in self.people:
             if p.role == "farmer":
                 self.farmer_policy(p)
+            elif p.role == "driver":
+                self.driver_policy(p)
+            elif p.role == "buyer":
+                self.buyer_policy(p)
         self.buyers_pay()
         if operator:
             self.operator_step()

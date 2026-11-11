@@ -130,6 +130,14 @@ def pickup_day(m, j: dict):
     return (m.now + timedelta(days=1)).replace(hour=0, minute=0)
 
 
+def job_words(m, j: dict) -> str:
+    """A truck job as a driver thinks of it: 'Friday's pickup: 5 stops around Letefoho church, Hatugau school,
+    about 2,300 kg'."""
+    stops = json.loads(j["stops"]) if isinstance(j["stops"], str) else j["stops"]
+    areas = ", ".join(sorted({s["point"] for s in stops})[:3]) + (" and more" if len({s["point"] for s in stops}) > 3 else "")
+    return f"{pickup_day(m, j):%A}'s pickup: {len(stops)} stop{'s' if len(stops) != 1 else ''} ({areas}), about {j['total_kg']:,.0f} kg"
+
+
 def announce(m, code: str) -> None:
     j = m.db.one("SELECT * FROM truck_jobs WHERE code=?", (code,))
     stops = json.loads(j["stops"])
@@ -143,23 +151,71 @@ def announce(m, code: str) -> None:
         pr = prof.get(d["id"])
         if pr and pr["routes"] and not points <= set(pr["routes"]):
             continue                      # not on this driver's routes
-        m.send_to(d["id"], f"Truck job {code}: {pickup:%a}, {len(stops)} stops ({areas}), about {j['total_kg']:,.0f} kg, "
-                           f"deliver to intake point. Reply BID {code} <total price> by {parse(j['accept_deadline']):%a %H:%M}.")
+        m.send_to(d["id"], f"New truck job - {job_words(m, j)}, delivered to the intake point. What is your price for the whole "
+                           f"trip? Reply with the amount and your PIN, e.g. '80 #PIN', by {parse(j['accept_deadline']):%a %H:%M}.")
+        m.set_convo(d["phone"], {"job": code})
+
+
+def my_job(m, p: dict, statuses=("accepted", "picking")):
+    return m.db.one(f"SELECT * FROM truck_jobs WHERE driver_id=? AND status IN ({','.join('?' * len(statuses))}) ORDER BY id DESC LIMIT 1",
+                    (p["id"], *statuses))
+
+
+def lot_on_job(m, j: dict, text: str):
+    """The lot a driver means: by the farmer's pickup code, else by the farmer's name, among this job's stops."""
+    import re
+    codes = [c for s in json.loads(j["stops"]) for c in s["lots"]]
+    lots = [m.lot(c) for c in codes]
+    pc = re.findall(r"\b(\d{4})\b", text)
+    for l in lots:
+        if l and l.get("pickup_code") and l["pickup_code"] in pc:
+            return l
+    low = text.lower()
+    k = re.search(r"\bfarmer\s*(?:no\.?\s*)?(\d{1,2})\b", low)      # 'farmer 3' as numbered on the pickup list
+    if k:
+        order = m.db.flag(f"pickup_list:{j['code']}") or []
+        if 1 <= int(k.group(1)) <= len(order):
+            return m.lot(order[int(k.group(1)) - 1])
+    for l in lots:
+        if not l:
+            continue
+        name = (m.participant(l["farmer_id"]) or {}).get("name", "").lower()
+        if name and (name in low or name.split(" ")[0] in low.split()):
+            return l
+    return None
 
 
 def handle_driver(m, p: dict, it) -> None:
     f = it.fields
     ph = p["phone"]
+    text = f.get("_text", "")
     if it.intent == "help":
-        m.send(ph, "Driver: BID T-118 <amount>; ACCEPT T-118; PICKED S-0412 <bags>; MISSING S-0412; DELIVERED T-118; PAID S-0412.")
+        m.send(ph, "Hello! I send you truck jobs. Reply with your price to bid (e.g. '80'), 'yes' to take a job you won, "
+                   "'picked 3 bags code 4821' at each farm (the farmer shows you the code), and 'delivered' at the end.")
         return
+    if it.intent == "tbid" and not f.get("job"):
+        st = m.convo(ph)
+        f["job"] = st.get("job") or (m.db.one("SELECT code FROM truck_jobs WHERE status='tender' ORDER BY id DESC LIMIT 1") or {}).get("code")
+    if it.intent == "delivered" and not f.get("job"):
+        j = my_job(m, p)
+        f["job"] = j["code"] if j else None
+    if it.intent in ("picked", "missing") and not f.get("lot"):
+        j = my_job(m, p)
+        l = lot_on_job(m, j, text) if j else None
+        if not l:
+            m.send(ph, "Which farmer? Please include the pickup code the farmer shows you, e.g. 'picked 3 bags code 4821'.")
+            return
+        f["lot"] = l["code"]
+        if it.intent == "picked" and not f.get("bags"):
+            f["bags"] = l["bags"] or 1
     if it.intent == "tbid":
-        j = m.db.one("SELECT * FROM truck_jobs WHERE code=?", (f["job"],))
+        j = m.db.one("SELECT * FROM truck_jobs WHERE code=?", (f["job"],)) if f.get("job") else None
         if not j or j["status"] != "tender":
-            m.send(ph, f"{f['job']} is not open for bids.")
+            m.send(ph, "That job is no longer open for prices. I'll text you the next one.")
             return
         m.db.x("INSERT INTO truck_bids(job_id,driver_id,price,created_at) VALUES(?,?,?,?)", (j["id"], p["id"], f["price"], m.nows()))
-        m.send(ph, f"Bid for {j['code']} noted: {money(f['price'])}.")
+        m.send(ph, f"Thanks, your price of {money(f['price'])} for {job_words(m, j)} is in. I'll tell you by "
+                   f"{parse(j['accept_deadline']):%a %H:%M} if you have the job.")
         return
     if it.intent == "accept":
         j = m.db.one("SELECT * FROM truck_jobs WHERE driver_id=? AND status='awarded' ORDER BY id LIMIT 1", (p["id"],)) \
@@ -172,28 +228,44 @@ def handle_driver(m, p: dict, it) -> None:
         return
     if it.intent == "picked":
         l = m.lot(f["lot"])
+        who = (m.participant(l["farmer_id"]) or {}).get("name", "the farmer") if l else ""
         if not l or l["status"] != "yes":
-            m.send(ph, f"{f['lot']} is not on your list.")
+            m.send(ph, "That coffee is not on your list for today. Check the pickup code with the farmer.")
             return
         m.db.x("UPDATE lots SET status='picked', updated_at=? WHERE id=?", (m.nows(), l["id"]))
         if f["bags"] != (l["bags"] or 0):
-            m.alert(f"{l['code']}: driver picked {f['bags']} bags, farmer reported {l['bags']}. Check at intake.")
-        m.send(ph, f"{l['code']} picked ({f['bags']} bags).")
+            m.alert(f"{who}: driver picked {f['bags']} bags, the farmer offered {l['bags']}. Check at intake ({l['code']}).")
+        m.send(ph, f"Got it: {f['bags']} bag{'s' if f['bags'] != 1 else ''}" + (f", code {l['pickup_code']}." if l.get("pickup_code") else "."))
         return
     if it.intent == "missing":
         l = m.lot(f["lot"])
         if l and l["status"] == "yes":
             m.db.x("UPDATE lots SET status='no', updated_at=? WHERE id=?", (m.nows(), l["id"]))
             m.rep(l["farmer_id"], "no_show", -10, l["code"])
-            m.alert(f"{l['code']}: farmer not at pickup point. Counted as a no-show after a YES vote.")
-            m.send(ph, f"{l['code']} marked missing.")
+            who = (m.participant(l["farmer_id"]) or {}).get("name", "the farmer")
+            m.alert(f"{who} was not at the pickup point ({l['code']}). Counted as a no-show after saying yes.")
+            m.send(ph, "Noted, that farmer was not there. Go on to the next stop.")
         return
     if it.intent == "delivered":
         j = m.db.one("SELECT * FROM truck_jobs WHERE code=?", (f["job"],))
         if j and j["driver_id"] == p["id"]:
             m.db.x("UPDATE truck_jobs SET status='delivered' WHERE id=?", (j["id"],))
             m.rep(p["id"], "delivered", 3, j["code"])
-            m.send(ph, f"{j['code']} delivered. Thank you. Payment {money(j['price'])} follows.")
+            m.send(ph, f"Delivered - thank you! Your payment of {money(j['price'])} follows.")
+        return
+    if it.intent == "problem":
+        j = my_job(m, p, ("awarded", "accepted", "picking"))
+        m.alert(f"Driver {p['name']} reports a problem{' on ' + pickup_day(m, j).strftime('%A') + chr(39) + 's pickup' if j else ''}: "
+                f"\u201c{text[:160]}\u201d. Call the driver.", "critical")
+        m.send(ph, "Thanks for telling me. The Dure officer will call you. Stay safe.")
+        return
+    if it.intent == "decline":
+        j = my_job(m, p, ("awarded",))
+        if j:
+            m.db.x("UPDATE truck_jobs SET accept_deadline=? WHERE id=?", (m.nows(), j["id"]))   # passes to the next driver at once
+            m.send(ph, "OK, no problem. I'll offer it to another driver.")
+        else:
+            m.send(ph, "OK, noted.")
         return
     if it.intent == "paid":
         l = m.lot(f["lot"])
@@ -202,24 +274,29 @@ def handle_driver(m, p: dict, it) -> None:
             m.report_cash(s["id"])
             m.send(ph, f"Cash payment for {l['code']} noted; waiting for the farmer to confirm.")
         return
-    m.send(ph, "Not understood. Reply HELP for driver commands.")
+    m.send(ph, "Sorry, I didn't get that. Reply with your price to bid, 'yes' to take a job you won, "
+               "'picked 3 bags code 4821' at each farm, or 'delivered'.")
 
 
 def send_pickup_list(m, code: str) -> None:
     j = m.db.one("SELECT * FROM truck_jobs WHERE code=?", (code,))
     stops = json.loads(j["stops"])
     day = pickup_day(m, j)
-    lines = [f"{code} pickup list {day:%a} {m.s.schedule.pickup_window}:"]
+    lines = [f"Your pickup list for {day:%A} {m.s.schedule.pickup_window}:"]
+    n, order = 0, []
     for i, s in enumerate(stops, 1):
         parts = []
         for c in s["lots"]:
             l = m.lot(c)
             if l["status"] == "yes":
-                parts.append(f"{c} {l['bags']}bags code {l['pickup_code']}")
+                n += 1
+                order.append(c)
+                parts.append(f"- farmer {n}: {l['bags']} bag{'s' if l['bags'] != 1 else ''}")   # no names: privacy
         if parts:
             lines.append(f"{i}) {s['point']}:")
             lines.extend(parts)
-    lines.append("Check the code with each farmer. Report PICKED <lot> <bags>, then DELIVERED " + code)
+    lines.append("Each farmer shows you a 4-digit pickup code. Text 'picked <bags> code <code>' at each farm and 'delivered' at the end.")
+    m.db.set_flag(f"pickup_list:{code}", order, m.nows())     # 'farmer 3' in the driver's replies means order[2]
     m.send_to(j["driver_id"], "\n".join(lines))
     for s in stops:
         for c in s["lots"]:
@@ -265,11 +342,13 @@ def award(m, code: str, driver_id: int, price: float) -> None:
            (driver_id, price, iso(deadline), j["id"]))
     stops = json.loads(j["stops"])
     areas = ", ".join(sorted({s["point"] for s in stops})[:3])
-    m.send_to(driver_id, f"You won {code} at {money(price)}: {pickup_day(m, j):%a} {m.s.schedule.pickup_window}, "
-                         f"{len(stops)} stops ({areas}), about {j['total_kg']:,.0f} kg to the intake point. "
-                         f"Reply ACCEPT {code} within {m.s.schedule.accept_minutes} min.")
+    m.send_to(driver_id, f"Good news: the job is yours at {money(price)} - {job_words(m, j)}, {m.s.schedule.pickup_window}. "
+                         f"Reply 'yes' and your PIN within {m.s.schedule.accept_minutes} min to take it.")
+    d = m.participant(driver_id)
+    if d:
+        m.set_convo(d["phone"], {"job": code})
     for b in m.db.q("SELECT DISTINCT driver_id FROM truck_bids WHERE job_id=? AND driver_id<>?", (j["id"], driver_id)):
-        m.send_to(b["driver_id"], f"{code} went to another driver. Thank you for bidding.")
+        m.send_to(b["driver_id"], f"Thanks for your price. {pickup_day(m, j):%A}'s job went to another driver this time.")
 
 
 def tick(m) -> None:

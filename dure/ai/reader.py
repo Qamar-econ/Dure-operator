@@ -274,6 +274,27 @@ class RuleReader:
         m = re.match(r"paid\s+(s-?\d+)", low)
         if m:
             return Intent("paid", {"lot": _lot(m.group(1))})
+        # natural replies (the pickup code is the 4 digits the farmer shows; a job is the one Dure last sent)
+        code = re.search(r"\b(\d{4})\b", low)
+        bags = re.search(r"\b(\d{1,2})\s*(?:bags?|sacks?)\b", low)
+        if re.search(r"\b(picked|loaded|collected|got|picked up|took)\b", low) and (code or bags):
+            return Intent("picked", {"bags": int(bags.group(1)) if bags else None}, 0.9, "rules")
+        if re.search(r"\b(not there|wasn'?t there|was not there|didn'?t come|did not come|nobody|no one|absent|no coffee|missing)\b", low):
+            return Intent("missing", {}, 0.9, "rules")
+        if re.search(r"\b(delivered|arrived|unloaded|all done|dropped off)\b", low):
+            return Intent("delivered", {}, 0.9, "rules")
+        if re.search(r"\b(broke|broken down|flat tyre|flat tire|landslide|blocked|flood|cannot drive|can'?t drive|no fuel|accident)\b", low):
+            return Intent("problem", {}, 0.9, "rules")
+        if re.fullmatch(r"\s*(yes|ok|okay|accept|accepted|i take it|yes i take (it|the job)|deal|sure)\W*", low):
+            return Intent("accept", {}, 0.9, "rules")
+        if re.fullmatch(r"\s*(no|decline|not this time|sorry,? busy|i can'?t)\W*", low):
+            return Intent("decline", {}, 0.9, "rules")
+        money_word = re.search(r"\$|\busd\b|dollar|\bprice\b|\bbid\b|\bkwacha\b|\bk\s?\d", low)
+        m = re.search(r"(?:\$\s*|usd\s*|k\s?)?(\d{2,5}(?:\.\d+)?)\s*(?:usd|dollars?|\$|kwacha)?", low)
+        if m and money_word and not re.search(r"\b(bags?|sacks?|kg|code)\b", low):
+            return Intent("tbid", {"price": float(m.group(1))}, 0.85, "rules")
+        if m and not code and re.fullmatch(r"[\s\w$.,']*", low) and not re.search(r"\b(bags?|sacks?|kg)\b", low):
+            return Intent("tbid", {"price": float(m.group(1))}, 0.8, "rules")
         return Intent("unknown", confidence=0.0)
 
 

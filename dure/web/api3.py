@@ -11,6 +11,8 @@ from pathlib import Path
 
 from fastapi import Depends, HTTPException
 from fastapi.responses import FileResponse, Response
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from ..clock import iso, parse
@@ -25,9 +27,125 @@ class External(BaseModel):
 EXTERNAL_OK = re.compile(r"^https://(calendar\.google\.com/calendar/(render|r/eventedit)\?|www\.google\.com/calendar/render\?)[\w%&=.+\-:/]*$")
 
 
+STEP_KEYS = ("intake_open", "intake_close", "bidding_open", "round1_close", "round2_close", "vote_close", "tender_close", "pickup")
+WHEN = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}$")
+
+
+class PlanIn(BaseModel):
+    crop: str = Field(pattern=r"^[a-z]{2,20}$")
+    preset: Literal["week", "two_weeks", "short", "custom"] = "week"
+    times: dict[str, str]
+    repeat_weeks: int = Field(0, ge=0, le=8)
+    count: int = Field(1, ge=1, le=12)
+    note: str = Field("", max_length=200)
+
+
+def clean_times(t: dict) -> dict:
+    if set(t) != set(STEP_KEYS) or not all(isinstance(v, str) and WHEN.match(v) for v in t.values()):
+        raise HTTPException(400, "every step needs a date and time")
+    out = {k: t[k].replace("T", " ") for k in STEP_KEYS}
+    try:
+        for v in out.values():
+            parse(v)
+    except (ValueError, TypeError):
+        raise HTTPException(400, "a date is not valid")
+    return out
+
+
 def register(app, ctx: dict) -> None:
     rt, session, audit = ctx["rt"], ctx["session"], ctx["audit"]
     db, m, op = rt.db, rt.market, rt.operator
+
+    # ---------------------------------------------------------------- where the cycle is, and what to show for it
+    STEPS = [("offers", "Offers"), ("review", "Plan review"), ("auction", "Auction"), ("decide", "Farmers decide"),
+             ("pickup", "Pickup"), ("pay", "Payments")]
+
+    def stage_view(w: dict) -> dict:
+        """The step the market is in, with the numbers that step is about (the Overview changes with it)."""
+        from ..pricing import estimate
+        live = db.one("SELECT * FROM auctions WHERE week_id=? AND status<>'done' ORDER BY (kind='main') DESC, id DESC LIMIT 1", (w["id"],))
+        ph = w["phase"]
+        if live and live["status"] == "planned":
+            st = "review"
+        elif live and live["status"] in ("round1", "round2"):
+            st = "auction"
+        elif live and live["status"] in ("confirm", "vote", "held"):
+            st = "decide"
+        elif ph in ("tender", "pickup"):
+            st = "pickup"
+        elif ph == "settle":
+            st = "pay"
+        elif ph in ("intake", "auction"):
+            st = "offers" if ph == "intake" else "review"
+        else:
+            st = "idle"
+        out = {"stage": st, "steps": [{"key": k, "name": n} for k, n in STEPS]}
+        est = (estimate(m).get("grades") or {})
+        base = {b: (est.get(b[-1]) or est.get("B") or {}).get("price") if b.startswith("premium-") else (est.get("B") or {}).get("price")
+                for b in ("premium-A", "premium-B", "premium-C", "blended")}
+        au = live or db.one("SELECT * FROM auctions WHERE week_id=? ORDER BY (kind='main') DESC, id DESC LIMIT 1", (w["id"],))
+        if au:
+            plan = json.loads(au["plan"] or "{}")
+            res = json.loads(au["result"] or "{}")
+            lots = db.q("SELECT * FROM lots WHERE auction_id=?", (au["id"],))
+            books = {}
+            for l in lots:
+                books.setdefault(m.book_of(l), 0)
+                books[m.book_of(l)] += l["kg"]
+            rows = []
+            for b, kg in sorted(books.items()):
+                bids = db.q("SELECT buyer_id, price, created_at FROM bids WHERE auction_id=? AND book=? ORDER BY id", (au["id"], b))
+                best, path = None, []
+                for x in bids:
+                    if best is None or x["price"] > best:
+                        best = x["price"]
+                        path.append({"t": x["created_at"], "v": best})
+                r = res.get(b) if isinstance(res.get(b), dict) else {}
+                rows.append({"book": b, "name": m.book_words(b), "kg": kg, "open": ((plan.get("start") or {}).get(b) or {}).get("price"),
+                             "fair": ((plan.get("start") or {}).get(b) or {}).get("fair"), "baseline": base.get(b),
+                             "best": best, "bidders": len({x["buyer_id"] for x in bids}), "bids": len(bids), "path": path,
+                             "price": r.get("price"), "sold_kg": r.get("sold_kg"), "held": r.get("held"), "rejected": r.get("rejected")})
+            out["auction"] = {"id": au["id"], "label": m.sale_words(au), "kind": au["kind"], "status": au["status"],
+                              "opens_at": au["opens_at"], "round1_close": au["round1_close"], "round2_close": au["round2_close"],
+                              "confirm_close": au["confirm_close"], "books": rows,
+                              "approval": db.val("SELECT id FROM approvals WHERE status='pending' AND action='approve_auction_plan'")}
+            cnt = {}
+            for l in lots:
+                k = {"priced": "waiting", "yes": "yes", "picked": "yes", "inspected": "yes", "settled": "yes", "no": "no"}.get(l["status"])
+                if k:
+                    c = cnt.setdefault(k, {"n": 0, "kg": 0})
+                    c["n"] += 1; c["kg"] += l["kg"]
+            vc = (res.get("_pricing") or {}).get("vote_close")
+            out["votes"] = {"counts": cnt, "vote_close": vc}
+        if st in ("pickup", "pay", "decide"):
+            jobs = []
+            for j in db.q("SELECT * FROM truck_jobs WHERE week_id=? ORDER BY id", (w["id"],)):
+                codes = [c for s_ in json.loads(j["stops"]) for c in s_["lots"]]
+                ls = [m.lot(c) for c in codes]
+                ls = [l for l in ls if l]
+                due = [l for l in ls if l["status"] in ("yes", "picked", "inspected", "settled")]
+                got = [l for l in due if l["status"] in ("picked", "inspected", "settled")]
+                drv = m.participant(j["driver_id"]) if j["driver_id"] else None
+                jobs.append({"code": j["code"], "status": j["status"], "driver": drv["name"] if drv else None,
+                             "stops": len(json.loads(j["stops"])), "lots": len(due), "picked": len(got),
+                             "kg": sum(l["kg"] for l in due), "kg_picked": sum(l["kg"] for l in got), "price": j["price"]})
+            out["jobs"] = jobs
+            pipe = {k: db.val(f"SELECT COALESCE(SUM(kg),0) FROM lots WHERE week_id=? AND status IN ({v})", (w["id"],))
+                    for k, v in (("sold", "'yes','picked','inspected','settled'"), ("picked", "'picked','inspected','settled'"),
+                                 ("checked", "'inspected','settled'"), ("paid", "'settled'"))}
+            out["pipeline"] = pipe
+        pays = {r["status"]: r for r in db.q("SELECT status, COUNT(*) n, COALESCE(SUM(amount),0) amt FROM settlements "
+                                              "WHERE week_id=? GROUP BY status", (w["id"],))}
+        out["payments"] = {k: {"n": v["n"], "amount": round(v["amt"], 2)} for k, v in pays.items()}
+        if st == "idle":
+            nxt = db.one("SELECT * FROM weeks WHERE phase='planned' ORDER BY anchor LIMIT 1")
+            out["next"] = {"label": nxt["label"], "crop": nxt["crop"], "times": json.loads(nxt["times"])} if nxt and nxt["times"] else None
+            last = db.one("SELECT w.label, COALESCE(SUM(s.kg),0) kg, COALESCE(SUM(s.amount),0) amt, COUNT(DISTINCT s.farmer_id) farmers "
+                          "FROM weeks w LEFT JOIN settlements s ON s.week_id=w.id WHERE w.phase='closed' AND w.id IN "
+                          "(SELECT week_id FROM settlements) GROUP BY w.id ORDER BY w.id DESC LIMIT 1")
+            out["last"] = last
+            out["needs_plan"] = m.planning() and not out["next"]
+        return out
 
     # ---------------------------------------------------------------- the Overview (one screen)
     def intraday(week_id: int, anchor, until) -> list[dict]:
@@ -100,16 +218,30 @@ def register(app, ctx: dict) -> None:
             brief.append(f"{n_tasks} alert{'s' if n_tasks != 1 else ''} wait{'s' if n_tasks == 1 else ''} for you.")
         if db.flag("rain_forecast"):
             brief.append("Heavy rain is likely within 48 h: farmers with coffee on offer get storage advice.")
+        if m.planning() and ph == "closed":
+            nxt = db.one("SELECT * FROM weeks WHERE phase='planned' ORDER BY anchor LIMIT 1")
+            brief = ["No cycle is running."] + ([f"Next: {nxt['label']} offers open {views_when(m, parse(json.loads(nxt['times'])['intake_open']))}."]
+                                               if nxt and nxt["times"] else ["Plan the next cycle on the Plan page."])
+            if n_tasks:
+                brief.append(f"{n_tasks} alert{'s' if n_tasks != 1 else ''} wait{'s' if n_tasks == 1 else ''} for you.")
         return {"now": m.nows(), "week": w["label"], "phase": ph, "brief": brief, "calendar": cal,
                 "kpi": {"offered": round(offered), "offered_last_same_time": same_time_last, "farms": farms,
                         "asked": round(demand), "buyers": buyers, "owed": round(owed, 2), "escrow": round(held, 2),
-                        "paid_week": round(paid_week, 2)},
+                        "paid_week": round(paid_week, 2),
+                        "farmers_total": db.val("SELECT COUNT(*) FROM participants WHERE role='farmer' AND active=1"),
+                        "buyers_total": db.val("SELECT COUNT(*) FROM participants WHERE role='buyer' AND active=1"),
+                        "new_farms": db.val("SELECT COUNT(DISTINCT l.farmer_id) FROM lots l WHERE l.week_id=? AND NOT EXISTS "
+                                            "(SELECT 1 FROM lots o WHERE o.farmer_id=l.farmer_id AND o.week_id<?)", (w["id"], w["id"])),
+                        "by_buyer": [dict(r) for r in db.q(
+                            "SELECT p.name, SUM(d.kg) kg FROM demand d JOIN participants p ON p.id=d.buyer_id "
+                            "WHERE d.week_id=? AND d.kg>0 GROUP BY d.buyer_id ORDER BY kg DESC", (w["id"],))],
+                        "owed_farmers": db.val("SELECT COUNT(DISTINCT farmer_id) FROM settlements WHERE status<>'paid'")},
                 "series": {"this": cur_series, "last": last_series},
                 "grades": by_grade, "price": {g: e for g, e in (est.get("grades") or {}).items()},
                 "tasks": tasks, "n_tasks": n_tasks, "feed": feed, "weather": db.flag("weather"),
                 "problems": db.q("SELECT id, level, text, created_at FROM alerts WHERE seen=0 AND level IN ('critical','warn') "
                                  "ORDER BY CASE level WHEN 'critical' THEN 0 ELSE 1 END, id DESC LIMIT 4"),
-                "rain": bool(db.flag("rain_forecast"))}
+                "rain": bool(db.flag("rain_forecast")), "stage": stage_view(w)}
 
     def views_when(m_, t_):
         from ..talk import when
@@ -170,6 +302,56 @@ def register(app, ctx: dict) -> None:
         import webbrowser
         webbrowser.open(body.url)
         audit(s["username"], "open_external", {"host": "calendar.google.com"})
+        return {"ok": True}
+
+    # ---------------------------------------------------------------- Plan: future cycles
+    from .. import planning
+    write_lock = ctx["write_lock"]
+
+    @app.get("/api/plan")
+    def plan(s=Depends(session)):
+        return {"now": m.nows(), "planning": m.planning(), "crops": planning.crops(m),
+                "presets": {k: {"label": v["label"], "about": v["about"]} for k, v in planning.PRESETS.items()},
+                "stages": [{"key": k, "name": n, "min_hours": g} for k, n, g in planning.STAGES],
+                "cycles": planning.cycles(m), "suggestion": planning.suggest(m),
+                "lay_outs": {k: planning.lay_out(k, planning.suggest(m)["start"]) for k in planning.PRESETS}}
+
+    @app.get("/api/plan/layout")
+    def plan_layout(preset: Literal["week", "two_weeks", "short"], start: str, s=Depends(session)):
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", start):
+            raise HTTPException(400, "start must be a date")
+        return planning.lay_out(preset, start)
+
+    @app.post("/api/plan/check")
+    def plan_check(body: PlanIn, s=Depends(session)):
+        return planning.check(m, body.crop, clean_times(body.times))
+
+    @app.post("/api/plan")
+    def plan_create(body: PlanIn, s=Depends(session), _l=Depends(write_lock)):
+        try:
+            ids = planning.create(m, body.crop, body.preset, clean_times(body.times), body.repeat_weeks, body.count,
+                                  body.note, s["username"])
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        audit(s["username"], "plan_cycles", {"ids": ids, "crop": body.crop, "preset": body.preset})
+        return {"ok": True, "ids": ids}
+
+    @app.post("/api/plan/{wid}")
+    def plan_update(wid: int, body: PlanIn, s=Depends(session), _l=Depends(write_lock)):
+        try:
+            planning.update(m, wid, clean_times(body.times), body.preset, body.note)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        audit(s["username"], "plan_change", {"id": wid})
+        return {"ok": True}
+
+    @app.post("/api/plan/{wid}/cancel")
+    def plan_cancel(wid: int, s=Depends(session), _l=Depends(write_lock)):
+        try:
+            planning.cancel(m, wid)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        audit(s["username"], "plan_cancel", {"id": wid})
         return {"ok": True}
 
     # ---------------------------------------------------------------- photos farmers sent

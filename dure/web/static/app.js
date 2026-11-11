@@ -162,7 +162,7 @@ function showAuth(setup, mode, simState) {
 }
 
 // ------------------------------------------------------------------ the shell
-const NAV = [["overview", "Overview"], ["deals", "Deals"], ["price", "Price"], ["registry", "Registry"], ["data", "Data"], ["money", "Money"], ["settings", "Settings"]];
+const NAV = [["overview", "Overview"], ["plan", "Plan"], ["deals", "Deals"], ["price", "Price"], ["registry", "Registry"], ["data", "Data"], ["money", "Money"], ["settings", "Settings"]];
 function readRoute() { ROUTE = (location.hash.replace(/^#\/?/, "") || "overview").split("/").filter(Boolean); if (ROUTE[0] === "today") ROUTE[0] = "overview"; if (ROUTE[0] === "people") ROUTE[0] = "registry"; }
 function go(...parts) { location.hash = "#/" + parts.join("/"); }
 window.addEventListener("hashchange", () => { readRoute(); render(true); });
@@ -1062,33 +1062,65 @@ const ROLES = [["farmer", "Sellers"], ["buyer", "Buyers"], ["driver", "Drivers"]
 async function PAGES_people(args) {
   const role = ROLES.find(r => r[0] === args[0]) ? args[0] : "farmer";
   const rows = await api("/api/people?role=" + role);
-  const q = el("input", { type: "search", placeholder: "Search by name, village, phone or code", style: "min-width:280px" });
+  const now = tOf(ST.now || new Date().toISOString());
+  const q = el("input", { type: "search", placeholder: "Search by name, village, phone or code", style: "min-width:260px" });
+  const repCol = [{ h: "Reputation", num: 1, k: r => r.reputation, f: r => repBar(r.reputation) },
+    { h: "6-week trend", num: 1, k: r => r.rep_change, f: r => repCell(r), csv: r => r.rep_change }];
   const cols = {
-    farmer: [{ h: "Name", f: r => el("span", {}, r.name, r.verified ? null : tag("needs check", "warn")) }, { h: "Code", f: r => r.code }, { h: "Village", f: r => r.village || "" },
-      { h: "Offers", num: 1, f: r => r.lots }, { h: "Sold", num: 1, f: r => r.sales }, { h: "Earned", num: 1, f: r => money(r.earned) },
-      { h: "Unpaid", num: 1, f: r => r.unpaid ? money(r.unpaid) : "" }, { h: "Reputation", num: 1, f: r => repBar(r.reputation) }, { h: "Last SMS", f: r => ago(r.last_message) }],
-    buyer: [{ h: "Name", f: r => r.name }, { h: "This week's demand", f: r => r.demand.length ? r.demand.map(x => `${x.grade} ${n0(x.kg)}kg${x.price ? " @" + money(x.price) : ""}`).join(", ") : "no answer" },
-      { h: "Bids", num: 1, f: r => r.bids }, { h: "Won", num: 1, f: r => kg(r.won_kg) }, { h: "Spend", num: 1, f: r => money(r.spend) },
-      { h: "Subscription", f: r => r.subscription_ok ? tag(r.subscription_until ? "paid to " + r.subscription_until.slice(0, 10) : "free", "good") : tag("unpaid", "bad") },
-      { h: "Reputation", num: 1, f: r => repBar(r.reputation) }, { h: "Last SMS", f: r => ago(r.last_message) }],
-    driver: [{ h: "Name", f: r => r.name }, { h: "Truck", f: r => r.profile ? r.profile.truck : "no profile" }, { h: "Capacity", num: 1, f: r => kg((r.profile || {}).capacity_kg || r.capacity_kg) },
-      { h: "Routes", wrap: 1, f: r => r.profile ? (r.profile.routes.length ? r.profile.routes.join(", ") : "all villages") : "" },
-      { h: "Rate", num: 1, f: r => r.profile ? money(r.profile.rate_per_kg) + "/kg" : "" }, { h: "Jobs", num: 1, f: r => r.jobs }, { h: "Earned", num: 1, f: r => money(r.earned) },
-      { h: "Reputation", num: 1, f: r => repBar(r.reputation) }],
-    inspector: [{ h: "Name", f: r => r.name }, { h: "Phone", f: r => fmtPhone(r.phone) }, { h: "Last SMS", f: r => ago(r.last_message) }],
+    farmer: [{ h: "Name", k: r => r.name, csv: r => r.name, f: r => el("span", {}, r.name, r.verified ? null : tag("needs check", "warn"), r.suspended_until && tOf(r.suspended_until) > now ? tag("paused", "bad") : null) },
+      { h: "Code", k: r => r.code, f: r => r.code }, { h: "Village", k: r => r.village, f: r => r.village || "" },
+      { h: "Offers", num: 1, k: r => r.lots, f: r => r.lots }, { h: "Sold", num: 1, k: r => r.sales, f: r => r.sales }, { h: "Earned", num: 1, k: r => r.earned, f: r => money(r.earned) },
+      { h: "Unpaid", num: 1, k: r => r.unpaid, f: r => r.unpaid ? money(r.unpaid) : "" },
+      { h: "Grade kept", num: 1, k: r => r.grade_match, f: r => r.grade_match === null ? el("span", { class: "muted" }, "-") : el("span", { "data-tip": "Share of checked lots whose grade matched what the farmer said" }, r.grade_match + "%") },
+      ...repCol, { h: "Last SMS", k: r => r.last_message ? tOf(r.last_message) : null, csv: r => r.last_message, f: r => ago(r.last_message) },
+      { h: "Phone", k: null, csv: r => r.phone, f: null }],
+    buyer: [{ h: "Name", k: r => r.name, f: r => r.name }, { h: "This week's demand", k: r => r.demand.reduce((a, x) => a + x.kg, 0) || null, csv: r => r.demand.map(x => `${x.grade} ${x.kg}kg ${x.price || ""}`).join("; "),
+      f: r => r.demand.length ? r.demand.map(x => `${x.grade === "any" ? "any" : x.grade} ${n0(x.kg)} kg${x.price ? " ≤" + money(x.price) : ""}`).join(", ") : el("span", { class: "muted" }, "no answer") },
+      { h: "Bids", num: 1, k: r => r.bids, f: r => r.bids }, { h: "Won", num: 1, k: r => r.won_kg, f: r => kg(r.won_kg) }, { h: "Avg price", num: 1, k: r => r.avg_price, f: r => r.avg_price ? money(r.avg_price) : "-" },
+      { h: "Spend", num: 1, k: r => r.spend, f: r => money(r.spend) }, { h: "Lapsed", num: 1, k: r => r.lapsed, f: r => r.lapsed ? el("span", { class: "down" }, r.lapsed) : "" },
+      { h: "Subscription", k: r => r.subscription_ok ? 1 : 0, csv: r => r.subscription_ok ? (r.subscription_until || "free") : "unpaid", f: r => r.subscription_ok ? tag(r.subscription_until ? "paid to " + r.subscription_until.slice(0, 10) : "free", "good") : tag("unpaid", "bad") },
+      ...repCol, { h: "Last SMS", k: r => r.last_message ? tOf(r.last_message) : null, csv: r => r.last_message, f: r => ago(r.last_message) }, { h: "Phone", k: null, csv: r => r.phone, f: null }],
+    driver: [{ h: "Name", k: r => r.name, f: r => r.name }, { h: "Truck", k: r => r.profile ? r.profile.truck : null, f: r => r.profile ? r.profile.truck : el("span", { class: "muted" }, "no profile") },
+      { h: "Capacity", num: 1, k: r => (r.profile || {}).capacity_kg || r.capacity_kg, f: r => kg((r.profile || {}).capacity_kg || r.capacity_kg) },
+      { h: "Routes", wrap: 1, k: r => r.profile ? r.profile.routes.join(", ") : null, f: r => r.profile ? (r.profile.routes.length ? r.profile.routes.join(", ") : "all villages") : "" },
+      { h: "Rate", num: 1, k: r => r.profile ? r.profile.rate_per_kg : null, f: r => r.profile ? money(r.profile.rate_per_kg) + "/kg" : "" }, { h: "Jobs", num: 1, k: r => r.jobs, f: r => r.jobs },
+      { h: "Delivered", num: 1, k: r => r.delivered, f: r => r.delivered }, { h: "Earned", num: 1, k: r => r.earned, f: r => money(r.earned) }, ...repCol, { h: "Phone", k: null, csv: r => r.phone, f: null }],
+    inspector: [{ h: "Name", k: r => r.name, f: r => r.name }, { h: "Phone", k: r => r.phone, f: r => fmtPhone(r.phone) }, { h: "Last SMS", k: r => r.last_message ? tOf(r.last_message) : null, f: r => ago(r.last_message) }],
   }[role];
-  const holder = el("div");
-  const draw = () => { const t = q.value.trim().toLowerCase();
-    holder.replaceChildren(table(cols, rows.filter(r => !t || [r.name, r.village, r.phone, r.code].some(x => x && String(x).toLowerCase().includes(t))),
-      { click: r => openPerson(r.id), max: 640, empty: "No one matches." })); };
-  q.oninput = draw; draw();
+  const shown = cols.filter(c => c.f);
+  const FILTERS = {
+    farmer: [["all", "All", () => true], ["selling", "Selling now", r => r.open > 0], ["check", "Needs check", r => !r.verified], ["unpaid", "Unpaid", r => r.unpaid > 0],
+      ["falling", "Reputation falling", r => r.rep_change < -0.5], ["low", "Below 50", r => r.reputation < 50], ["premium", "Premium pool (70+)", r => r.reputation >= 70],
+      ["quiet", "Quiet 3+ weeks", r => !r.last_offer || now - tOf(r.last_offer) > 21 * DAY], ["paused", "Paused", r => r.suspended_until && tOf(r.suspended_until) > now], ["inactive", "Deactivated", r => !r.active]],
+    buyer: [["all", "All", () => true], ["noanswer", "No answer this week", r => !r.demand.length], ["sub", "Subscription unpaid", r => !r.subscription_ok],
+      ["lapsed", "Missed a confirmation", r => r.lapsed > 0], ["falling", "Reputation falling", r => r.rep_change < -0.5], ["inactive", "Deactivated", r => !r.active]],
+    driver: [["all", "All", () => true], ["noprof", "No truck profile", r => !r.profile], ["falling", "Reputation falling", r => r.rep_change < -0.5], ["inactive", "Deactivated", r => !r.active]],
+    inspector: [["all", "All", () => true]],
+  }[role];
+  let fk = (() => { try { return sessionStorage.getItem("dure-filter-" + role) || "all"; } catch (e) { return "all"; } })();
+  if (!FILTERS.find(f => f[0] === fk)) fk = "all";
+  const villages = role === "farmer" ? [...new Set(rows.map(r => r.village).filter(Boolean))].sort() : [];
+  const vsel = villages.length ? el("select", { "aria-label": "Village" }, el("option", { value: "" }, "All villages"), villages.map(v => el("option", { value: v }, v))) : null;
+  const chips = el("div", { class: "fchips", role: "group", "aria-label": "Quick filters" });
+  const holder = el("div"), count = el("span", { class: "muted small" });
+  let current = rows;
+  const pick = () => { const t = q.value.trim().toLowerCase(), f = FILTERS.find(x => x[0] === fk)[2], v = vsel ? vsel.value : "";
+    current = rows.filter(r => f(r) && (!v || r.village === v) && (!t || [r.name, r.village, r.phone, r.code].some(x => x && String(x).toLowerCase().includes(t))));
+    chips.replaceChildren(...FILTERS.map(([k, l, fn]) => { const n = rows.filter(fn).length;
+      return k !== "all" && !n ? null : el("button", { class: "fchip" + (k === fk ? " on" : ""), "aria-pressed": String(k === fk),
+        onclick: () => { fk = k; try { sessionStorage.setItem("dure-filter-" + role, k); } catch (e) { } pick(); } }, l, el("span", {}, n)); }).filter(Boolean));
+    count.textContent = `${current.length} of ${rows.length}`;
+    holder.replaceChildren(sortTable(shown, current, { id: "people-" + role, click: r => openPerson(r.id), max: 640, empty: "No one matches.", sort: { h: "Name", dir: "asc" } })); };
+  q.oninput = pick; if (vsel) vsel.onchange = pick; pick();
   if (args[1]) setTimeout(() => openPerson(+args[1]), 0);
+  const exp = el("button", { class: "ghost", onclick: () => csvDownload(`dure-${role}s-${(ST.now || "").slice(0, 10)}.csv`, cols, current), "data-tip": "Download the people shown as a spreadsheet (CSV)" }, "Export CSV");
   return el("div", { class: "page" },
     el("div", { class: "row", style: "justify-content:space-between" },
       el("div", { class: "seg", role: "group" }, ROLES.map(([k, l]) => el("button", { "aria-pressed": String(k === role), onclick: () => go("registry", k) }, l))),
-      el("div", { class: "row" }, q, el("button", { class: "primary", onclick: () => addPerson(role) }, role === "farmer" ? "Register a farmer" : "Add " + ROLES.find(r => r[0] === role)[1].toLowerCase().slice(0, -1)))),
-    el("div", { class: "small muted" }, role === "farmer" ? "Farmers who sign up by SMS are marked 'needs check' until you approve them. Each farmer gets a selling code they can use from any phone." :
-      role === "buyer" ? "Buyers answer the demand survey by SMS (e.g. 'A 2000kg 2.90, B 1000kg 2.50') and bid with their PIN." :
+      el("div", { class: "row" }, q, vsel, exp, el("button", { class: "primary", onclick: () => addPerson(role) }, role === "farmer" ? "Register a farmer" : "Add " + ROLES.find(r => r[0] === role)[1].toLowerCase().slice(0, -1)))),
+    el("div", { class: "row", style: "justify-content:space-between;align-items:center" }, chips, count),
+    el("div", { class: "small muted" }, role === "farmer" ? "Farmers who sign up by SMS are marked 'needs check' until you approve them. Click a heading to sort; click a farmer for their history and reputation." :
+      role === "buyer" ? "Buyers tell Dure what they need in their own words (e.g. 'grade A, 2 tonnes, up to 2.90') and bid with their PIN." :
         role === "driver" ? "Dure books trucks from this list: capacity, routes, rate and days. Drivers who don't answer in 30 minutes are replaced." : ""),
     holder);
 }
@@ -1141,7 +1173,7 @@ async function openPerson(pid) {
       el("div", {}, el("h2", {}, p.name), el("div", { class: "muted" }, [cap(p.role), p.code, p.village, fmtPhone(p.phone)].filter(Boolean).join(", ")),
         p.verified === false ? tag("registered by SMS: needs your check", "warn") : null)),
     actions, d.tasks.length ? el("div", { class: "stack" }, d.tasks.map(t => taskCard(t, true))) : null,
-    el("div", { class: "facts" }, facts), d.reputation_events.length > 1 ? panel("Reputation over time", "", repChart(d.reputation_events, p.reputation)) : null,
+    el("div", { class: "facts" }, facts), repPanel(d.reputation_events, p.reputation),
     hist), chat), () => chat._stop());
 }
 function repChart(ev, cur) {
@@ -1461,5 +1493,5 @@ async function setSafety() {
     panel("Who changed what", "", table([{ h: "Time", f: r => r.created_at }, { h: "User", f: r => r.username }, { h: "Action", f: r => words(r.action) }, { h: "Detail", wrap: 1, f: r => r.detail }], a.rows, { max: 480 })));
 }
 
-const PAGES = { overview: PAGES_overview, today: PAGES_overview, deals: PAGES_deals, price: PAGES_price, registry: PAGES_people, people: PAGES_people, data: PAGES_registry, money: PAGES_money, settings: PAGES_settings };
+const PAGES = { plan: PAGES_plan, overview: PAGES_overview, today: PAGES_overview, deals: PAGES_deals, price: PAGES_price, registry: PAGES_people, people: PAGES_people, data: PAGES_registry, money: PAGES_money, settings: PAGES_settings };
 boot();
