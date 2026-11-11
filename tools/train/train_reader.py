@@ -17,8 +17,12 @@ import torch
 from peft import LoraConfig, PeftModel, get_peft_model
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-BS, MB, LR, EPOCHS = 8, 4, 2e-4, 1.0
+BS, MB, LR, EPOCHS = 8, 2, 2e-4, 1.0
 N = int(os.environ.get("DURE_TRAIN_N", "3600"))
+# fp32 on CPU: bf16 has no native support on the runners' CPUs and was ~50x slower (one step took 2.4 h)
+DTYPE = {"float32": torch.float32, "bfloat16": torch.bfloat16}[os.environ.get("DURE_DTYPE", "float32")]
+# shard "i/k": this runner trains on every k-th example from i; the k adapters are averaged at the end
+SHARD = tuple(int(x) for x in os.environ.get("DURE_SHARD", "0/1").split("/"))
 
 
 def llama_prompt(system: str, user: str) -> str:
@@ -31,19 +35,19 @@ def llama_prompt(system: str, user: str) -> str:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("base"); ap.add_argument("data"); ap.add_argument("state")
+    ap.add_argument("base"); ap.add_argument("data"); ap.add_argument("state"); ap.add_argument("more", nargs="*")
     ap.add_argument("--minutes", type=float, default=320)
     ap.add_argument("--merge", action="store_true")
     a = ap.parse_args()
     torch.set_num_threads(os.cpu_count() or 4)
     if a.merge:
-        return merge(a.base, a.data, a.state)      # --merge BASE STATE OUT
+        return merge(a.base, a.data, [a.state] + a.more)      # --merge BASE OUT STATE [STATE ...]
     t_end = time.time() + a.minutes * 60
     os.makedirs(a.state, exist_ok=True)
     if os.path.exists(os.path.join(a.state, "done")):
         print("already done"); return
     tok = AutoTokenizer.from_pretrained(a.base)
-    model = AutoModelForCausalLM.from_pretrained(a.base, dtype=torch.bfloat16)
+    model = AutoModelForCausalLM.from_pretrained(a.base, dtype=DTYPE, low_cpu_mem_usage=True)
     model.config.use_cache = False          # SMS are short (under 100 tokens): no gradient checkpointing needed
     ad = os.path.join(a.state, "adapter")
     if os.path.exists(os.path.join(ad, "adapter_config.json")):
@@ -57,6 +61,7 @@ def main():
     model.print_trainable_parameters()
 
     rows = [json.loads(l) for l in open(a.data, encoding="utf-8")][:N]
+    rows = rows[SHARD[0]::SHARD[1]]
 
     def enc(ex):
         m = ex["messages"]
@@ -101,23 +106,39 @@ def main():
         torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if p.requires_grad], 1.0)
         opt.step(); opt.zero_grad(); done_here += 1
         el = time.time() - t0
-        if step % 5 == 0 or step == steps - 1:
+        if step % 5 == 0 or step == steps - 1 or done_here <= 3:
             print(f"step {step + 1}/{steps} loss {tot:.4f} {el / done_here:.1f}s/step eta {el / done_here * (steps - step - 1) / 60:.0f} min", flush=True)
         if (step + 1) % 10 == 0:
             save(step + 1)
         if time.time() + 2 * el / done_here > t_end and step + 1 < steps:
-            save(step + 1); print("time box ended, saved at", step + 1); return
+            save(step + 1); print("time box ended, saved at", step + 1)
+            open(os.path.join(a.state, "partial"), "w").write(f"{step + 1}/{steps}")
+            return
     save(steps)
     open(os.path.join(a.state, "done"), "w").write("ok")
     print("training finished")
 
 
-def merge(base, state, out):
+def merge(base, out, states):
+    """Merge one adapter, or average several trained on different shards (their weight changes are added with
+    equal weights, so the result is the mean of the shards' updates)."""
     tok = AutoTokenizer.from_pretrained(base)
-    model = AutoModelForCausalLM.from_pretrained(base, dtype=torch.bfloat16)
-    model = PeftModel.from_pretrained(model, os.path.join(state, "adapter")).merge_and_unload()
+    model = AutoModelForCausalLM.from_pretrained(base, dtype=torch.float32, low_cpu_mem_usage=True)
+    states = [s for s in states if os.path.exists(os.path.join(s, "adapter", "adapter_config.json"))]
+    if not states:
+        raise SystemExit("no adapter found")
+    model = PeftModel.from_pretrained(model, os.path.join(states[0], "adapter"), adapter_name="s0")
+    for i, st in enumerate(states[1:], 1):
+        model.load_adapter(os.path.join(st, "adapter"), adapter_name=f"s{i}")
+    if len(states) > 1:
+        names = [f"s{i}" for i in range(len(states))]
+        model.add_weighted_adapter(names, [1.0 / len(names)] * len(names), "avg", combination_type="cat")
+        model.set_adapter("avg")
+        for n in names:
+            model.delete_adapter(n)
+    model = model.merge_and_unload().to(torch.bfloat16)
     model.save_pretrained(out, safe_serialization=True); tok.save_pretrained(out)
-    print("merged into", out)
+    print("merged", len(states), "adapter(s) into", out)
 
 
 if __name__ == "__main__":

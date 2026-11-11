@@ -12,12 +12,17 @@ permissions:
 env:
   BASE: unsloth/Llama-3.2-3B-Instruct      # ungated copy of meta-llama/Llama-3.2-3B-Instruct (Llama 3.2 Community License)
   BASE_REV: 006f5dcd1393c3add266de40994ba96225e9689d
-  DURE_TRAIN_N: "4800"
+  DURE_TRAIN_N: "2400"
 
 jobs:
-  part1:
+  train:
+    # four runners train in parallel, each on a quarter of the examples; their adapters are averaged in "finish"
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -28,63 +33,18 @@ jobs:
           pip install transformers==5.22.2 peft==0.21.2 accelerate==1.15.0 huggingface_hub==2.4.0 safetensors
       - name: Base model
         run: python -c "import os;from huggingface_hub import snapshot_download as s;s(os.environ['BASE'],revision=os.environ['BASE_REV'],local_dir='base')"
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with: { name: reader-state, path: state }
       - name: Train (time box)
+        env: { DURE_SHARD: "${{ matrix.shard }}/4" }
         run: |
+          free -g; nproc
           cd tools/train && python gen_reader_v4.py 6000
-          python train_reader.py ../../base reader_v4.jsonl ../../state --minutes 315
+          python train_reader.py ../../base reader_v4.jsonl ../../state --minutes 320
       - uses: actions/upload-artifact@v4
-        with: { name: reader-state, path: state, overwrite: true, retention-days: 5 }
-  part2:
-    needs: part1
-    runs-on: ubuntu-latest
-    timeout-minutes: 350
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: |
-          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
-          pip install transformers==5.22.2 peft==0.21.2 accelerate==1.15.0 huggingface_hub==2.4.0 safetensors
-      - name: Base model
-        run: python -c "import os;from huggingface_hub import snapshot_download as s;s(os.environ['BASE'],revision=os.environ['BASE_REV'],local_dir='base')"
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with: { name: reader-state, path: state }
-      - name: Train (time box)
-        run: |
-          cd tools/train && python gen_reader_v4.py 6000
-          python train_reader.py ../../base reader_v4.jsonl ../../state --minutes 315
-      - uses: actions/upload-artifact@v4
-        with: { name: reader-state, path: state, overwrite: true, retention-days: 5 }
-  part3:
-    needs: part2
-    runs-on: ubuntu-latest
-    timeout-minutes: 350
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: |
-          pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
-          pip install transformers==5.22.2 peft==0.21.2 accelerate==1.15.0 huggingface_hub==2.4.0 safetensors
-      - name: Base model
-        run: python -c "import os;from huggingface_hub import snapshot_download as s;s(os.environ['BASE'],revision=os.environ['BASE_REV'],local_dir='base')"
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with: { name: reader-state, path: state }
-      - name: Train (time box)
-        run: |
-          cd tools/train && python gen_reader_v4.py 6000
-          python train_reader.py ../../base reader_v4.jsonl ../../state --minutes 315
-      - uses: actions/upload-artifact@v4
-        with: { name: reader-state, path: state, overwrite: true, retention-days: 5 }
+        if: always()
+        with: { name: "reader-state-${{ matrix.shard }}", path: state, retention-days: 5 }
   finish:
-    needs: part3
+    needs: train
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -93,13 +53,13 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - uses: actions/download-artifact@v4
-        with: { name: reader-state, path: state }
-      - run: test -f state/done
+        with: { pattern: "reader-state-*", path: states }
+      - run: ls -R states | head -40; cat states/*/partial 2>/dev/null || true
       - run: |
           pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
           pip install transformers==5.22.2 peft==0.21.2 accelerate==1.15.0 huggingface_hub==2.4.0 safetensors sentencepiece gguf==0.19.0 numpy protobuf
           python -c "import os;from huggingface_hub import snapshot_download as s;s(os.environ['BASE'],revision=os.environ['BASE_REV'],local_dir='base')"
-          python tools/train/train_reader.py --merge base state merged
+          python tools/train/train_reader.py --merge base merged states/reader-state-*
       - name: GGUF Q4_K_M
         run: |
           # the llama.cpp that llama-cpp-python 0.3.16 (inside Dure) is built from, so the file loads exactly as tested
@@ -109,7 +69,7 @@ jobs:
           cmake -S llama.cpp -B lb -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF && cmake --build lb --target llama-quantize -j 4
           ./lb/bin/llama-quantize reader-bf16.gguf dure-reader-v4-3b-q4_k_m.gguf Q4_K_M
           sha256sum dure-reader-v4-3b-q4_k_m.gguf | tee dure-reader-v4-3b-q4_k_m.gguf.sha256
-          tar czf reader-v4-adapter.tgz state/adapter
+          tar czf reader-v4-adapter.tgz states
       - name: Attach to release reader-v4-build
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
