@@ -195,14 +195,28 @@ class Talk:
                     "The auction will set it; I'll text you the result.")
         g = self.grade_of(p)
         e = pr.get(g)
-        lines = [f"This week grade {gg} looks like about {money(pr[gg]['low'])}-{money(pr[gg]['high'])}/kg"
-                 for gg in GRADES if gg in pr]
-        mine = ""
         ls = self.open_lots(p)
-        if e and ls:
-            kg = ls[0]["kg"]
-            mine = f" For your {kgs(kg)} that would be roughly {money(e['low'] * kg)}-{money(e['high'] * kg)}."
-        return ("; ".join(lines) + "." + mine +
+        # a price is waiting for this farmer's YES or NO: compare it with Dure's estimate for that grade
+        waiting = next((l for l in ls if l["status"] == "priced" and l.get("offered_price")), None)
+        if waiting:
+            gw = self.grade_of(p, waiting)
+            ew, off = pr.get(gw), waiting["offered_price"]
+            if ew:
+                where = ("above" if off > ew["high"] else "inside" if off >= ew["low"] else "below")
+                return (f"Buyers offered {money(off)}/kg for {self.describe(waiting)}. Dure expected grade {gw} at about "
+                        f"{money(ew['low'])}-{money(ew['high'])}/kg this week, so the offer is {where} that range. "
+                        f"It is your choice: reply YES to sell or NO to keep the coffee.")
+        if e:
+            other = [f"grade {gg} {money(pr[gg]['low'])}-{money(pr[gg]['high'])}" for gg in GRADES if gg in pr and gg != g]
+            mine = ""
+            if ls:
+                kg = ls[0]["kg"]
+                mine = f" For your {kgs(kg)} that would be roughly {money(e['low'] * kg)}-{money(e['high'] * kg)}."
+            return (f"This week grade {g} looks like about {money(e['low'])}-{money(e['high'])}/kg." + mine +
+                    (f" Other grades: {', '.join(other)}." if other else "") +
+                    " That's Dure's estimate from recent auctions and what buyers told us; the auction sets the real price.")
+        lines = [f"grade {gg} about {money(pr[gg]['low'])}-{money(pr[gg]['high'])}/kg" for gg in GRADES if gg in pr]
+        return ("This week " + "; ".join(lines) + "." +
                 " That's Dure's estimate from recent auctions and what buyers told us; the auction sets the real price.")
 
     def a_price_why(self, p, text, seed):
