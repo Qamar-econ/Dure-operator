@@ -355,7 +355,47 @@ def misc_example():
                                                         "ok but", "wait", "la", "1234", "asdf"]), out("unclear")
 
 
-BUILDERS = [(offer_example, 26), (answer_kg_example, 6), (change_example, 7), (withdraw_example, 5), (yes_no_example, 9),
+def hard_example():
+    """Cases the first fine-tune got wrong: numbers inside complaints and questions are not offers, very short
+    selling messages are offers, coffee is coffee, and a price someone else pays is not the farmer's minimum."""
+    k, p = kg_val(), price_val()
+    mid = R.choice(["the middleman", "the trader", "a trader from gleno", "the man from dili", "my neighbour's buyer", "the collector"])
+    r = R.random()
+    if r < 0.18:
+        t = R.choice([f"{mid} pays {say_price(p)}, your price is too low", f"your price is bad, {mid} gives {say_price(p)}",
+                      f"why so cheap? {mid} offered {say_price(p)}", f"{mid} gives {say_price(p)} cash, you are cheating us",
+                      f"you said {say_price(p)} but paid less", f"promised {say_price(p)}, got much less, not fair"])
+        return "none", t, out("complaint", "price" if "paid" not in t and "got" not in t else "payment")
+    if r < 0.32:
+        t = R.choice(["selling coffee", "coffee for sale", "i sell coffee", "want to sell", "sell coffee pls", "coffee to sell here",
+                      "i have coffee", "my coffee is ready", "ready to sell", "coffee available", "i would like to sell"])
+        return "none", t, out("offer")
+    if r < 0.46:
+        t = R.choice([f"where is my {say_kg(k)} from last week", f"did the {say_kg(k)} i gave sell?", f"what happened with my {say_kg(k)}",
+                      f"is my {say_kg(k)} still waiting", f"my {say_kg(k)}, was it picked up?"])
+        return "none", t, out("question", "my_offer")
+    if r < 0.58:
+        t = R.choice([f"how much would {say_kg(k)} give me", f"what would i get for {say_kg(k)}", f"{say_kg(k)} is worth how much?",
+                      f"roughly what do i earn for {say_kg(k)}"])
+        return "none", t, out("question", "price_now")
+    if r < 0.70:
+        t = R.choice(["the sacks got wet, beans are dry", "rain came into the store room", "my coffee smells like smoke",
+                      "white powder on the parchment", "beans turned dark in the bag", "leaves have rust spots",
+                      "insects in the stored beans", "is it ok to dry on the road"])
+        return "none", t, out("question", "care")
+    if r < 0.80:
+        crop = R.choice(OTHER_CROP)
+        t = R.choice([f"do you take {crop}?", f"i have {say_kg(k)} of {crop}", f"can dure sell my {crop}", f"buying {crop} this week?"])
+        return "none", t, out("other_crop")
+    if r < 0.90:
+        t = R.choice(["is dure from the government", "who owns dure", "are you a company or an ngo", "is this a real service",
+                      "how did you get my number"])
+        return "none", t, out("question", "how_it_works")
+    t = R.choice([f"I have {say_kg(k)}. is it going to rain {R.choice(WHEN)}?", f"{say_kg(k)} ready, will it rain {R.choice(FUT)}?"])
+    return "none", t, out("offer", "weather", kg=k)
+
+
+BUILDERS = [(hard_example, 9), (offer_example, 26), (answer_kg_example, 6), (change_example, 7), (withdraw_example, 5), (yes_no_example, 9),
             (question_example, 30), (complaint_example, 7), (misc_example, 10)]
 
 
@@ -501,6 +541,13 @@ def make_roles(n_buyer: int, n_driver: int):
 if __name__ == "__main__":
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 6000
     rows = make(n) + make_roles(n // 6, n // 12)
+    # the hand-written test messages never appear in training (so the scores are honest)
+    import os
+    held = set()
+    for f in ("test_reader_v4.json", "test_reader_v4b.json", "test_reader_v4c.json"):
+        if os.path.exists(f):
+            held |= {t.lower().strip() for _, t, _ in json.load(open(f, encoding="utf-8"))}
+    rows = [r for r in rows if r["messages"][1]["content"].split("\n", 1)[1].lower().strip() not in held]
     R.shuffle(rows)
     with open("reader_v4.jsonl", "w", encoding="utf-8") as f:
         for r in rows:

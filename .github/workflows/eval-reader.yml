@@ -23,15 +23,16 @@ jobs:
           free -g; nproc
           pip install numpy huggingface_hub==2.4.0
           CMAKE_ARGS="-DGGML_NATIVE=ON" pip install llama-cpp-python==0.3.16
-      - name: Dure's fine-tuned reader (if built)
+      - name: Dure's fine-tuned readers (if built), on all three test sets
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           mkdir -p ft
-          gh release download reader-v4-build -R "$GITHUB_REPOSITORY" -p "dure-reader-v4-1b-q4_k_m.gguf*" -D ft || echo "no fine-tune yet"
+          gh release download reader-v4-build -R "$GITHUB_REPOSITORY" -p "dure-reader-v4-*-q4_k_m.gguf*" -D ft || echo "nothing built yet"
           ls -la ft
-          if [ -f ft/dure-reader-v4-1b-q4_k_m.gguf ]; then
-            (cd ft && sha256sum -c dure-reader-v4-1b-q4_k_m.gguf.sha256)
-            python tools/train/eval_reader_v4.py ft/dure-reader-v4-1b-q4_k_m.gguf | head -30
-            DURE_TEST=test_reader_v4b.json python tools/train/eval_reader_v4.py ft/dure-reader-v4-1b-q4_k_m.gguf | head -15
-            DURE_TEST=test_reader_v4b.json python tools/train/eval_reader_v4.py | head -3
-          fi
+          for T in test_reader_v4.json test_reader_v4b.json test_reader_v4c.json; do
+            echo "== $T"
+            DURE_TEST=$T python tools/train/eval_reader_v4.py | head -1
+            for M in ft/dure-reader-v4-3b-q4_k_m.gguf ft/dure-reader-v4-1b-q4_k_m.gguf; do
+              if [ -f "$M" ]; then echo "$M"; DURE_TEST=$T python tools/train/eval_reader_v4.py "$M" | head -25; fi
+            done
+          done
