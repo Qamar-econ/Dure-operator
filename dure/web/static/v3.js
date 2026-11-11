@@ -529,6 +529,9 @@ const PAGES_price = async function () {
   const fit = e.fit || {};
   const formula = el("div", { class: "card formula" },
     el("h3", {}, "How the baseline is worked out"),
+    p.formula ? el("div", { class: "fx-show sm" }, tex("P_g = " + p.formula.latex, true)) : null,
+    p.formula ? el("p", { class: "small muted" }, p.formula.custom ? "A custom formula set in Settings is in use. " : "Dure's standard formula. ",
+      el("a", { href: "#/settings/prices" }, p.formula.custom ? "See or change it" : "Change it or its weights in Settings")) : null,
     el("ol", { class: "fsteps" },
       el("li", {}, el("b", {}, "Grade ladder. "), `Grades are compared on one scale (grade B equivalent) using this market's grade weights: ` +
         Object.entries(e.weights || {}).map(([g, w]) => `${g} ${(w / (e.weights.B || 1)).toFixed(2)}`).join(", ") + "."),

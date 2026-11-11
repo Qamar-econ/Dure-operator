@@ -908,3 +908,4 @@ html[data-theme="dark"] .fx-track i.band, html[data-theme="dark"] .fx-leg i.band
 .gb { height: 13px; }
 .gb.ask { height: 13px; }
 .grow .gv span, .grow .gp span { white-space: nowrap; }
+.fx-show.sm { margin: 8px 0 4px; padding: 10px; } .fx-show.sm .katex { font-size: 17px; }
