@@ -163,8 +163,10 @@ class Market:
         # A very long text (a driver's pickup list) becomes several such messages, split between lines.
         chunks, cur = [], ""
         for line in to_gsm(text).strip().split("\n"):
-            while len(line) > 600:
-                chunks.append(line[:600]); line = line[600:]
+            while len(line) > 600:                  # split between words, never inside one
+                cut = line.rfind(" ", 0, 600)
+                cut = cut if cut > 400 else 600
+                chunks.append(line[:cut].rstrip()); line = line[cut:].lstrip()
             if cur and len(cur) + 1 + len(line) > 600:
                 chunks.append(cur); cur = line
             else:

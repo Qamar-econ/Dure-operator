@@ -215,7 +215,7 @@ class Talk:
         parts = []
         if e.get("last") and e.get("trend_pct") is not None:
             tr = e["trend_pct"]
-            move = "up" if tr >= 1.5 else "down" if tr <= -1.5 else "about the same as"
+            move = "up from" if tr >= 1.5 else "down from" if tr <= -1.5 else "about the same as"
             asked = ("up" if any(w in low for w in ("jump", "up", "rise", "rose", "high", "expensive")) else
                      "down" if any(w in low for w in ("drop", "down", "fell", "fall", "low", "cheap")) else None)
             fix = f"Actually, grade {g} is {move} last week. " if asked and asked != move.split()[0] and move != "about the same as" else ""

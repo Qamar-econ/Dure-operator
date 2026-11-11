@@ -57,7 +57,10 @@ def advise(text: str, rain_days: list[str] | None = None) -> str:
     else:
         order = ["wet", "mould", "smell", "trees", "ferment", "pick", "sort", "dry", "store"]
         hits.sort(key=lambda h: order.index(h[0]))
-        body = " ".join(t for _, t in hits[:2])
+        # one topic's advice, plus a second only when it adds something the first does not say
+        first = hits[0][1]
+        extra = [t for k, t in hits[1:2] if k not in ("ferment", "pick") or hits[0][0] not in ("smell", "ferment", "pick")]
+        body = " ".join([first] + extra)
     if rain_days and not any(k == "trees" for k, _ in hits[:1]):
         body += f" Rain is likely {', '.join(rain_days[:2])}, so keep drying coffee under cover."
     return body

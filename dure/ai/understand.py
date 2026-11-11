@@ -37,8 +37,9 @@ QWORD = re.compile(r"^\s*(when|what|how|who|why|where|which|can|could|is|are|wil
 TOPIC_CUES = [
     ("pickup", re.compile(r"\b(truck|pickup|pick up|collect|hand over|handover|driver)\b")),
     ("weather", re.compile(r"\b(rain|storm|cloud|clouds|weather|sunny|dry season|wet)\b(?!.*\b(beans|parchment)\b)")),
-    ("care", re.compile(r"\b(ferment|smell|sour|mould|mold|store|storage|dry(ing)? (it|them|the beans)|keep my coffee|sack in|tarp)\b")),
-    ("fees", re.compile(r"\b(fee|fees|commission|charge|pay something|cost to use|free to use)\b")),
+    ("care", re.compile(r"\b(ferment|smell|sour|mould|mold|store|storage|dry(ing)? (it|them|the beans)|keep my coffee|sack in|tarp|"
+                        r"trees?|leaf|leaves|rust|powder|disease|pest|borer|insects?|wet from)\b")),
+    ("fees", re.compile(r"\b(fee|fees|commission|charge|pay something|cost to use|free to use|dure keep|you keep|keep from)\b")),
     ("payment", re.compile(r"\b(paid|payment|pay me|money|mpesa|mobile money|cash)\b")),
     ("forecast", re.compile(r"\b(going (up|down)|next week('s)? price|price (rise|fall|drop)|will the price)\b")),
     ("price_why", re.compile(r"\b(who sets the price|why (is|was) the price|how (do|does) you (set|decide|work out) the price)\b")),
