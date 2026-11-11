@@ -1,0 +1,33 @@
+name: Evaluate Small AI reader
+
+# Runs when the eval-reader branch is pushed: Llama 3.2 3B Instruct (as released, Q4_K_M) reads the hand-written
+# test messages with the few-shot prompt; the intent model alone is scored for comparison.
+on:
+  push:
+    branches: [eval-reader]
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install
+        run: |
+          free -g; nproc
+          pip install numpy huggingface_hub==2.4.0
+          CMAKE_ARGS="-DGGML_NATIVE=ON" pip install llama-cpp-python==0.3.16
+      - name: Model
+        run: |
+          python -c "from huggingface_hub import hf_hub_download as h;print(h('bartowski/Llama-3.2-3B-Instruct-GGUF','Llama-3.2-3B-Instruct-Q4_K_M.gguf',local_dir='m'))"
+          sha256sum m/*.gguf
+      - name: Intent model and rules only
+        run: python tools/train/eval_reader_v4.py | head -3
+      - name: Llama 3.2 3B Instruct (few-shot) with rules
+        run: python tools/train/eval_reader_v4.py m/Llama-3.2-3B-Instruct-Q4_K_M.gguf

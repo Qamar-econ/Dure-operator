@@ -22,7 +22,9 @@ def main() -> None:
     llm = None
     if len(sys.argv) > 1:
         from dure.ai.llm import LocalLLM
-        llm = LocalLLM(sys.argv[1], n_ctx=512)
+        llm = LocalLLM(sys.argv[1], n_ctx=2048, max_tokens=48)
+        if not llm.available:
+            raise SystemExit(f"model did not load: {llm.error}")
     u = Understander(llm)
     cases = json.loads((ROOT / "tools/train/test_reader_v4.json").read_text())
     n = ok_act = ok_topic = n_topic = ok_all = 0
