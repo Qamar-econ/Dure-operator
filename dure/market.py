@@ -280,7 +280,7 @@ class Market:
         if not self.planning():
             return [self.week()]
         now = self.nows()
-        rows = self.db.q("SELECT * FROM weeks WHERE anchor<=? AND phase NOT IN ('closed','cancelled','postponed') "
+        rows = self.db.q("SELECT * FROM weeks WHERE anchor<=? AND phase NOT IN ('closed','cancelled','postponed','idle') "
                          "ORDER BY anchor, id", (now,))
         for r in rows:
             if r["phase"] == "planned":
@@ -300,7 +300,8 @@ class Market:
                     self.set_phase(w["id"], "pre")
                     w["phase"] = "pre"
                 return w
-            wid = self.db.x("INSERT INTO weeks(label,anchor,phase) VALUES(?,?,'closed')", ("Start", self.nows()))
+            # nothing planned yet: a quiet placeholder so offers made now have a home (they roll into the first cycle)
+            wid = self.db.x("INSERT INTO weeks(label,anchor,phase) VALUES(?,?,'idle')", (f"W{self.now.isocalendar()[1]:02d}", self.nows()))
             return self.db.one("SELECT * FROM weeks WHERE id=?", (wid,))
         a = week_anchor(self.now)
         w = self.db.one("SELECT * FROM weeks WHERE anchor=?", (iso(a),))

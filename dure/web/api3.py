@@ -258,7 +258,7 @@ def register(app, ctx: dict) -> None:
             say = f"Paying farmers: {paid['n']} paid ({money(paid['amount'])})" + (f", {wait['n']} still to pay ({money(wait['amount'])})." if wait["n"] else ", everyone paid.")
         if say:
             brief = [say] + [x for x in brief if x.startswith("Next:") or "alert" in x or "rain" in x.lower()]
-        if m.planning() and ph == "closed":
+        if m.planning() and ph in ("closed", "idle"):
             nxt = db.one("SELECT * FROM weeks WHERE phase='planned' ORDER BY anchor LIMIT 1")
             brief = ["No cycle is running."] + ([f"Next: {nxt['label']} offers open {views_when(m, parse(json.loads(nxt['times'])['intake_open']))}."]
                                                if nxt and nxt["times"] else ["Plan the next cycle on the Plan page."])

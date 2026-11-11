@@ -45,7 +45,7 @@ function tvChart(o) {
       svg("text", { x: X(t), y: H - 6, class: "ax", "text-anchor": "middle" }, step >= DAY ? dshort(d) : hhmm(d)));
   }
   (o.bands || []).forEach(h => g.append(svg("line", { x1: L, x2: W - R, y1: Y(h.y), y2: Y(h.y), class: "mark", "stroke-dasharray": "4 4" }),
-    svg("text", { x: L + 4, y: Y(h.y) - 4, class: "ax" }, h.label)));
+    svg("text", { x: L + (W - R - L) / 2, y: Y(h.y) - 4, class: "ax", "text-anchor": "middle" }, h.label)));
   (o.marks || []).forEach(m => {             // vertical event marks (auction close, today)
     if (m.t < t0 || m.t > t1) return;
     g.append(svg("line", { x1: X(m.t), x2: X(m.t), y1: T, y2: H - B, class: "mark " + (m.kind || "") }),

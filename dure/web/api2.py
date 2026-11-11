@@ -149,7 +149,7 @@ def register(app, ctx: dict) -> None:
         """Planning is on and nothing is running or planned: the operator should plan the next cycle."""
         if not m.planning():
             return False
-        return not db.val("SELECT COUNT(*) FROM weeks WHERE phase NOT IN ('closed','cancelled','postponed','draft')")
+        return not db.val("SELECT COUNT(*) FROM weeks WHERE phase NOT IN ('closed','cancelled','postponed','draft','idle')")
 
     def next_step() -> dict | None:
         """The next deadline of any started or planned cycle, for the header ('Bidding in 5 h')."""
@@ -158,7 +158,7 @@ def register(app, ctx: dict) -> None:
                  "round1_close": "Round 1 ends", "round2_close": "Bidding ends", "vote_close": "Farmers' answers due",
                  "tender_close": "Truck booked", "pickup": "Pickup"}
         best = None
-        for w in db.q("SELECT * FROM weeks WHERE phase NOT IN ('closed','cancelled','postponed','draft') ORDER BY anchor LIMIT 4"):
+        for w in db.q("SELECT * FROM weeks WHERE phase NOT IN ('closed','cancelled','postponed','draft','idle') ORDER BY anchor LIMIT 4"):
             t = m.times(w)
             for k, _, _ in STAGES:
                 at = t[k] + (timedelta(hours=8) if k == "pickup" else timedelta(0))

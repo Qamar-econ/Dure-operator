@@ -204,7 +204,7 @@ def calendar(m) -> dict:
         a = week_anchor(m.now)
         end = a + timedelta(days=7)
         blocks = []
-        rows = m.db.q("SELECT * FROM weeks WHERE phase NOT IN ('cancelled','draft') ORDER BY anchor")
+        rows = m.db.q("SELECT * FROM weeks WHERE phase NOT IN ('cancelled','draft','idle') ORDER BY anchor")
         many = len([r for r in rows if r.get("times")]) > 1
         for r in rows:
             for b in _blocks(m, r):

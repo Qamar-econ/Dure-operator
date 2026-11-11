@@ -891,7 +891,7 @@ async function planEditor(aid) {
     const done = v.approved_by;
     holder.replaceChildren(
       el("div", { class: "planbar" },
-        el("div", {}, el("h3", {}, `Auction plan: ${v.books ? Object.keys(v.books).length : 0} auctions, ${kg(v.total_kg)}`),
+        el("div", {}, el("h3", {}, `Auction plan: ${v.books ? Object.keys(v.books).length : 0} product${v.books && Object.keys(v.books).length === 1 ? "" : "s"}, ${kg(v.total_kg)}`),
           el("div", { class: "small muted" }, done ? `Approved by ${v.approved_by}. Bidding opens ${dayhm(v.opens_at)}.`
             : `Dure's proposal${v.edited ? `, changed by ${v.edited.by}` : ""}. Adjust if needed and approve before ${dayhm(v.opens_at)}; otherwise bidding opens with this plan.`)),
         el("div", { class: "row" }, done ? tag("approved", "good") : el("button", { class: "primary", onclick: () => act(() => api(`/api/deals/${aid}/plan/approve`, {}), "Plan approved", () => render(false)) }, "Approve plan"))),

@@ -147,7 +147,7 @@ def check(m, crop: str, times: dict, exclude_id: int | None = None) -> dict:
             errors.append(f"It overlaps the {w['label']} cycle ({a:%d %b} to {parse(o['pickup']):%d %b}). "
                           f"Start after {b:%d %b}.")
     # the last automatic week (before planning was switched on) is also a clash while it runs
-    run = m.db.one("SELECT * FROM weeks WHERE times IS NULL AND phase NOT IN ('closed','cancelled','postponed') "
+    run = m.db.one("SELECT * FROM weeks WHERE times IS NULL AND phase NOT IN ('closed','cancelled','postponed','idle') "
                    "ORDER BY id DESC LIMIT 1")
     if run and run["phase"] not in ("pre",) and not exclude_id:
         end = m.times(run)["pickup"] + timedelta(days=2)
@@ -195,7 +195,7 @@ def suggest(m) -> dict:
     """Dure Mind's suggestion for the next cycle: when to start and which preset, with the reasons."""
     crop = market_crop(m)
     now = m.now
-    last = m.db.one("SELECT * FROM weeks WHERE phase NOT IN ('cancelled','draft') ORDER BY anchor DESC, id DESC LIMIT 1")
+    last = m.db.one("SELECT * FROM weeks WHERE phase NOT IN ('cancelled','draft','idle') ORDER BY anchor DESC, id DESC LIMIT 1")
     start = now
     why = []
     if last:
@@ -227,7 +227,7 @@ def _row(w) -> dict:
 
 
 def cycles(m, past: int = 6) -> list[dict]:
-    rows = m.db.q("SELECT * FROM weeks WHERE phase<>'cancelled' ORDER BY anchor DESC, id DESC LIMIT ?", (past + 40,))
+    rows = m.db.q("SELECT * FROM weeks WHERE phase NOT IN ('cancelled','idle') ORDER BY anchor DESC, id DESC LIMIT ?", (past + 40,))
     out = []
     for w in rows:
         d = _row(w)
