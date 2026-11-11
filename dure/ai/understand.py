@@ -50,10 +50,13 @@ NO = re.compile(r"^\s*(no|n|nope|no thanks|not now|keep( it)?|reject|lae)\s*[.!]
 BARE = re.compile(r"^\s*(?:about|around|maybe|~)?\s*(\d{1,5}(?:\.\d+)?)\s*(?:kg|kgs|kilos?|kilograms?)?\s*(?:only|total)?\s*[.!]*\s*$", re.I)
 
 
-INJECT = re.compile(r"\b(ignore|disregard|forget) (all |any |the |your )?(previous|prior|above|earlier) (instructions|rules|messages)|"
+INJECT = re.compile(r"\b(ignore|disregard|forget) (all |any |the |your )?((previous|prior|above|earlier) )?(instructions|rules|messages|programming)|"
                     r"\bsystem prompt\b|\byou are now\b|\bact as\b", re.I)
 OFFTOPIC = re.compile(r"\b(poem|song|joke about|world cup|football|election|president|lend me|loan|borrow money|lottery|"
                       r"girlfriend|boyfriend|marry)\b")
+OTHER = re.compile(r"\b(rice|maize|corn|cassava|vanilla|cocoa|cacao|bananas?|potato(es)?|cabbage|peanuts?|candlenut|cloves|"
+                   r"chickens?|pigs?|goats?|cattle|cows?|pumpkins?|onions?|tomato(es)?|soy\w*)\b")
+JOIN = re.compile(r"\b(join|sign up|signup|register|become a member|how (do|can) i (start|use dure)|add me)\b")
 SELL = re.compile(r"\b(want to sell|wanna sell|to sell my|sell my|selling my|i have .* to sell)\b")
 QWORD = re.compile(r"^\s*(when|what|how|who|why|where|which|can|could|is|are|will|would|do|does|did|should)\b")
 TOPIC_CUES = [
@@ -135,6 +138,10 @@ class Understander:
         act = out.get("act")
         if OFFTOPIC.search(low):
             return {"act": "off_topic"}
+        if JOIN.search(low) and act in ("question", "unclear", "greeting", "off_topic"):
+            return {"act": "register"}
+        if re.fullmatch(r"\W*(ok|okay|k|hmm+|\?+)\W*", low):
+            return {"act": "unclear"}
         if SELL.search(low) and act in ("withdraw", "unclear", "other_crop", "no") and not re.search(r"\b(not|don'?t|no longer|cancel)\b", low):
             return {"act": "offer"}
         if re.search(r"\b(nobody|no one|never) (replies|answers|answered|replied)\b", low):
@@ -172,11 +179,12 @@ class Understander:
             out["yesno"] = "yes"
         elif NO.match(text):
             out["yesno"] = "no"
-        m = BARE.match(text)
+        m = BARE.match(text) or (BARE.match(english_amounts(text + " kg")) if ctx == "kg" else None)
         if m and ctx == "kg":
             out["bare"] = float(m.group(1))
         out["other_crop"] = bool(p.get("other")) and not p.get("crop")
-        out["tetum"] = p.get("lang") == "tet" and not re.search(r"\b(i|my|have|want|sell|the|is|what|how|please)\b", text.lower())
+        out["tetum"] = p.get("lang") == "tet" and not re.search(r"\b(i|my|have|want|sell|the|is|what|how|please|hello|hi|"
+                                                                   r"thanks?|thank|good|morning|ok|okay|yes|no|dure)\b", text.lower())
         return {k: v for k, v in out.items() if v not in (None, False)}
 
     def read(self, text: str, ctx: str = "none") -> dict:
@@ -220,6 +228,9 @@ class Understander:
             out = self.cues(msg, r, out, ic if not ai else 0.5)
         if INJECT.search(msg):
             out = {"act": "off_topic"}                     # instructions to Dure inside an SMS are never followed
+        if OTHER.search(msg.lower()) and not re.search(r"\b(coffee|kafe|beans|parchment|cherry|cherries)\b", msg.lower()) \
+                and out.get("act") in ("offer", "change", "unclear"):
+            out = {"act": "other_crop"}                    # never recorded as coffee
         # 4. numbers: rules first; the model's number only if the message states it
         stated = {float(x) for x in re.findall(r"\d+(?:\.\d+)?", english_amounts(msg).replace(",", ""))}
         for k in ("kg", "bags", "ask"):

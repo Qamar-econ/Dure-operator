@@ -8,6 +8,7 @@ when the message states them). A message counts as right only when every expecte
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -27,7 +28,8 @@ def main() -> None:
         if not llm.available:
             raise SystemExit(f"model did not load: {llm.error}")
     u = Understander(llm)
-    cases = json.loads((ROOT / "tools/train/test_reader_v4.json").read_text())
+    name = os.environ.get("DURE_TEST", "test_reader_v4.json")
+    cases = json.loads((ROOT / "tools/train" / name).read_text())
     n = ok_act = ok_topic = n_topic = ok_all = 0
     misses = []
     t0 = time.time()
