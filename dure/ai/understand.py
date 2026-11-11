@@ -45,7 +45,8 @@ ACTS = {"offer", "change", "withdraw", "yes", "no", "question", "complaint", "gr
 Q_TOPICS = {"sell_or_wait", "price_why", "price_now", "forecast", "buyers", "weather", "quality", "care", "pool",
             "my_offer", "pickup", "payment", "how_it_works", "fees", "my_record"}
 C_TOPICS = {"payment", "grade", "pickup", "price", "service"}
-YES = re.compile(r"^\s*(yes|y|yeah|yep|ok|okay|sure|deal|accept|agreed?|go ahead|sell( it)?|loos|sin)\s*[.!]*\s*$", re.I)
+YES = re.compile(r"^\s*(yes|y|yeah|yep|ok|okay|sure|deal|accept|agreed?|go ahead|sell( it)?|loos|sin)"
+                 r"([\s,.!]+(thanks|thank you|please|good|sir|god bless( you)?|that'?s (right|fine)))*\s*[.!]*\s*$", re.I)
 NO = re.compile(r"^\s*(no|n|nope|no thanks|not now|keep( it)?|reject|lae)\s*[.!]*\s*$", re.I)
 BARE = re.compile(r"^\s*(?:about|around|maybe|~)?\s*(\d{1,5}(?:\.\d+)?)\s*(?:kg|kgs|kilos?|kilograms?)?\s*(?:only|total)?\s*[.!]*\s*$", re.I)
 
