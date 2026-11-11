@@ -149,6 +149,23 @@ def register(app, ctx: dict) -> None:
                           "(SELECT week_id FROM settlements) GROUP BY w.id ORDER BY w.id DESC LIMIT 1")
             out["last"] = last
             out["needs_plan"] = m.planning() and not out["next"]
+            if ctx.get("sim") is None:                 # a real market: what is still missing before the first cycle
+                from ..clock import parse as _p
+                lb = db.flag("last_backup")
+                out["setup"] = [
+                    {"key": "phones", "done": bool(getattr(rt.settings, "phones", None)), "label": "Connect the sell and buy phones",
+                     "href": "#/settings/phones"},
+                    {"key": "farmers", "done": db.val("SELECT COUNT(*) FROM participants WHERE role='farmer' AND active=1") >= 5,
+                     "label": "Register at least 5 farmers", "href": "#/registry/farmer"},
+                    {"key": "buyers", "done": db.val("SELECT COUNT(*) FROM participants WHERE role='buyer' AND active=1") >= m.s.guardrails.min_buyers,
+                     "label": f"Add at least {m.s.guardrails.min_buyers} buyers", "href": "#/registry/buyer"},
+                    {"key": "drivers", "done": db.val("SELECT COUNT(*) FROM participants WHERE role='driver' AND active=1") >= 1,
+                     "label": "Add a truck driver", "href": "#/registry/driver"},
+                    {"key": "price", "done": m.reference_price() is not None and (m.reference_age_days() or 99) <= 14,
+                     "label": "Enter this week's reference price", "href": "#/settings/prices"},
+                    {"key": "backup", "done": bool(lb), "label": "Make a first encrypted backup", "href": "#/settings/safety"},
+                    {"key": "plan", "done": bool(out["next"]), "label": "Plan the first cycle", "href": "#/plan"},
+                ]
         return out
 
     # ---------------------------------------------------------------- the Overview (one screen)

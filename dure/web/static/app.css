@@ -827,3 +827,6 @@ html[data-theme="dark"] .fchip.on span { color: var(--paper); opacity: .7; }
 html[data-theme="dark"] .dots i { background: #3a8a4c44; } html[data-theme="dark"] .dots i.on { background: #5fb874; }
 html[data-theme="dark"] .crop.on { background: #3a8a4c26; }
 html[data-theme="dark"] .pc.err { background: #4a1f15; color: #f6c3b4; } html[data-theme="dark"] .pc.warn { background: #43350f; color: #f3dc9c; }
+ol.ready { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+ol.ready li.done a { color: var(--muted); text-decoration: line-through; }
+ol.ready li.done::marker { color: #3a8a4c; }

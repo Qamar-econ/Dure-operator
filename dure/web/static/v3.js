@@ -330,7 +330,7 @@ function widgets(o) {
   const paid = k.paid_week + k.owed ? k.paid_week / (k.paid_week + k.owed) : 1;
   const w4 = T("w-owed level", `Checked at pickup and not yet paid: ${money(k.owed)}` + (k.owed_farmers ? ` to ${k.owed_farmers} farmer(s)` : "") + `\nPaid this week: ${money(k.paid_week)}`,
     el("div", { class: "fill", style: `height:${Math.round(paid * 100)}%` }),
-    head("Owed to farmers"), el("b", { class: "big" }, money(k.owed)), el("span", { class: "ws" }, k.owed ? `${k.owed_farmers} farmer${k.owed_farmers === 1 ? "" : "s"} waiting` : "everyone paid"),
+    head("Owed to farmers"), el("b", { class: "big" }, money(k.owed)), el("span", { class: "ws" }, k.owed ? `${k.owed_farmers} farmer${k.owed_farmers === 1 ? "" : "s"} waiting` : k.paid_week ? "everyone paid" : "nothing owed"),
     el("span", { class: "ws foot" }, `${money(k.paid_week)} paid this week`));
   // money held: a bar of buyers' money against what is owed
   const cov = k.owed > 0 ? k.escrow / k.owed : null;
@@ -450,7 +450,10 @@ function stageCards(o, offered, pool) {
   const nx = sv.next, last = sv.last;
   return [card(nx ? "Next cycle" : "Nothing planned", null, nx ? el("div", { class: "stack" }, el("div", { class: "nextc" }, el("b", {}, nx.label), el("span", {}, `${cap(nx.crop || "coffee")}: offers open ${dayhm(nx.times.intake_open)}, in ${until(nx.times.intake_open)}`)),
       el("p", { class: "muted small" }, "Dure will text the farmers and buyers when offers open."), el("a", { class: "btn", href: "#/plan" }, "Open the plan"))
-    : el("div", { class: "stack" }, el("p", {}, "No cycle is running or planned. Plan the next one and Dure runs it at its time."), el("a", { class: "btn primary", href: "#/plan" }, "Plan the next cycle"))),
+    : el("div", { class: "stack" }, el("p", {}, last ? "No cycle is running or planned. Plan the next one and Dure runs it at its time." : "Plan the first cycle: choose when offers open and Dure runs every step at its time."),
+      el("a", { class: "btn primary", href: "#/plan" }, last ? "Plan the next cycle" : "Plan the first cycle"))),
+  (sv.setup && sv.setup.some(x => !x.done) && !last) ? card("Getting ready", el("span", { class: "muted small" }, `${sv.setup.filter(x => x.done).length} of ${sv.setup.length} done`),
+    el("ol", { class: "ready" }, sv.setup.map(x => el("li", { class: x.done ? "done" : "" }, el("a", { href: x.href }, x.label))))) :
   card("Last cycle", null, last ? el("div", { class: "facts" }, fact(last.label, "cycle"), fact(kg(last.kg), "sold"), fact(money(last.amt), "paid to farmers"), fact(n0(last.farmers), "farmers")) : el("p", { class: "muted" }, "No finished cycle yet."))];
 }
 const PAGES_overview = async function () {
