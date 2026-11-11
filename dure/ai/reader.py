@@ -285,9 +285,12 @@ class RuleReader:
             return Intent("delivered", {}, 0.9, "rules")
         if re.search(r"\b(broke|broken down|flat tyre|flat tire|landslide|blocked|flood|cannot drive|can'?t drive|no fuel|accident)\b", low):
             return Intent("problem", {}, 0.9, "rules")
-        if re.fullmatch(r"\s*(yes|ok|okay|accept|accepted|i take it|yes i take (it|the job)|deal|sure)\W*", low):
+        plain = re.sub(r"[^\w\s']", " ", low)
+        if re.fullmatch(r"\s*((yes|ok|okay|sure|deal|accept(ed)?|fine|good)\s*)*((i|i'll|i will)\s+(take|do|accept)\s+(it|the job|this job|the trip))?"
+                        r"(\s+(thanks|thank you))?\s*", plain) and plain.strip():
             return Intent("accept", {}, 0.9, "rules")
-        if re.fullmatch(r"\s*(no|decline|not this time|sorry,? busy|i can'?t)\W*", low):
+        if re.fullmatch(r"\s*(no|decline|not this time|sorry,? busy|i can'?t)\W*", low) or \
+                re.fullmatch(r"\s*(no|sorry)?\s*(i\s+)?(can'?t|cannot|won'?t)\s+(take|do)\s+(it|the job|this job)\s*", plain):
             return Intent("decline", {}, 0.9, "rules")
         money_word = re.search(r"\$|\busd\b|dollar|\bprice\b|\bbid\b|\bkwacha\b|\bk\s?\d", low)
         m = re.search(r"(?:\$\s*|usd\s*|k\s?)?(\d{2,5}(?:\.\d+)?)\s*(?:usd|dollars?|\$|kwacha)?", low)
