@@ -232,18 +232,27 @@ function feedRow(m) {
     m.direction === "in" && m.parser ? el("div", { class: "fr" }, "read by " + m.parser) : null);
 }
 function gradeRows(gr, price) {
-  const mx = niceMax(Math.max(1, ...["A", "B", "C"].flatMap(g => [gr[g].offered, gr[g].asked + (gr.any.asked / 3)])));
-  return el("div", { class: "grows" }, ["A", "B", "C"].map(g => {
+  const any = (gr.any && gr.any.asked) || 0;
+  const mx = niceMax(Math.max(1, any, ...["A", "B", "C"].flatMap(g => [gr[g].offered, gr[g].asked])));
+  // demand: a dashed outline filled with hatching in the grade's colour; supply: the solid bar above it
+  const ask = (c, w, t) => el("div", { class: "gb ask", style: `width:${w}%;border-color:${c};background:repeating-linear-gradient(135deg, ${c}66 0 2px, transparent 2px 6px)`, "data-tip": t });
+  const rows = ["A", "B", "C"].map(g => {
     const p = price[g];
     return el("div", { class: "grow" },
       el("div", { class: "gl" }, gdot(g), el("b", {}, "Grade " + g)),
       el("div", { class: "gbars" },
         el("div", { class: "gb off", style: `width:${gr[g].offered / mx * 100}%;background:${GC[g]}`, "data-tip": `Grade ${g} offered\n${kg(gr[g].offered)}` }),
-        el("div", { class: "gb ask", style: `width:${gr[g].asked / mx * 100}%`, "data-tip": `Grade ${g} asked for by buyers\n${kg(gr[g].asked)}` })),
+        ask(GC[g], gr[g].asked / mx * 100, `Grade ${g} asked for by buyers\n${kg(gr[g].asked)}`)),
       el("div", { class: "gv" }, el("span", {}, kg(gr[g].offered)), el("span", { class: "muted small" }, `asked ${kg(gr[g].asked)}`)),
       el("div", { class: "gp", "data-tip": p ? `Dure's baseline for grade ${g}\n80% range ${money(p.low)} to ${money(p.high)}\nThe auction sets the price.` : "" },
         p ? [el("b", {}, money(p.price)), el("span", { class: "muted small" }, `${money(p.low)}–${money(p.high)}`)] : el("span", { class: "muted" }, "-")));
-  }), gr.any.asked ? el("div", { class: "small muted" }, `Buyers also asked for ${kg(gr.any.asked)} of any grade.`) : null);
+  });
+  if (any) rows.push(el("div", { class: "grow anyg" },
+    el("div", { class: "gl" }, gdot("any"), el("b", {}, "Any grade")),
+    el("div", { class: "gbars" }, ask(GC.any, any / mx * 100, `Asked for by buyers who take any grade\n${kg(any)}\nFilled from whichever grade is left over`)),
+    el("div", { class: "gv" }, el("span", { class: "muted small" }, "asked"), el("span", {}, kg(any))),
+    el("div", { class: "gp" }, el("span", { class: "muted small" }, "any grade left over"))));
+  return el("div", { class: "grows" }, rows);
 }
 
 // ------------------------------------------------------------------ Overview widgets: one small picture per number
@@ -697,36 +706,89 @@ const PLAN_STATE = { planned: ["planned", "info"], running: ["running", "good"],
 const toLocalInput = (s) => s ? s.replace(" ", "T").slice(0, 16) : "";
 const fromLocalInput = (s) => s ? s.replace("T", " ").slice(0, 16) : "";
 
-function roadmap(cycles, draft, nowS, onPick) {
-  const DAYMS = DAY, now = tOf(nowS);
-  const d0 = new Date(now - 7 * DAYMS); d0.setHours(0, 0, 0, 0);
-  const start = d0.getTime() - ((d0.getDay() + 6) % 7) * DAYMS;          // a Monday, one week back
-  const last = Math.max(now + 35 * DAYMS, ...cycles.concat(draft ? [draft] : []).map(c => tOf(c.times.pickup) + 3 * DAYMS));
-  const ndays = Math.min(120, Math.ceil((last - start) / DAYMS));
-  const W = 100 / ndays;
-  const x = (t) => Math.max(0, Math.min(100, (t - start) / DAYMS * W));
-  const head = el("div", { class: "rm-head" }, Array.from({ length: ndays }, (_, i) => {
-    const d = new Date(start + i * DAYMS);
-    return el("div", { class: "rm-day" + (d.getDay() === 1 ? " mon" : "") + (d.getDate() === 1 ? " first" : ""), style: `width:${W}%` },
-      d.getDay() === 1 || i === 0 ? el("span", {}, `${d.getDate()} ${d.toLocaleString("en", { month: "short" })}`) : null);
-  }));
-  const row = (c, isDraft) => {
-    const t = c.times, segs = [];
-    for (const [a, b, name, cls] of PLAN_SEG) {
-      const s = tOf(t[a]), e = b ? tOf(t[b]) : s + DAYMS;
-      segs.push(el("div", { class: `rm-seg ${cls}`, style: `left:${x(s)}%;width:${Math.max(0.35, x(e) - x(s))}%`, "data-tip": `${name}\n${dayhm(t[a])}${b ? " – " + dayhm(t[b]) : ""}` }));
+// The plan as a calendar: days across, hours down, only the days the cycle spans. Steps that run over several days
+// sit in the top lane as bars; steps inside a day are blocks at their hours, as in Google Calendar. Other cycles in
+// the same days are drawn faded, so a clash is visible.
+const PLAN_STEPS = [["intake_open", "intake_close", "Offers open", "k-pool"], ["intake_close", "bidding_open", "Review auction plan", "k-plan"],
+  ["bidding_open", "round1_close", "Bidding round 1", "k-auction"], ["round1_close", "round2_close", "Round 2", "k-confirm"],
+  ["round2_close", "vote_close", "Farmers decide", "k-vote"], ["vote_close", "tender_close", "Book the truck", "k-truck"], ["pickup", null, "Pickup", "k-pickup"]];
+function planBlocks(c, mine) {
+  const t = c.times;
+  return PLAN_STEPS.map(([a, b, name, cls]) => {
+    const s = tOf(t[a]), e = b ? tOf(t[b]) : s + DAY;
+    return { s, e, name, cls, mine, cycle: c.label || "New cycle", allday: !b };
+  }).filter(x => x.e > x.s);
+}
+function planCal(cycles, draft, nowS, onPick) {
+  const now = tOf(nowS);
+  const day = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+  const mine = planBlocks(draft, true);
+  let d0 = day(Math.min(...mine.map(b => b.s))), d1 = day(Math.max(...mine.map(b => b.e - 1)));
+  if (now < d0 && d0 - day(now) <= 2 * DAY) d0 = day(now);               // show today when the cycle starts soon
+  const MAXD = 16, total = Math.round((d1 - d0) / DAY) + 1;
+  const pages = Math.ceil(total / MAXD);
+  let page = 0;
+  const box = el("div", { class: "pcal" });
+  const others = cycles.filter(c => c.state !== "done").flatMap(c => planBlocks(c, false));
+  const draw = () => {
+    const start = d0 + page * MAXD * DAY, n = Math.min(MAXD, total - page * MAXD), end = start + n * DAY;
+    const all = mine.concat(others.filter(b => b.e > start && b.s < end));
+    const bars = [], timed = [];
+    for (const b of all) {
+      const ds = Math.max(0, Math.floor((b.s - start) / DAY)), de = Math.min(n - 1, Math.floor((b.e - 1 - start) / DAY));
+      if (b.e <= start || b.s >= end) continue;
+      (b.allday || de > ds ? bars : timed).push({ ...b, ds, de });
     }
-    const st = PLAN_STATE[c.state] || ["", ""];
-    return el("div", { class: "rm-row" + (isDraft ? " draft" : "") + (c.editable ? " click" : ""), onclick: c.editable && onPick ? () => onPick(c) : null },
-      el("div", { class: "rm-name" }, el("b", {}, isDraft ? "New cycle" : c.label), el("span", { class: "muted small" }, isDraft ? "draft" : (st[0] || ""))),
-      el("div", { class: "rm-track" }, segs));
+    // hours: fit the timed steps, at least 06:00-20:00
+    const hrs = timed.map(b => { const z = start + b.ds * DAY; return [(b.s - z) / HOUR, (b.e - z) / HOUR]; });
+    const h0 = Math.max(0, Math.min(6, ...hrs.map(x => Math.floor(x[0])))), h1 = Math.min(24, Math.max(20, ...hrs.map(x => Math.ceil(x[1]))));
+    const hpx = Math.max(14, Math.min(24, 330 / (h1 - h0))), H = (h1 - h0) * hpx;
+    const rows = [];
+    for (const b of bars.sort((a, c) => (c.mine - a.mine) || a.s - c.s)) {
+      let r = rows.findIndex(row => row.every(x => x.de < b.ds || x.ds > b.de));
+      if (r < 0) { rows.push([]); r = rows.length - 1; }
+      rows[r].push(b); b.row = r;
+    }
+    // days with steps inside them get the room; days covered only by a long step stay narrow
+    const busy = new Set(timed.map(b => b.ds)), oneDay = new Set(bars.filter(b => b.ds === b.de && b.mine).map(b => b.ds));
+    const wide = busy.size ? Math.min(5, Math.max(2.5, n / busy.size / 1.5)) : 1;
+    const grid = `grid-template-columns: 52px ${Array.from({ length: n }, (_, i) => `minmax(0, ${busy.has(i) ? wide : oneDay.has(i) && busy.size ? 1.8 : 1}fr)`).join(" ")}`;
+    const when = (b) => b.allday ? new Date(b.s).toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short" })
+      : `${DAYS[(new Date(b.s).getDay() + 6) % 7]} ${hhmm(new Date(b.s))} – ${DAYS[(new Date(b.e).getDay() + 6) % 7]} ${hhmm(new Date(b.e))}`;
+    const head = el("div", { class: "pc-head", style: grid }, el("div", {}),
+      Array.from({ length: n }, (_, i) => { const d = new Date(start + i * DAY), td = day(now) === d.getTime();
+        return el("div", { class: "gc-dh" + (td ? " today" : "") + (d.getDay() === 0 || d.getDay() === 6 ? " we" : "") },
+          el("span", { class: "dw" }, DAYS[(d.getDay() + 6) % 7] + (i === 0 || d.getDate() === 1 ? " " + d.toLocaleString("en", { month: "short" }) : "")), el("span", { class: "dn" }, d.getDate())); }));
+    const lane = el("div", { class: "pc-lane", style: `${grid}; grid-template-rows: repeat(${Math.max(1, rows.length)}, 24px)` }, el("div", { class: "small muted pc-ad" }, "all day"),
+      bars.map(b => el("div", { class: `gc-bar ${b.cls}${b.mine ? "" : " other"}`, style: `grid-column: ${b.ds + 2} / ${b.de + 3}; grid-row: ${b.row + 1}`, title: `${b.mine ? "" : b.cycle + ": "}${b.name}, ${when(b)}` },
+        el("b", {}, b.mine ? b.name : `${b.cycle} · ${b.name}`), el("span", {}, " " + when(b)))));
+    const gutter = el("div", { class: "gc-times", style: `height:${H}px` }, Array.from({ length: h1 - h0 }, (_, k) =>
+      k && (h0 + k) % (hpx < 18 ? 2 : 1) === 0 ? el("span", { style: `top:${k * hpx - 6}px` }, `${String(h0 + k).padStart(2, "0")}:00`) : null).filter(Boolean));
+    const cols = Array.from({ length: n }, (_, i) => {
+      const z = start + i * DAY;
+      const c = el("div", { class: "gc-col" + (day(now) === z ? " today" : z < day(now) ? " past" : ""), style: `height:${H}px` });
+      for (let k = 1; k < h1 - h0; k++) c.append(el("i", { class: "hr", style: `top:${k * hpx}px` }));
+      const evs = timed.filter(b => b.ds === i).sort((a, b) => a.s - b.s), lanes = [];
+      evs.forEach(b => { let l = lanes.findIndex(e => e <= b.s); if (l < 0) { lanes.push(0); l = lanes.length - 1; } lanes[l] = b.e; b.lane = l; });
+      evs.forEach(b => {
+        const top = Math.max(0, (b.s - z) / HOUR - h0) * hpx, bot = Math.min(h1 - h0, (b.e - z) / HOUR - h0) * hpx, w = 100 / lanes.length;
+        c.append(el("div", { class: `gc-ev ${b.cls}${b.mine ? "" : " other"}${bot - top < 2.2 * hpx ? " short" : ""}`, title: `${b.mine ? "" : b.cycle + ": "}${b.name}, ${when(b)}`,
+          style: `top:${top}px;height:${Math.max(hpx - 2, bot - top - 2)}px;left:${b.lane * w}%;width:calc(${w}% - 3px)` },
+          el("b", {}, b.name), el("span", {}, `${hhmm(new Date(b.s))}–${hhmm(new Date(b.e))}`)));
+      });
+      if (day(now) === z) { const y = ((now - z) / HOUR - h0) * hpx; if (y > 0 && y < H) c.append(el("div", { class: "gc-now", style: `top:${y}px` })); }
+      return c;
+    });
+    const nav = pages > 1 ? el("div", { class: "pc-nav" }, el("button", { class: "ghost small", disabled: page === 0, onclick: () => { page--; draw(); } }, "Earlier days"),
+      el("span", { class: "small muted" }, `days ${page * MAXD + 1}–${page * MAXD + n} of ${total}`),
+      el("button", { class: "ghost small", disabled: page >= pages - 1, onclick: () => { page++; draw(); } }, "Later days")) : null;
+    box.replaceChildren(nav || "", head, lane, el("div", { class: "pc-body", style: grid }, gutter, cols),
+      el("div", { class: "legend small" }, PLAN_STEPS.map(([, , nme, cls]) => el("span", {}, el("i", { class: "sw " + cls }), nme)),
+        others.length ? el("span", {}, el("i", { class: "sw other" }), "another cycle") : null));
   };
-  const rows = cycles.filter(c => tOf(c.times.pickup) + 3 * DAYMS >= start).map(c => row(c, false));
-  if (draft) rows.push(row(draft, true));
-  return el("div", { class: "roadmap" },
-    el("div", { class: "rm-row hd" }, el("div", { class: "rm-name" }), el("div", { class: "rm-track" }, head, el("div", { class: "rm-now", style: `left:${x(now)}%` }))),
-    rows.length ? rows : el("p", { class: "muted small" }, "No cycles yet."),
-    el("div", { class: "legend small" }, PLAN_SEG.map(([, , n, cls]) => el("span", {}, el("i", { class: "sw " + cls }), n))));
+  draw();
+  const span = `${new Date(d0).toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short" })} – ${new Date(d1).toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short" })}`;
+  return { node: box, span, days: total };
 }
 
 async function PAGES_plan(args) {
@@ -736,13 +798,15 @@ async function PAGES_plan(args) {
   const D = editing ? { crop: editing.crop, preset: editing.preset || "custom", start: editing.times.intake_open.slice(0, 10), times: { ...editing.times }, repeat: 0, count: 1, note: editing.notes || "" }
     : { crop: sug.crop, preset: sug.preset, start: sug.start, times: { ...sug.times }, repeat: 0, count: 1, note: "" };
   const holder = el("div", { class: "plan-map" }), checkBox = el("div", { class: "plan-check" }), stepsBox = el("div", { class: "plan-steps" });
-  const drawMap = () => holder.replaceChildren(roadmap(P.cycles, { times: D.times, state: "draft" }, P.now, (c) => go("plan", c.id)));
+  const spanLine = el("span", { class: "muted small" });
+  const drawMap = () => { const pc = planCal(P.cycles.filter(c => !editing || c.id !== editing.id), { times: D.times, label: editing ? editing.label : "New cycle" }, P.now);
+    spanLine.textContent = `${pc.span} · ${pc.days} days`; holder.replaceChildren(pc.node); };
   let timer = null;
   const runCheck = () => { clearTimeout(timer); timer = setTimeout(async () => {
     try {
       const r = await api("/api/plan/check", { crop: D.crop, preset: D.preset, times: D.times, repeat_weeks: D.repeat, count: D.count, note: D.note });
       checkBox.replaceChildren(el("div", { class: "pc-h" }, el("b", {}, "Dure Mind's check"), r.ok ? tag("ready to lock in", "good") : tag("needs a change", "bad")),
-        r.errors.map(t => el("div", { class: "pc err" }, t)), r.warnings.map(t => el("div", { class: "pc warn" }, t)), r.notes.map(t => el("div", { class: "pc note" }, t)));
+        ...r.errors.map(t => el("div", { class: "pc err" }, t)), ...r.warnings.map(t => el("div", { class: "pc warn" }, t)), ...r.notes.map(t => el("div", { class: "pc note" }, t)));
       lockBtn.disabled = !r.ok;
     } catch (e) { checkBox.replaceChildren(el("div", { class: "pc err" }, e.message)); lockBtn.disabled = true; }
   }, 250); };
@@ -795,5 +859,183 @@ async function PAGES_plan(args) {
   const intro = ST && ST.needs_plan ? el("section", { class: "card plan-intro" }, el("h2", {}, "Start by planning this week's auction"),
     el("p", {}, "Nothing is scheduled yet. Choose the crop and how long offers stay open; Dure suggests dates from the harvest season, the last cycles and the weather, and checks your plan before you lock it in.")) : null;
   return el("div", { class: "page plan" }, intro, auto, el("div", { class: "plan-grid" }, el("div", { class: "stack" },
-    el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "Roadmap"), el("span", { class: "muted small" }, "the red line is now; the dashed row is the cycle you are planning")), holder), list), form));
+    el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, editing ? `${editing.label} by day and hour` : "The cycle you are planning, by day and hour"), spanLine), holder), list), form));
+}
+
+// ------------------------------------------------------------------ Settings > Prices: the fair-price formula
+// The rendered formula is LaTeX (KaTeX, bundled; it builds DOM nodes, nothing is set as HTML). The economist edits
+// an arithmetic expression over Dure's data variables; the server parses it against a whitelist and returns
+// the same formula as LaTeX, this week's baseline and a walk-forward back-test. Applying needs the administrator
+// and a reason, and goes into the audit log.
+function tex(s, display) {
+  const span = el("span", { class: display ? "tex d" : "tex" });
+  try { katex.render(s, span, { displayMode: !!display, throwOnError: false, trust: false, maxExpand: 200, maxSize: 20 }); }
+  catch (e) { span.textContent = s; }
+  return span;
+}
+const KNOB_FMT = (k, v) => v === null || v === undefined ? "-" : k.fmt === "pct" ? (v * 100).toFixed(1) + "%" : Number(v).toFixed(2);
+function fmtVar(v, unit) {
+  if (v === null || v === undefined) return "no data";
+  if (unit === "$/kg") return money(v);
+  if (unit === "kg") return kg(v);
+  if (unit === "count" || unit === "0/1") return n0(v);
+  return Math.abs(v) >= 100 ? n0(v) : Number(v).toFixed(Math.abs(v) < 1 ? 3 : 2);
+}
+async function pricesStudio() {
+  const [F0, prices] = await Promise.all([api("/api/price/formula"), api("/api/prices")]);
+  let F = F0;
+  const S = { expr: F.expr, params: Object.entries(F.params).map(([k, v]) => ({ k, v })), knobs: Object.fromEntries(F.knobs.map(k => [k.key, k.value])), learn: F.learn };
+  const saved = () => JSON.stringify({ e: F.expr.replace(/\s+/g, ""), p: F.params, k: Object.fromEntries(F.knobs.map(k => [k.key, k.value])), l: F.learn });
+  const now = () => JSON.stringify({ e: S.expr.replace(/\s+/g, ""), p: paramObj(), k: S.knobs, l: S.learn });
+  const paramObj = () => Object.fromEntries(S.params.filter(p => p.k).map(p => [p.k, +p.v]));
+
+  // --- the formula
+  const shown = el("div", { class: "fx-show" });
+  const err = el("div", { class: "pc err", hidden: true });
+  const ta = el("textarea", { class: "fx-edit", rows: 3, maxlength: 400, spellcheck: "false", "aria-label": "Formula" });
+  ta.value = S.expr;
+  const editor = el("div", { class: "fx-editor", hidden: true });
+  const pBox = el("div", { class: "fx-params" });
+  const insert = (txt) => { ta.focus(); ta.setRangeText(txt, ta.selectionStart, ta.selectionEnd, "end"); S.expr = ta.value; changed(); };
+  const chips = el("div", { class: "fx-chips" }, F.vars.map(v => el("button", { type: "button", class: "fx-chip", title: v.about, onclick: () => insert(v.name) },
+    tex(v.symbol), el("code", {}, v.name))));
+  const fchips = el("div", { class: "fx-chips fn" }, F.funcs.map(f => el("button", { type: "button", class: "fx-chip", onclick: () => insert(f + "(") }, el("code", {}, f + "( )"))),
+    el("button", { type: "button", class: "fx-chip", onclick: () => insert(" if  else ") }, el("code", {}, "a if cond else b")));
+  const drawParams = () => pBox.replaceChildren(
+    ...S.params.map((p, i) => {
+      const hi = Math.max(1, Math.abs(+p.v) * 2), lo = Math.min(0, -Math.abs(+p.v) * 2);
+      const num = el("input", { type: "number", step: "0.01", value: p.v, "aria-label": "value of " + (p.k || "parameter") });
+      const rng = el("input", { type: "range", min: lo, max: hi, step: (hi - lo) / 200, value: p.v, "aria-label": "slide " + (p.k || "parameter") });
+      num.oninput = () => { p.v = +num.value; rng.value = num.value; changed(); };
+      rng.oninput = () => { p.v = +rng.value; num.value = rng.value; changed(); };
+      const name = el("input", { value: p.k, maxlength: 16, placeholder: "name", pattern: "[a-z][a-z0-9_]*", "aria-label": "parameter name" });
+      name.oninput = () => { p.k = name.value.trim(); changed(); };
+      return el("div", { class: "fx-param" }, name, num, rng, el("button", { type: "button", class: "ghost small", onclick: () => { S.params.splice(i, 1); drawParams(); changed(); } }, "Remove"));
+    }),
+    ...(S.params.length < 8 ? [el("button", { type: "button", class: "ghost small", onclick: () => { S.params.push({ k: "", v: 0.5 }); drawParams(); } }, "Add a parameter")] : []));
+  drawParams();
+  ta.oninput = () => { S.expr = ta.value; changed(); };
+  editor.append(
+    el("label", { class: "fx-lab" }, "Write the formula with Dure's variables, your parameters and + - * / ^ ( )", ta), err,
+    el("div", { class: "fx-lab" }, "Dure's variables (click to insert)"), chips,
+    el("div", { class: "fx-lab" }, "Functions"), fchips,
+    el("div", { class: "fx-lab" }, "Your parameters: named numbers you can tune (e.g. alpha = 0.7)"), pBox);
+  const editBtn = el("button", { class: "ghost", onclick: () => { editor.hidden = !editor.hidden; editBtn.textContent = editor.hidden ? "Edit the formula" : "Close the editor"; if (!editor.hidden) ta.focus(); } }, "Edit the formula");
+  const stdBtn = el("button", { class: "ghost", onclick: () => { S.expr = F.standard; ta.value = S.expr; S.params = []; drawParams();
+    F.knobs.forEach(k => { S.knobs[k.key] = k.default; }); S.learn = true; drawKnobs(); changed(); } }, "Back to Dure's standard");
+  const who = () => { const last = F.log[0]; return F.custom || last ? (last ? `In use since ${dayhm(last.at)} (${last.by}): ${last.note}` : "Custom formula") : "Dure's standard formula. Change it here: Dure checks it and shows what it would have done before you apply it."; };
+  const whoLine = el("p", { class: "small muted" }, who());
+  const head = el("section", { class: "panel fx-head" },
+    el("div", { class: "fx-top" }, el("div", {}, el("h3", { class: "fx-h" }, "Fair price formula"),
+      el("p", { class: "small" }, "What Dure expects each grade to fetch this week. It sets the opening price, the reserve and what farmers are told to expect. The auction sets the real price.")),
+      el("div", { class: "fx-btns" }, editBtn, stdBtn)),
+    shown, whoLine, editor);
+
+  // --- weights
+  const kBox = el("div", { class: "fx-knobs" });
+  const learnT = el("input", { type: "checkbox" });
+  const drawKnobs = () => {
+    learnT.checked = S.learn;
+    const L = F.learned || {};
+    const learnedVal = { q: L.fit && L.fit.learned ? L.fit.q : null, r: L.fit && L.fit.learned ? L.fit.r : null,
+      shade: L.shade && L.shade.learned ? L.shade.shade : null, survey_sd: L.shade && L.shade.learned ? L.shade.sd : null, beta: L.elasticity && L.elasticity.learned ? L.elasticity.b : null };
+    kBox.replaceChildren(...F.knobs.map(k => {
+      const out = el("b", {}, KNOB_FMT(k, S.knobs[k.key]));
+      const r = el("input", { type: "range", min: k.min, max: k.max, step: k.step, value: S.knobs[k.key], "aria-label": k.label });
+      r.oninput = () => { S.knobs[k.key] = +r.value; out.textContent = KNOB_FMT(k, +r.value); changed(); };
+      const lv = learnedVal[k.key];
+      return el("div", { class: "fx-knob" }, el("div", { class: "fx-kh" }, el("span", {}, k.label), out), r,
+        el("div", { class: "small muted" }, k.about, S.learn && lv !== null && lv !== undefined ? el("span", { class: "fx-learned" }, ` Learned from this market now: ${KNOB_FMT(k, lv)}.`) : null));
+    }));
+  };
+  learnT.onchange = () => { S.learn = learnT.checked; drawKnobs(); changed(); };
+  drawKnobs();
+  const weights = el("section", { class: "panel" }, el("h3", {}, el("span", {}, "Weights"), el("span", { class: "muted" }, "the standard estimate's settings")),
+    el("label", { class: "fx-learn" }, learnT, el("span", {}, "Let Dure learn the market's movement, noise, buyers' gap and elasticity from its own results once there are enough (6 weeks). Off: your values are used as they are.")),
+    kBox);
+
+  // --- what it changes
+  const effect = el("div", {}, el("p", { class: "muted small" }, "Working it out..."));
+  const reason = el("input", { maxlength: 200, placeholder: "Why this change (goes into the audit log)", "aria-label": "Reason for the change" });
+  const apply = el("button", { class: "primary", disabled: true }, "Apply");
+  const status = el("span", { class: "small muted" }, "No changes.");
+  apply.onclick = async () => {
+    if (reason.value.trim().length < 5) { toast("Say in a few words why", true); reason.focus(); return; }
+    try {
+      F = await api("/api/price/formula", { expr: S.expr, params: paramObj(), knobs: { ...S.knobs, learn: S.learn }, note: reason.value.trim() });
+      reason.value = ""; whoLine.textContent = who(); drawLog(); toast("Applied: the new baseline is used from now on"); changed();
+    } catch (e) { toast(e.message, true); }
+  };
+  const effects = el("section", { class: "panel" }, el("h3", {}, el("span", {}, "What it changes"), el("span", { class: "muted" }, `this week (${F.week || ""}) and past weeks`)),
+    effect, el("div", { class: "fx-apply" }, reason, apply), status,
+    el("p", { class: "small muted" }, "Only the administrator can apply a change. Nothing changes until you press Apply. If the formula cannot be worked out, or gives less than $0.20 or more than $25 a kg, Dure uses its standard estimate for that grade and says so."));
+
+  const drawEffect = (r) => {
+    const G = ["A", "B", "C"];
+    const all = G.flatMap(g => [r.grades[g].now, r.grades[g].new, r.grades[g].low, r.grades[g].high]).filter(v => v);
+    const lo = Math.min(...all) * 0.97, hi = Math.max(...all) * 1.03, x = (v) => ((v - lo) / (hi - lo) * 100).toFixed(2) + "%";
+    const bt = r.backtest;
+    const better = (a, b, lowerIsBetter) => a === null || b === null || a === b ? "" : (lowerIsBetter ? b < a : Math.abs(b - 0.8) < Math.abs(a - 0.8)) ? "good" : "bad";
+    effect.replaceChildren(
+      el("div", { class: "fx-dumb" }, G.map(g => {
+        const v = r.grades[g];
+        return el("div", { class: "fx-drow" }, gdot(g),
+          el("div", { class: "fx-track" }, v.low && v.high ? el("i", { class: "band", style: `left:${x(v.low)};width:calc(${x(v.high)} - ${x(v.low)})` }) : null,
+            v.now ? el("i", { class: "now", style: `left:${x(v.now)}`, title: "now " + money(v.now) }) : null,
+            v.new ? el("i", { class: "new g" + g, style: `left:${x(v.new)}`, title: "new " + money(v.new) }) : null),
+          el("span", { class: "fx-vals" }, money(v.now), " → ", el("b", {}, money(v.new)), v.fallback ? tag("standard used", "warn") : null));
+      })),
+      el("div", { class: "fx-leg small muted" }, el("span", {}, el("i", { class: "now" }), "now"), el("span", {}, el("i", { class: "new gB" }), "with your change"), el("span", {}, el("i", { class: "band" }), "80% range")),
+      el("div", { class: "fx-bt" },
+        el("div", {}, el("span", { class: "small muted" }, "Results inside the range (aim 80%)"), el("div", {}, pct(bt.now.coverage), " → ", el("b", { class: better(bt.now.coverage, bt.new.coverage) }, pct(bt.new.coverage)))),
+        el("div", {}, el("span", { class: "small muted" }, "Average miss against the auction"), el("div", {}, bt.now.error === null ? "-" : bt.now.error + "%", " → ",
+          el("b", { class: better(bt.now.error, bt.new.error, true) }, bt.new.error === null ? "-" : bt.new.error + "%"))),
+        el("div", {}, el("span", { class: "small muted" }, "Auction results checked"), el("div", {}, el("b", {}, n0(bt.new.n))))),
+      table([{ h: "Week", f: x => x.week }, { h: "Grade", f: x => gdot(x.g) }, { h: "Auction", num: 1, f: x => money(x.actual) },
+        { h: "Dure now", num: 1, f: x => el("span", { class: Math.abs(x.now - x.actual) <= Math.abs(x.new - x.actual) ? "" : "muted" }, money(x.now)) },
+        { h: "With your change", num: 1, f: x => el("b", { class: x.new === x.now ? "" : Math.abs(x.new - x.actual) < Math.abs(x.now - x.actual) ? "up" : "down" }, money(x.new)) }],
+        r.weeks.flatMap(w => G.filter(g => w.actual[g] && w.now[g] && w.new[g]).map(g => ({ week: w.week, g, actual: w.actual[g], now: w.now[g], new: w.new[g] }))).slice(-9).reverse(),
+        { empty: "No past auction results to check against yet." }));
+  };
+  let tmr = null, seq = 0;
+  async function changed() {
+    const dirty = now() !== saved();
+    apply.disabled = !dirty; status.textContent = dirty ? "Not applied yet." : "No changes.";
+    whoLine.textContent = dirty ? "Draft, not applied yet. " + who() : who();
+    whoLine.classList.toggle("draft", dirty);
+    clearTimeout(tmr);
+    tmr = setTimeout(async () => {
+      const my = ++seq;
+      try {
+        const r = await api("/api/price/formula/try", { expr: S.expr, params: paramObj(), knobs: { ...S.knobs, learn: S.learn } });
+        if (my !== seq) return;
+        err.hidden = true; shown.replaceChildren(tex("P_g = " + r.latex, true)); drawEffect(r);
+      } catch (e) {
+        if (my !== seq) return;
+        err.hidden = false; err.textContent = e.message; apply.disabled = true;
+        if (editor.hidden) { editor.hidden = false; editBtn.textContent = "Close the editor"; }
+      }
+    }, 400);
+  }
+  shown.append(tex("P_g = " + F.latex, true));
+
+  // --- variables dictionary, history, reference prices
+  const dict = el("section", { class: "panel" }, el("h3", {}, el("span", {}, "Variables Dure holds"), el("span", { class: "muted" }, `values this week, ${F.week || ""}`)),
+    table([{ h: "", f: v => tex(v.symbol) }, { h: "Type", f: v => el("code", {}, v.name) }, { h: "What it is", wrap: 1, f: v => el("span", {}, v.about, v.unit ? el("span", { class: "muted" }, ` (${v.unit})`) : null) },
+      ...["A", "B", "C"].map(g => ({ h: gdot(g), num: 1, f: v => fmtVar(v.values[g], v.unit) }))], F.vars));
+  const logBox = el("div", {});
+  const drawLog = () => logBox.replaceChildren(table([{ h: "When", f: r => dayhm(r.at) }, { h: "Who", f: r => r.by }, { h: "Formula", wrap: 1, f: r => el("code", { class: "small" }, r.expr) },
+    { h: "Why", wrap: 1, f: r => r.note }, { h: "", f: r => el("button", { class: "ghost small", onclick: () => { S.expr = r.expr; ta.value = r.expr; S.params = Object.entries(r.params || {}).map(([k, v]) => ({ k, v }));
+      drawParams(); Object.assign(S.knobs, r.knobs || {}); S.learn = (r.knobs || {}).learn !== false; drawKnobs(); editor.hidden = false; changed(); } }, "Load") }],
+    F.log, { empty: "No changes yet: Dure's standard formula has always been used." }));
+  drawLog();
+  const p = { date: el("input", { type: "date", required: true, value: ST.now.slice(0, 10) }), source: el("input", { required: true, maxlength: 80, placeholder: "e.g. exporter's posted price" }),
+    price: el("input", { type: "number", step: "0.01", min: "0", required: true }) };
+  const refs = panel("Market prices you know", "per kg, grade B: one more reading for the market level",
+    el("form", { class: "form", onsubmit: (e) => { e.preventDefault(); act(() => api("/api/prices", { date: p.date.value, source: p.source.value.trim(), price: +p.price.value }), "Saved"); } },
+      el("label", {}, "Date", p.date), el("label", {}, "Source", p.source), el("label", {}, "Price per kg", p.price), el("button", { class: "primary", type: "submit" }, "Add")),
+    table([{ h: "Date", f: r => r.date }, { h: "Source", f: r => r.source }, { h: "Price", num: 1, f: r => money(r.price) }], prices, { max: 260 }));
+  changed();
+  return el("div", { class: "page fx" }, head, el("div", { class: "grid2" }, weights, effects), dict,
+    el("div", { class: "grid2" }, refs, panel("Changes to the formula", "newest first; load one to try it again", logBox)));
 }

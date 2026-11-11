@@ -46,8 +46,12 @@ def _money(v: float) -> str:
 
 
 class PriceEngine:
-    def __init__(self, m):
+    def __init__(self, m, knobs: dict | None = None, formula: dict | None = None):
+        from . import price_formula as pf
         self.m, self.db = m, m.db
+        self.k = pf.knobs(m.db) if knobs is None else {**pf.knobs(m.db), **knobs}
+        self.formula = pf.current(m.db) if formula is None else formula
+        self._tree = pf.parse(self.formula["expr"], self.formula["params"]) if self.formula.get("custom") else None
 
     # ------------------------------------------------------------------ records
     def weights(self) -> dict:
@@ -83,10 +87,10 @@ class PriceEngine:
 
     # ------------------------------------------------------------------ the filter
     @staticmethod
-    def _filter(obs: list[tuple[float, float]], level0: float, q: float, r_scale: float = 1.0):
+    def _filter(obs: list[tuple[float, float]], level0: float, q: float, r_scale: float = 1.0, p0: float = PRIOR_P0):
         """obs: [(log price, noise sd)] in time order, one week per item (None for a week with no result).
         Returns per-step (prior mean, prior var, post mean, post var, gain) and the log-likelihood."""
-        mu, P, ll, steps = level0, PRIOR_P0 ** 2, 0.0, []
+        mu, P, ll, steps = level0, p0 ** 2, 0.0, []
         for o in obs:
             mu_p, P_p = mu, P + q * q
             if o is None:
@@ -108,8 +112,8 @@ class PriceEngine:
         for r in res:
             by.setdefault(r["week_id"], []).append(r)
         n = sum(1 for w in weeks if w in by)
-        if n < 6:
-            return {"q": PRIOR_Q, "r": PRIOR_R, "learned": False, "n": n}
+        if n < 6 or not self.k["learn"]:
+            return {"q": self.k["q"], "r": self.k["r"], "learned": False, "n": n}
         best = None
         for q in (0.01, 0.02, 0.03, 0.04, 0.06, 0.08):
             for rr in (0.02, 0.03, 0.04, 0.06, 0.08):
@@ -158,8 +162,8 @@ class PriceEngine:
                 tops = (sv.get(r["grade"]) or {}).get("prices") or []
                 if tops:
                     pts.append(math.log(r["price"] / statistics.median(tops)))
-        if len(pts) < 4:
-            return {"shade": PRIOR_SHADE, "sd": SURVEY_SD, "learned": False, "n": len(pts)}
+        if len(pts) < 4 or not self.k["learn"]:
+            return {"shade": self.k["shade"], "sd": self.k["survey_sd"], "learned": False, "n": len(pts)}
         return {"shade": statistics.mean(pts), "sd": max(0.03, statistics.pstdev(pts)), "learned": True, "n": len(pts)}
 
     def estimate(self, week_id: int | None = None) -> dict:
@@ -188,7 +192,7 @@ class PriceEngine:
         # a reference price typed in this week counts as its own reading
         ref_now = [r for r in refs if r["date"][:10] >= w["anchor"][:10]]
         if ref_now:
-            y, R = math.log(ref_now[-1]["price"]), REF_R ** 2
+            y, R = math.log(ref_now[-1]["price"]), self.k["ref_r"] ** 2
             K = f_var / (f_var + R)
             f_mu, f_var = f_mu + K * (y - f_mu), (1 - K) * f_var
         shade = self.shading(res)
@@ -202,12 +206,17 @@ class PriceEngine:
             last_any = r
         lw = res[-1]["week_id"] if res else None
         lw_rows = [r for r in res if r["week_id"] == lw]
+        farmers = {r["g"]: r["n"] for r in self.db.q("SELECT prelim_grade g, COUNT(DISTINCT farmer_id) n FROM lots WHERE week_id=? "
+                                                    "AND status NOT IN ('withdrawn','cancelled') GROUP BY prelim_grade", (w["id"],))}
         out = {"week": w["label"], "ready": True, "reference": ref_now[-1] if ref_now else (refs[-1] if refs else None),
                "fit": fit, "shade": shade, "elasticity": b_info, "weights": wts, "level_beq": round(math.exp(level), 4),
                "grades": {}}
         for g in GRADES:
             lad = math.log(wts[g] / wts["B"])
             mu, v = f_mu + lad, f_var
+            env = {"kalman": math.exp(mu), "sigma": math.sqrt(v), "ladder": wts[g] / wts["B"], "w_buyers": 0.0,
+                   "buyers": None, "buyers_top": None, "beta": b_info["b"], "cap": self.k["cap"], "pressure": 0.0,
+                   "reference": refs[-1]["price"] if refs else None, "rain": 1.0 if self.db.flag("rain_forecast") else 0.0}
             parts = [{"step": "Market level (Kalman)", "value": _money(math.exp(mu)),
                       "detail": f"grade B equivalent {_money(math.exp(f_mu))} x grade {g} ladder {wts[g] / wts['B']:.2f}",
                       "sd_pct": round(math.sqrt(v) * 100, 1)}]
@@ -216,6 +225,7 @@ class PriceEngine:
                 top = statistics.median(d["prices"])
                 y, R = math.log(top) + shade["shade"], shade["sd"] ** 2
                 K = v / (v + R)
+                env.update(buyers=math.exp(y), buyers_top=top, w_buyers=K)
                 mu, v = mu + K * (y - mu), (1 - K) * v
                 parts.append({"step": "This week's buyers", "value": _money(math.exp(mu)),
                               "detail": f"{len(d['buyers'])} buyer(s) said up to median {_money(top)}; buyers here usually end "
@@ -226,7 +236,8 @@ class PriceEngine:
             adj = 0.0
             if dem and sup[g]:
                 ratio = sup[g] / dem
-                adj = max(-MAX_ADJ, min(MAX_ADJ, -b_info["b"] * math.log2(ratio)))
+                env["pressure"] = math.log2(ratio)
+                adj = max(-self.k["cap"], min(self.k["cap"], -b_info["b"] * math.log2(ratio)))
                 mu += math.log(1 + adj)
                 parts.append({"step": "Supply and demand", "value": _money(math.exp(mu)),
                               "detail": f"{sup[g]:,.0f} kg offered vs {dem:,.0f} kg asked for ({ratio:.1f}x): "
@@ -234,6 +245,22 @@ class PriceEngine:
                                         f"({'learned' if b_info['learned'] else 'starting assumption'})"})
             sd = math.sqrt(v)
             price = math.exp(mu)
+            env.update(supply=sup[g], demand=dem, standard=price, last=(last.get(g) or {}).get("price"),
+                       avg4=self._avg4(res, g), farmers=farmers.get(g, 0),
+                       nbuyers=len((d.get("buyers") or set()) | ((sv.get("any") or {}).get("buyers") or set())))
+            if self._tree is not None:
+                from . import price_formula as pf
+                val = pf.evaluate(self._tree, {**env, **self.formula["params"]})
+                if math.isfinite(val) and pf.LOW <= val <= pf.HIGH:
+                    mu += math.log(val / price)
+                    price = val
+                    parts.append({"step": "Your formula", "value": _money(val),
+                                  "detail": f"the formula set in Settings, from Dure's standard {_money(env['standard'])}"})
+                else:
+                    parts.append({"step": "Your formula", "value": _money(price), "fallback": True,
+                                  "detail": "the formula could not be worked out this week" if not math.isfinite(val) else
+                                            f"the formula gave {_money(val)}, outside $0.20-25/kg; Dure used its standard estimate"})
+            out.setdefault("env", {})[g] = {k: (None if x is None else round(float(x), 4)) for k, x in env.items()}
             lr = last.get(g)
             if (not lr or lr["week_id"] != lw) and lw_rows:
                 # no result for this grade last week: last week's results on the B scale, through the grade ladder
@@ -263,6 +290,15 @@ class PriceEngine:
                                                                f"never priced below a worse one"}]
         return out
 
+    @staticmethod
+    def _avg4(res: list[dict], g: str):
+        by = {}
+        for r in res:
+            if r["grade"] == g:
+                by.setdefault(r["week_id"], []).append(r["price"])
+        wk = sorted(by)[-4:]
+        return statistics.mean(statistics.mean(by[w]) for w in wk) if wk else None
+
     def elasticity(self, res, steps, weeks) -> dict:
         pts = []
         idx = {wid: i for i, wid in enumerate(weeks)}
@@ -275,12 +311,12 @@ class PriceEngine:
             if d and s:
                 pred = steps[idx[r["week_id"]]][0]                       # what the filter expected before the result
                 pts.append((math.log2(s / d), math.log(r["beq"]) - pred))
-        if len(pts) < 6:
-            return {"b": PRIOR_B, "learned": False, "n": len(pts)}
+        if len(pts) < 6 or not self.k["learn"]:
+            return {"b": self.k["beta"], "learned": False, "n": len(pts)}
         lam = (0.02 / B_SD) ** 2 * len(pts)                              # ridge towards the prior
         sxx = sum(x * x for x, _ in pts)
         sxy = sum(x * y for x, y in pts)
-        b = (-sxy + lam * PRIOR_B) / (sxx + lam)
+        b = (-sxy + lam * self.k["beta"]) / (sxx + lam)
         return {"b": round(max(0.0, min(0.4, b)), 3), "learned": True, "n": len(pts)}
 
     # ------------------------------------------------------------------ history and honesty

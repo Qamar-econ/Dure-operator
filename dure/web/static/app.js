@@ -1375,26 +1375,13 @@ async function PAGES_money() {
       { h: "Ref", f: r => r.ref || "" }, { h: "By", f: r => r.by_user || "Dure" }], m.ledger, { max: 520, click: r => r.auction_id && go("deals", r.auction_id) })));
 }
 // ------------------------------------------------------------------ Settings
-const SET_TABS = [["prices", "Prices"], ["ai", "AI"], ["network", "Network"], ["phones", "Phones"], ["accounts", "Accounts"], ["safety", "Backup & audit"]];
+const SET_TABS = [["prices", "Price formula"], ["ai", "AI"], ["network", "Network"], ["phones", "Phones"], ["accounts", "Accounts"], ["safety", "Backup & audit"]];
 async function PAGES_settings(args) {
   const tab = SET_TABS.find(t => t[0] === args[0]) ? args[0] : "prices";
   const body = await { prices: setPrices, ai: setAI, network: setNetwork, phones: setPhones, accounts: setAccounts, safety: setSafety }[tab]();
   return el("div", { class: "page" }, el("div", { class: "seg" }, SET_TABS.map(([k, l]) => el("button", { "aria-pressed": String(k === tab), onclick: () => go("settings", k) }, l))), body);
 }
-async function setPrices() {
-  const [prices, pr] = await Promise.all([api("/api/prices"), api("/api/pricing")]);
-  const p = { date: el("input", { type: "date", required: true, value: ST.now.slice(0, 10) }), source: el("input", { required: true, maxlength: 80, placeholder: "e.g. exporter's posted price" }),
-    price: el("input", { type: "number", step: "0.01", min: "0", required: true }) };
-  return el("div", { class: "grid2" },
-    panel("Reference price", "per kg, grade B", el("form", { class: "form", onsubmit: (e) => { e.preventDefault();
-      act(() => api("/api/prices", { date: p.date.value, source: p.source.value.trim(), price: +p.price.value }), "Saved"); } },
-      el("label", {}, "Date", p.date), el("label", {}, "Source", p.source), el("label", {}, "Price per kg", p.price), el("button", { class: "primary", type: "submit" }, "Add")),
-      table([{ h: "Date", f: r => r.date }, { h: "Source", f: r => r.source }, { h: "Price", num: 1, f: r => money(r.price) }], prices, { max: 300 })),
-    panel("Fair price estimate", "what Dure expects each grade to fetch", priceBands(pr.estimate),
-      table([{ h: "Grade", f: ([g]) => gdot(g) }, { h: "Estimate", num: 1, f: ([, e]) => money(e.price) }, { h: "Reserve", num: 1, f: ([g]) => pr.reserve[g] ? money(pr.reserve[g]) : "-" },
-        { h: "Why", wrap: 1, f: ([, e]) => e.why.join("; ") }], Object.entries(pr.estimate.grades)),
-      el("p", { class: "small muted" }, "Reserves never go below the estimate's lower bound once a grade has three past results. A price below the reserve always comes to you.")));
-}
+async function setPrices() { return pricesStudio(); }
 async function setAI() {
   const md = await api("/api/models");
   const ai = ST.ai;

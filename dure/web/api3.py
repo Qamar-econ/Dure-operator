@@ -41,6 +41,13 @@ class PlanIn(BaseModel):
     note: str = Field("", max_length=200)
 
 
+class FormulaIn(BaseModel):
+    expr: str = Field(min_length=1, max_length=400)
+    params: dict[str, float] = Field(default_factory=dict)
+    knobs: dict[str, bool | float] = Field(default_factory=dict)
+    note: str = Field("", max_length=200)
+
+
 def clean_times(t: dict) -> dict:
     if set(t) != set(STEP_KEYS) or not all(isinstance(v, str) and WHEN.match(v) for v in t.values()):
         raise HTTPException(400, "every step needs a date and time")
@@ -56,6 +63,7 @@ def clean_times(t: dict) -> dict:
 def register(app, ctx: dict) -> None:
     rt, session, audit = ctx["rt"], ctx["session"], ctx["audit"]
     db, m, op = rt.db, rt.market, rt.operator
+    write_lock = ctx["write_lock"]
 
     # ---------------------------------------------------------------- where the cycle is, and what to show for it
     STEPS = [("offers", "Offers"), ("review", "Plan review"), ("auction", "Auction"), ("decide", "Farmers decide"),
@@ -327,7 +335,79 @@ def register(app, ctx: dict) -> None:
                                 "low": min(bids) if bids else r.get("price"), "close": r.get("price"),
                                 "kg": r.get("kg") or r.get("sold_kg") or 0, "bids": len(bids), "fair": st.get("fair")})
         refs = [dict(r) for r in db.q("SELECT date, source, price, note FROM market_prices ORDER BY date DESC, id DESC LIMIT 20")]
-        return {"estimate": est, "history": hist, "candles": candles, "references": refs, "now": m.nows()}
+        from .. import price_formula as pf
+        return {"estimate": est, "history": hist, "candles": candles, "references": refs, "now": m.nows(),
+                "formula": {"latex": pf.latex(pf.parse(pe.formula["expr"], pe.formula["params"])), "custom": pe.formula["custom"],
+                            "params": pe.formula["params"]}}
+
+    # ---------------------------------------------------------------- the fair-price formula (Settings > Prices)
+    from .. import price_formula as pf
+
+    def formula_view(est: dict) -> dict:
+        cur = pf.current(db)
+        k = pf.knobs(db)
+        env = est.get("env") or {}
+        return {"expr": cur["expr"], "params": cur["params"], "custom": cur["custom"], "standard": pf.STANDARD,
+                "latex": pf.latex(pf.parse(cur["expr"], cur["params"])), "standard_latex": pf.latex(pf.parse(pf.STANDARD)),
+                "knobs": [{"key": n, **spec, "value": k[n]} for n, spec in pf.KNOBS.items()], "learn": k["learn"],
+                "learned": {"fit": est.get("fit"), "shade": est.get("shade"), "elasticity": est.get("elasticity")},
+                "vars": [{"name": n, "symbol": sym, "about": about, "unit": unit,
+                          "values": {g: (env.get(g) or {}).get(n) for g in "ABC"}} for n, (sym, about, unit) in pf.VARS.items()],
+                "funcs": list(pf.FUNCS), "week": est.get("week"),
+                "log": list(reversed(db.flag("price_formula_log") or []))[:12]}
+
+    def formula_engines(body: FormulaIn):
+        from ..price_engine import PriceEngine
+        try:
+            params = pf.check_params(body.params)
+            tree = pf.parse(body.expr, params)
+            kn = pf.check_knobs(body.knobs)
+        except pf.FormulaError as e:
+            raise HTTPException(400, str(e))
+        custom = body.expr.replace(" ", "") != pf.STANDARD.replace(" ", "") or bool(params)
+        new = PriceEngine(m, knobs=kn, formula={"expr": body.expr, "params": params, "custom": custom})
+        return tree, params, kn, new
+
+    @app.get("/api/price/formula")
+    def formula_get(s=Depends(session)):
+        from ..price_engine import PriceEngine
+        return formula_view(PriceEngine(m).estimate())
+
+    @app.post("/api/price/formula/try")
+    def formula_try(body: FormulaIn, s=Depends(session)):
+        """What this formula and these weights would give this week, and how they would have done in past weeks
+        (walk-forward: each week only with what was known before it). Nothing is saved."""
+        from ..price_engine import PriceEngine
+        tree, params, kn, new = formula_engines(body)
+        cur = PriceEngine(m)
+        a, b = cur.estimate(), new.estimate()
+        ha, hb = cur.history(), new.history()
+        grades = {g: {"now": (a["grades"].get(g) or {}).get("price"), "new": (b["grades"].get(g) or {}).get("price"),
+                      "low": (b["grades"].get(g) or {}).get("low"), "high": (b["grades"].get(g) or {}).get("high"),
+                      "fallback": any(x.get("fallback") for x in (b["grades"].get(g) or {}).get("steps", []))} for g in "ABC"}
+        weeks = [{"week": x["week"], "now": {g: x["grades"][g]["est"] for g in "ABC"}, "new": {g: y["grades"][g]["est"] for g in "ABC"},
+                  "actual": {g: x["grades"][g]["actual"] for g in "ABC"}} for x, y in zip(ha["weeks"], hb["weeks"])]
+        return {"latex": pf.latex(tree), "used": pf.used(tree), "grades": grades, "weeks": weeks,
+                "backtest": {"now": {"coverage": ha["coverage"], "error": ha["mean_error_pct"], "n": ha["checked"]},
+                             "new": {"coverage": hb["coverage"], "error": hb["mean_error_pct"], "n": hb["checked"]}}}
+
+    @app.post("/api/price/formula")
+    def formula_save(body: FormulaIn, s=Depends(session), _l=Depends(write_lock)):
+        if (db.one("SELECT role FROM users WHERE id=?", (s["user_id"],)) or {}).get("role") != "admin":
+            raise HTTPException(403, "only the administrator can change how the fair price is worked out")
+        if len(body.note.strip()) < 5:
+            raise HTTPException(400, "say in a few words why (it goes into the audit log)")
+        tree, params, kn, _ = formula_engines(body)
+        now = m.nows()
+        db.set_flag("price_formula", {"expr": body.expr.strip(), "params": params}, now)
+        db.set_flag("price_knobs", kn, now)
+        log = (db.flag("price_formula_log") or [])[-29:]
+        log.append({"at": now, "by": s["username"], "expr": body.expr.strip(), "params": params, "knobs": kn,
+                    "note": body.note.strip()})
+        db.set_flag("price_formula_log", log, now)
+        audit(s["username"], "price_formula", {"expr": body.expr.strip(), "params": params, "knobs": kn, "note": body.note.strip()})
+        from ..price_engine import PriceEngine
+        return formula_view(PriceEngine(m).estimate())
 
     # ---------------------------------------------------------------- calendar: Google Calendar layout and export
     def cal_events():
@@ -363,7 +443,6 @@ def register(app, ctx: dict) -> None:
 
     # ---------------------------------------------------------------- Plan: future cycles
     from .. import planning
-    write_lock = ctx["write_lock"]
 
     @app.get("/api/plan")
     def plan(s=Depends(session)):
