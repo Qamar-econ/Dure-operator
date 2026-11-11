@@ -337,6 +337,8 @@ def select_and_award(m, j: dict) -> None:
 
 def award(m, code: str, driver_id: int, price: float) -> None:
     j = m.db.one("SELECT * FROM truck_jobs WHERE code=?", (code,))
+    # the "no driver" alert is answered once the job has a driver
+    m.db.x("UPDATE alerts SET seen=1 WHERE seen=0 AND text LIKE ?", (f"No driver for {code} %",))
     deadline = m.now + timedelta(minutes=m.s.schedule.accept_minutes)
     m.db.x("UPDATE truck_jobs SET status='awarded', driver_id=?, price=?, accept_deadline=? WHERE id=?",
            (driver_id, price, iso(deadline), j["id"]))

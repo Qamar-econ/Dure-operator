@@ -341,7 +341,7 @@ class Talk:
         days = w["days"][:4]
         lines = []
         if now.get("text"):
-            lines.append(f"Now: {now['text']}" + (f", {now['temp']:.0f}°C" if now.get("temp") is not None else "") + ".")
+            lines.append(f"Now: {now['text']}" + (f", {now['temp']:.0f} degrees" if now.get("temp") is not None else "") + ".")
         fc = []
         for i, d in enumerate(days[:3]):
             dt = datetime.strptime(d["date"], "%Y-%m-%d")

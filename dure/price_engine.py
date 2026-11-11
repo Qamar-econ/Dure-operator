@@ -247,6 +247,20 @@ class PriceEngine:
                                 "trend_pct": round((price / lr["price"] - 1) * 100, 1) if lr else None,
                                 "supply_kg": round(sup[g]), "demand_kg": round(dem), "steps": parts,
                                 "history": sum(1 for r in res if r["grade"] == g)}
+        # A better grade never gets a lower baseline than a worse one: buyers would bid it the other way round.
+        # Survey and supply adjustments can cross the grades in a thin week; the better grade is lifted to at least
+        # the worse one's level (pool-adjacent violators on the ladder-normalised prices).
+        gs = [g for g in GRADES if g in out["grades"]]
+        for hi_g, lo_g in zip(gs, gs[1:]):
+            hi, lo = out["grades"][hi_g], out["grades"][lo_g]
+            if hi["price"] < lo["price"]:
+                ratio = wts[hi_g] / wts[lo_g] if wts.get(lo_g) else 1.0
+                floor = round(max(lo["price"], lo["price"] * min(ratio, 1.03)), 2)
+                k = floor / hi["price"]
+                hi.update(price=floor, low=round(hi["low"] * k, 2), high=round(hi["high"] * k, 2))
+                hi["steps"] = list(hi["steps"]) + [{"step": "Grade order", "value": _money(floor),
+                                                     "detail": f"kept at or above grade {lo_g} ({_money(lo['price'])}): a better grade is "
+                                                               f"never priced below a worse one"}]
         return out
 
     def elasticity(self, res, steps, weeks) -> dict:

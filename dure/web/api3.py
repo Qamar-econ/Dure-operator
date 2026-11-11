@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from ..clock import iso, parse
 from . import views
+from ..market import money
 
 
 class External(BaseModel):
@@ -218,6 +219,39 @@ def register(app, ctx: dict) -> None:
             brief.append(f"{n_tasks} alert{'s' if n_tasks != 1 else ''} wait{'s' if n_tasks == 1 else ''} for you.")
         if db.flag("rain_forecast"):
             brief.append("Heavy rain is likely within 48 h: farmers with coffee on offer get storage advice.")
+        sv = stage_view(w)
+        st = sv["stage"]
+        say = None
+        au = sv.get("auction")
+        if st == "review" and au:
+            say = (f"Dure's auction plan is ready: {len(au['books'])} product{'s' if len(au['books']) != 1 else ''}, "
+                   f"{sum(b['kg'] for b in au['books']):,.0f} kg. Bidding opens {views_when(m, parse(au['opens_at']))}"
+                   + ("; review it before then, or it opens as planned." if au.get("approval") else ".") if au.get("opens_at") else "")
+        elif st == "auction" and au:
+            close = au["round1_close"] if au["status"] == "round1" else au["round2_close"]
+            bids = [f"{b['name']} {money(b['best'])}" for b in au["books"] if b["best"]]
+            say = (f"Bidding is open until {views_when(m, parse(close))}. "
+                   + (f"Best so far: {', '.join(bids)}." if bids else "No bids yet; buyers have the products and starting prices."))
+        elif st == "decide":
+            v = (sv.get("votes") or {}).get("counts") or {}
+            if au and any(b.get("held") for b in au["books"]):
+                say = "Some prices came in below the reserve: accept them or keep the coffee for the next auction."
+            else:
+                yes, tot = (v.get("yes") or {}).get("n", 0), sum(x["n"] for x in v.values())
+                vc = (sv.get("votes") or {}).get("vote_close")
+                say = f"Farmers are answering: {yes} of {tot} said yes so far" + (f"; answers close {views_when(m, parse(vc))}." if vc else ".")
+        elif st == "pickup":
+            jobs = sv.get("jobs") or []
+            lots, got = sum(j["lots"] for j in jobs), sum(j["picked"] for j in jobs)
+            nodrv = [j["code"] for j in jobs if not j["driver"]]
+            say = (f"Pickup: {got} of {lots} farmers collected." if jobs else "Booking the truck for pickup.") + \
+                  (f" {', '.join(nodrv)} still has no driver." if nodrv else "")
+        elif st == "pay":
+            P = sv.get("payments") or {}
+            paid, wait = P.get("paid", {"n": 0, "amount": 0}), P.get("pending", {"n": 0, "amount": 0})
+            say = f"Paying farmers: {paid['n']} paid ({money(paid['amount'])})" + (f", {wait['n']} still to pay ({money(wait['amount'])})." if wait["n"] else ", everyone paid.")
+        if say:
+            brief = [say] + [x for x in brief if x.startswith("Next:") or "alert" in x or "rain" in x.lower()]
         if m.planning() and ph == "closed":
             nxt = db.one("SELECT * FROM weeks WHERE phase='planned' ORDER BY anchor LIMIT 1")
             brief = ["No cycle is running."] + ([f"Next: {nxt['label']} offers open {views_when(m, parse(json.loads(nxt['times'])['intake_open']))}."]
@@ -241,7 +275,7 @@ def register(app, ctx: dict) -> None:
                 "tasks": tasks, "n_tasks": n_tasks, "feed": feed, "weather": db.flag("weather"),
                 "problems": db.q("SELECT id, level, text, created_at FROM alerts WHERE seen=0 AND level IN ('critical','warn') "
                                  "ORDER BY CASE level WHEN 'critical' THEN 0 ELSE 1 END, id DESC LIMIT 4"),
-                "rain": bool(db.flag("rain_forecast")), "stage": stage_view(w)}
+                "rain": bool(db.flag("rain_forecast")), "stage": sv}
 
     def views_when(m_, t_):
         from ..talk import when

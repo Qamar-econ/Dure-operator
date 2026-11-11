@@ -364,12 +364,18 @@ class Market:
             w = self.grade_weights()
             for gr in GRADES:
                 res[gr] = max(res.get(gr, 0), round(floor_b * w[gr] / w["B"] * 0.9, 2))
+        from .pricing import estimate
+        est = estimate(self).get("grades", {})
+        for gr, e in est.items():
+            # a reserve above what the market is expected to pay would hold every fair auction: keep it a little
+            # under the baseline, which already reflects this week's supply and demand
+            if gr in res and e.get("price"):
+                res[gr] = min(res[gr], round(e["price"] * 0.97, 2))
         if self.s.ai.price_model:
             # the fair-price estimate's lower bound, once it rests on at least three past results for the grade
-            from .pricing import estimate
-            for gr, e in estimate(self).get("grades", {}).items():
+            for gr, e in est.items():
                 if e["history"] >= 3:
-                    res[gr] = max(res.get(gr, 0), e["low"])
+                    res[gr] = max(res.get(gr, 0), min(e["low"], round(e["price"] * 0.97, 2)))
         return res
 
     def update_risk(self) -> None:
@@ -1065,6 +1071,7 @@ class Market:
             return
         low = (state.get("_text") or "").lower()
         if it.intent in ("demand", "bid") and w["phase"] not in ("pre", "intake") and \
+                not self.db.val("SELECT 1 FROM auctions WHERE status IN ('round1','round2')") and \
                 not re.search(r"\b(need|want|looking|order|up to|max|top|tonnes?|tons?|week)\b", low):
             last = self.db.one("SELECT * FROM auctions WHERE week_id=? AND status NOT IN ('planned','round1','round2') "
                                "ORDER BY id DESC LIMIT 1", (w["id"],))
@@ -1397,7 +1404,9 @@ class Market:
         starts = plan.get("start", {})
         lots = self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='in_auction'", (aid,))
         supply = self.book_supply(aid)
-        books = "\n".join(f"- {kg:,.0f} kg of {self.book_words(b)}"
+        mix = self.blend_mix(aid)
+        mixw = ", ".join(f"{g} {v * 100:.0f}%" for g, v in sorted(mix.items()) if v >= 0.05)
+        books = "\n".join(f"- {kg:,.0f} kg of {self.book_words(b)}" + (f" ({mixw})" if b == "blended" and mixw else "")
                           + (f", starting at {money(starts[b]['price'])}/kg" if starts.get(b) else "") for b, kg in sorted(supply.items()))
         sale = self.sale_words(au)
         ex = next(iter(sorted(supply)), "blended")
@@ -1609,7 +1618,15 @@ class Market:
         rows = self.db.q("SELECT prelim_grade g, SUM(kg) kg FROM lots WHERE auction_id=? AND pool='blended' "
                          "AND status='in_auction' GROUP BY g", (auction_id,))
         tot = sum(r["kg"] for r in rows) or 1
-        return round(sum(res.get(r["g"], 0) * r["kg"] for r in rows) / tot, 2)
+        # buyers pay a little less for a mixed lot than for the same grades sold apart (they sort it themselves)
+        return round(sum(res.get(r["g"], 0) * r["kg"] for r in rows) / tot * 0.97, 2)
+
+    def blend_mix(self, auction_id: int) -> dict:
+        """Grade shares of the mixed lot, so buyers know what they bid on."""
+        rows = self.db.q("SELECT COALESCE(photo_grade, prelim_grade) g, SUM(kg) kg FROM lots WHERE auction_id=? AND "
+                         "pool='blended' AND status='in_auction' GROUP BY g", (auction_id,))
+        tot = sum(r["kg"] for r in rows) or 1
+        return {r["g"]: r["kg"] / tot for r in rows if r["g"]}
 
     def _clear_book(self, au: dict, book: str, supply_kg: float, exclude: set[int]) -> dict:
         self.db.x("DELETE FROM allocations WHERE auction_id=? AND book=? AND dropped=0", (au["id"], book))

@@ -211,7 +211,7 @@ def calendar(m) -> dict:
                 if b["end"] > a and b["start"] < end:
                     blocks.append({**b, "label": (f"{r['label']}: " if many and r.get("times") else "") + b["label"],
                                    "planned": r["phase"] == "planned"})
-        label = w["label"] if w["phase"] not in ("closed",) else f"W{a.isocalendar()[1]:02d}"
+        label = f"W{a.isocalendar()[1]:02d}"
     else:
         a = parse(w["anchor"])
         blocks = _blocks(m, w)

@@ -289,42 +289,65 @@ function miniDonut(parts, center, label, ring) {
   g.append(svg("text", { x: c, y: c + 4, "text-anchor": "middle", "font-size": 12.5, "font-weight": 650, fill: INK }, center));
   return g;
 }
+function tileRing(parts, total) {
+  // a "square donut": the share of each part runs around the tile's own rounded edge, clockwise from the top
+  const S = 132, sw = 7, x = sw / 2 + 0.5, w = S - sw - 1, rx = 26 - x;
+  const g = svg("svg", { viewBox: `0 0 ${S} ${S}`, class: "tring", "aria-hidden": "true" });
+  g.append(svg("rect", { x, y: x, width: w, height: w, rx, fill: "none", stroke: GRID, "stroke-width": sw, pathLength: 100 }));
+  const tot = total || parts.reduce((a, p) => a + p.v, 0) || 1;
+  let at = 0;
+  for (const p of parts.filter(p => p.v > 0)) {
+    const len = Math.max(0, p.v / tot * 100 - (parts.length > 1 ? 0.8 : 0));
+    g.append(svg("rect", { x, y: x, width: w, height: w, rx, fill: "none", stroke: p.c, "stroke-width": sw, pathLength: 100,
+      "stroke-dasharray": `${len} ${100 - len}`, "stroke-dashoffset": -at, "stroke-linecap": "butt" }, svg("title", {}, p.tip || "")));
+    at += p.v / tot * 100;
+  }
+  return g;
+}
 function widgets(o) {
-  // small square tiles, like phone home-screen widgets: a title, one picture, one number
+  // phone home-screen widgets: a rounded square each, the picture fills the square
   const k = o.kpi, wx = o.weather && o.weather.now, gr = o.grades;
-  const T = (cls, title, tip, ...kids) => el("div", { class: "wdg " + cls, "data-tip": tip || null }, el("span", { class: "wl" }, title), el("div", { class: "wb" }, ...kids));
-  const offParts = ["A", "B", "C"].map(g => ({ c: GC[g], v: (gr[g] || {}).offered || 0, tip: `Grade ${g} offered\n${kg((gr[g] || {}).offered || 0)}` }));
-  const askParts = ["A", "B", "C", "any"].map(g => ({ c: GC[g], v: (gr[g] || {}).asked || 0, tip: `${g === "any" ? "Any grade" : "Grade " + g} asked for\n${kg((gr[g] || {}).asked || 0)}` }));
-  const vs = k.offered_last_same_time ? k.offered / k.offered_last_same_time : null;
-  const w1 = T("w-off", "Offered", `Coffee offered this week: ${kg(k.offered)}, by grade` + (k.asked ? `\nOuter ring: ${Math.round(k.offered / k.asked * 100)}% of what buyers asked for` : "")
-      + (vs ? `\nAt this point last week: ${kg(k.offered_last_same_time)}` : ""),
-    miniDonut(offParts, tshort(k.offered), "Offered by grade", k.asked ? k.offered / k.asked : null));
-  const w2 = T("w-ask", "Buyers ask", `Buyers asked for ${kg(k.asked)} this week (${k.buyers} of ${k.buyers_total || k.buyers} answered)\n`
-      + (k.by_buyer || []).map(b => `${b.name}: ${kg(b.kg)}`).join("\n"),
-    miniDonut(askParts, tshort(k.asked), "Asked for by grade"));
-  const tot = Math.max(k.farmers_total || 0, k.farms);
-  const w3 = T("w-farms", "Farms selling", `${k.farms} of ${tot} registered farmers have coffee on offer this week` + (k.new_farms ? `\n${k.new_farms} selling for the first time` : ""),
-    miniDonut([{ c: "#3a8a4c", v: k.farms }, { c: "transparent", v: Math.max(0, tot - k.farms) }], `${k.farms}/${tot}`, "Farms selling"));
+  const T = (cls, tip, ...kids) => el("div", { class: "wdg " + cls, "data-tip": tip || null }, ...kids);
+  const last = o.stage && o.stage.stage === "idle";
+  const head = (t) => el("span", { class: "wl" }, last && /Offered|Buyers ask|Farms/.test(t) ? `${t} · ${o.week}` : t);
+  const offParts = ["A", "B", "C"].map(g => ({ c: GC[g], v: (gr[g] || {}).offered || 0, tip: `Grade ${g}: ${kg((gr[g] || {}).offered || 0)}` }));
+  const askParts = ["A", "B", "C", "any"].map(g => ({ c: GC[g], v: (gr[g] || {}).asked || 0, tip: `${g === "any" ? "Any grade" : "Grade " + g}: ${kg((gr[g] || {}).asked || 0)}` }));
+  const cover = k.asked ? Math.round(k.offered / k.asked * 100) : null;
+  const gradeKey = (parts) => el("div", { class: "gkey" }, parts.filter(p => p.v > 0).map(p => el("span", {}, el("i", { style: `background:${p.c}` }), p.tip.split(":")[0].replace("Grade ", "").replace("Any grade", "any"))));
+  const w1 = T("w-off ring", `Coffee offered this week: ${kg(k.offered)}\nThe edge shows each grade's share.` + (cover !== null ? `\n${cover}% of the ${kg(k.asked)} buyers asked for.` : ""),
+    tileRing(offParts), head("Offered"), el("b", { class: "big" }, tshort(k.offered)),
+    el("span", { class: "ws" }, cover !== null ? `${cover}% of demand` : "no demand yet"), gradeKey(offParts));
+  const w2 = T("w-ask ring", `Buyers asked for ${kg(k.asked)} this week (${k.buyers} of ${k.buyers_total || k.buyers} answered)\n` + (k.by_buyer || []).map(b => `${b.name}: ${kg(b.kg)}`).join("\n"),
+    tileRing(askParts), head("Buyers ask"), el("b", { class: "big" }, tshort(k.asked)),
+    el("span", { class: "ws" }, `${k.buyers} of ${k.buyers_total || k.buyers} buyers`), gradeKey(askParts));
+  // farms: one dot per registered farmer, filled when they sell this week
+  const tot = Math.max(k.farmers_total || 0, k.farms), dots = Math.min(tot, 80), on = Math.round(k.farms / Math.max(1, tot) * dots);
+  const cols = dots > 60 ? 10 : 10;
+  const w3 = T("w-farms", `${k.farms} of ${tot} registered farmers have coffee on offer this week` + (k.new_farms ? `\n${k.new_farms} selling for the first time` : ""),
+    el("div", { class: "wrowt" }, head("Farms selling"), el("b", {}, `${k.farms}`, el("small", {}, `/${tot}`))),
+    el("div", { class: "dots", style: `grid-template-columns:repeat(${cols}, 1fr)` }, Array.from({ length: dots }, (_, i) => el("i", { class: i < on ? "on" : "" }))));
+  // owed: the tile fills with what has been paid this week
   const paid = k.paid_week + k.owed ? k.paid_week / (k.paid_week + k.owed) : 1;
-  const w4 = T("w-owed", "Owed to farmers", `Checked at pickup and not yet paid: ${money(k.owed)}` + (k.owed_farmers ? ` to ${k.owed_farmers} farmer(s)` : "") + `\nPaid this week: ${money(k.paid_week)}`,
-    el("b", { class: "big" }, money(k.owed)), el("div", { class: "meter" }, el("u", { style: `width:${paid * 100}%` })),
-    el("span", { class: "ws" }, k.owed ? `${k.owed_farmers} waiting` : "all paid"));
-  const cov = k.owed > 0 ? k.escrow / k.owed : null, f = cov === null ? 1 : Math.min(1, cov);
-  const ga = (a) => [32 + 24 * Math.cos(Math.PI * (1 - a)), 30 - 24 * Math.sin(Math.PI * (1 - a))], [gx, gy] = ga(f);
-  const w5 = T("w-esc", "Money held", `Buyers' money Dure holds until farmers are paid: ${money(k.escrow)}\n` + (cov === null ? "Nothing is owed right now." : `Covers ${Math.round(cov * 100)}% of what is owed.`),
-    svg("svg", { viewBox: "0 0 64 34", width: 58, height: 31, class: "gauge" },
-      svg("path", { d: "M8 30A24 24 0 0 1 56 30", fill: "none", stroke: GRID, "stroke-width": 6, "stroke-linecap": "round" }),
-      svg("path", { d: `M8 30A24 24 0 0 1 ${gx} ${gy}`, fill: "none", stroke: cov === null || cov >= 1 ? "#3a8a4c" : WARM, "stroke-width": 6, "stroke-linecap": "round" })),
-    el("b", {}, money(k.escrow)));
+  const w4 = T("w-owed level", `Checked at pickup and not yet paid: ${money(k.owed)}` + (k.owed_farmers ? ` to ${k.owed_farmers} farmer(s)` : "") + `\nPaid this week: ${money(k.paid_week)}`,
+    el("div", { class: "fill", style: `height:${Math.round(paid * 100)}%` }),
+    head("Owed to farmers"), el("b", { class: "big" }, money(k.owed)), el("span", { class: "ws" }, k.owed ? `${k.owed_farmers} farmer${k.owed_farmers === 1 ? "" : "s"} waiting` : "everyone paid"),
+    el("span", { class: "ws foot" }, `${money(k.paid_week)} paid this week`));
+  // money held: a bar of buyers' money against what is owed
+  const cov = k.owed > 0 ? k.escrow / k.owed : null;
+  const w5 = T("w-esc", `Buyers' money Dure holds until farmers are paid: ${money(k.escrow)}\n` + (cov === null ? "Nothing is owed right now." : `Covers ${Math.round(cov * 100)}% of what is owed.`),
+    head("Money held"), el("b", { class: "big" }, money(k.escrow)),
+    el("div", { class: "vault" }, el("div", { class: "vb" }, el("u", { style: `width:${cov === null ? (k.escrow > 0 ? 100 : 0) : Math.min(100, cov * 100)}%` }), cov !== null && cov < 1 ? el("i", {}) : null)),
+    el("span", { class: "ws" }, cov === null ? "nothing owed now" : cov >= 1 ? `covers owed ${cov >= 10 ? "10×+" : cov.toFixed(1) + "×"}` : `covers ${Math.round(cov * 100)}% of owed`));
   let w6 = null;
   if (wx) {
-    const nx = ((o.weather.days) || [])[1];
     const sky = wx.kind === "sun" ? (wx.night ? "night" : "clear") : wx.kind === "cloud" ? (wx.night ? "night" : "cloudy") : "rainy";
+    const nx = ((o.weather.days) || [])[1];
     w6 = el("div", { class: "wdg w-wx sky-" + sky, "data-tip": `Ermera now: ${Math.round(wx.temp)}°, ${wx.text || ""}` + ((o.weather.days || []).slice(1, 4).map(d => `\n${d.date.slice(5)}: ${d.tmin}°–${d.tmax}°, rain ${d.rain_prob}%`).join(""))
         + (o.rain ? "\nHeavy rain likely within 48 h." : "") + `\n${o.weather.source || ""}` },
-      el("div", { class: "wxtop" }, el("span", { class: "wl" }, "Ermera"), wxIcon(wx.kind, 34, wx.night, true)),
+      el("div", { class: "wxtop" }, el("span", { class: "wl" }, "Ermera"), wxIcon(wx.kind, 38, wx.night, true)),
       el("b", { class: "temp" }, `${Math.round(wx.temp)}°`),
-      el("span", { class: "ws" }, o.rain ? "Rain coming" : (wx.text || "")));
+      el("span", { class: "ws" }, o.rain ? "Rain coming" : (wx.text || "")),
+      nx ? el("span", { class: "ws foot" }, `Tmrw ${nx.tmax}°, rain ${nx.rain_prob}%`) : null);
   }
   return el("div", { class: "widgets" }, w1, w2, w3, w4, w5, w6);
 }
@@ -754,8 +777,10 @@ async function PAGES_plan(args) {
       { h: "Offers open", f: c => dayhm(c.times.intake_open) }, { h: "Auction", f: c => dayhm(c.times.bidding_open) }, { h: "Pickup", f: c => new Date(tOf(c.times.pickup)).toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short" }) },
       { h: "State", f: c => tag(...(PLAN_STATE[c.state] || [c.state, ""])) }, { h: "Note", wrap: 1, f: c => c.notes || "" }],
       [...P.cycles].reverse().slice(0, 30), { click: c => c.editable && go("plan", c.id), empty: "No cycles yet." }));
+  const auto = !P.planning ? el("section", { class: "card plan-auto" }, el("b", {}, "Dure runs a one-week cycle every week by itself."),
+    el("span", { class: "muted" }, " Lock in a plan below to take over the calendar: from then on only planned cycles run.")) : null;
   const intro = ST && ST.needs_plan ? el("section", { class: "card plan-intro" }, el("h2", {}, "Start by planning this week's auction"),
     el("p", {}, "Nothing is scheduled yet. Choose the crop and how long offers stay open; Dure suggests dates from the harvest season, the last cycles and the weather, and checks your plan before you lock it in.")) : null;
-  return el("div", { class: "page plan" }, intro, el("div", { class: "plan-grid" }, el("div", { class: "stack" },
+  return el("div", { class: "page plan" }, intro, auto, el("div", { class: "plan-grid" }, el("div", { class: "stack" },
     el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "Roadmap"), el("span", { class: "muted small" }, "the red line is now; the dashed row is the cycle you are planning")), holder), list), form));
 }

@@ -46,8 +46,10 @@ class Person:
 class Simulator:
     def __init__(self, seed: int = 7, start: datetime | None = None, db_path: str = ":memory:",
                  settings: Settings | None = None, farmers: int = 40, buyers: int = 4, drivers: int = 6,
-                 reference_price: float | None = None, history_weeks: int = 0, progress=None, plan_first: bool = False):
+                 reference_price: float | None = None, history_weeks: int = 0, progress=None, plan_first: bool = False,
+                 rescue_trucks: bool = False):
         self.rng = random.Random(seed)
+        self.rescue_trucks = rescue_trucks       # the simulated operator phones a driver when a tender fails
         start = start or datetime(2026, 11, 9, 5, 0)   # a Monday, before intake opens
         live_start = start
         start = start - timedelta(weeks=history_weeks)
@@ -222,8 +224,12 @@ class Simulator:
                     continue
                 done.add(key)
                 g = book.split("-")[1] if book.startswith("premium-") else "BLEND"
-                mult = ({"A": 1.12, "B": 1.0, "C": 0.76, "BLEND": 0.97} if self.coffee else
-                        {"A": 1.04, "B": 0.99, "C": 0.93, "BLEND": 0.97})[g]
+                M = {"A": 1.12, "B": 1.0, "C": 0.76} if self.coffee else {"A": 1.04, "B": 0.99, "C": 0.93}
+                if g == "BLEND":         # a trader values a mixed lot by what is in it (Dure's text says), less a sorting discount
+                    mix = m.blend_mix(au["id"]) or {"B": 1.0}
+                    mult = 0.97 * sum(M.get(k, 1.0) * v for k, v in mix.items())
+                else:
+                    mult = M[g]
                 prev = t.setdefault("bids", {}).get((au["id"], book))
                 if rnd == 1:
                     if r.random() > 0.85:
@@ -475,7 +481,10 @@ class Simulator:
                 self.events.append(f"{now:%a %H:%M} operator {'approved' if approve else 'rejected'} {a['action']}")
         # a truck job nobody took: the operator phones the big-truck driver and assigns it (as on the Deals page)
         from . import dispatch
-        for j in self.rt.db.q("SELECT * FROM truck_jobs WHERE status='failed'"):
+        for j in (self.rt.db.q("SELECT * FROM truck_jobs WHERE status='failed'") if self.rescue_trucks else []):
+            failed_at = self.rt.db.val("SELECT MAX(created_at) FROM alerts WHERE text LIKE ?", (f"No driver for {j['code']} %",))
+            if not failed_at or now - parse(failed_at) < timedelta(hours=2):
+                continue                         # the operator needs a while to find a truck by phone
             big = next((p for p in self.people if p.role == "driver" and self.m.participant(p.pid)["capacity_kg"] >= j["total_kg"]
                         and p.traits.get("accepts")), None)
             if big:

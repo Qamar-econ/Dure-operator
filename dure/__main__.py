@@ -363,7 +363,7 @@ def main() -> None:
         if db_file.exists():
             db_file = sim_dir / f"demo-{int(time.time())}.db"
         sim = Simulator(seed=7, start=sim_start(), db_path=str(db_file), settings=sim_settings, farmers=SIM_FARMERS,
-                        history_weeks=SIM_WEEKS, progress=report, plan_first=True)
+                        history_weeks=SIM_WEEKS, progress=report, plan_first=True, rescue_trucks=True)
         tp = sim_settings.testphone or {}
         if tp.get("serial"):
             from .pair import reverse
