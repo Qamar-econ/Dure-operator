@@ -1022,8 +1022,8 @@ class Market:
         award waits is a confirmation. Product and kg come from the message if given, else from the buyer's last bid
         or survey answer. The PIN is still required for both (checked after this)."""
         low = text.lower().strip()
-        if it.intent == "unknown" and re.search(r"\b(where are we|status|what'?s happening|any news|update\??$|when does|"
-                                                 r"when is|how much (coffee|soy\w*) is coming|my (bid|order|win)s?\b)", low):
+        if it.intent == "unknown" and re.search(r"\b(where are we|status|what'?s happening|any news|update\??$|"
+                                                 r"my (bid|order|win)s?\b)", low):
             return Intent("status", {}, 0.9, "rules")
         if it.intent == "unknown" and re.fullmatch(r"(ok|okay|yes|confirm(ed)?|agreed?|deal)( confirmed| thanks| thank you)?[.!]*|"
                                                    r"(yes|ok),? confirmed[.!]*|(thanks|thank you|great|noted)[.! ]*", low):
@@ -1135,6 +1135,10 @@ class Market:
         if re.fullmatch(r"\W*(ok|okay|thanks|thank you|ok thanks|great|noted|good)\W*", low):
             self.send(ph, "You're welcome. I'll text you when there's news.")
             return
+        ans = self.buyer_answer(p, low)
+        if ans:
+            self.send(ph, ans)
+            return
         rp = self.reference_price() or (2.85 if self.s.coffee else 9.0)
         self.send(ph, f"Sorry, I didn't catch that. To bid, send your price and PIN, e.g. '{rp:.2f} #PIN'. To tell me what "
                       f"you need this week: 'grade A, {'1 tonne' if self.s.coffee else '10 tonnes'}, up to {rp * 1.08:.2f}'. "
@@ -1166,11 +1170,71 @@ class Market:
             return f"I have your order for this week ({self._demand_words(d)}).{when_}"
         return f"I don't have your order for this week yet.{when_} Tell me what you need, e.g. 'grade A, 2 tonnes, up to 2.90'."
 
+    def buyer_answer(self, p, low: str) -> str | None:
+        """Grounded answers to a buyer's questions: every number comes from this market. Nothing about other
+        buyers is shared except how many there are."""
+        w = self.week()
+        t = self.times(w)
+        first = p["name"].split()[0]
+        if re.fullmatch(r"\W*(hi|hello|hey|good (morning|afternoon|evening)|bom dia|bondia)\W*(\w+)?\W*", low):
+            return f"Hello {first}. " + self.buyer_status(p)
+        if re.search(r"\b(other buyers?|who (else|is) (buying|bidding)|competitor|who bids)\b", low):
+            n = self.db.val("SELECT COUNT(DISTINCT buyer_id) FROM demand WHERE week_id=? AND kg>0", (w["id"],))
+            return (f"I don't share who else is buying; every buyer gets the same texts and the same rules. "
+                    f"{n} buyer{'s' if n != 1 else ''} told me what they need this week.")
+        if re.search(r"\b(discount|cheaper|negotiat|special price|better price|deal for me)\b", low):
+            return ("Prices are set in the auction and are the same for every buyer of a product: there are no private "
+                    "discounts. Bid what the coffee is worth to you; if you win, you pay the clearing price.")
+        if re.search(r"\b(what do you have|how much (coffee|soy\w*)|supply|on offer|in the pool|coming this week|available)\b", low):
+            pt = self.pool_totals(w["id"])
+            tot = sum(v["kg"] for v in pt.values())
+            if w["phase"] not in ("intake", "pre") or not tot:
+                au = self.db.one("SELECT * FROM auctions WHERE status IN ('planned','round1','round2') ORDER BY id DESC LIMIT 1")
+                if au:
+                    sup = self.book_supply(au["id"])
+                    return ("In " + self.sale_words(au) + ": " + "; ".join(f"{kg:,.0f} kg of {self.book_words(b)}" for b, kg in sorted(sup.items()))
+                            + ".")
+                return "Nothing is on offer right now. I'll text you when farmers start offering for the next auction."
+            by = ", ".join(f"grade {g} {v['kg']:,.0f} kg" for g, v in sorted(pt.items()) if g)
+            return (f"So far farmers have offered {tot:,.0f} kg ({by}). Offers close {t['intake_close']:%a %H:%M} and "
+                    f"bidding opens {t['bidding_open']:%a %H:%M}.")
+        if re.search(r"\b(price|how much (is|for)|per kg|rate)\b", low):
+            from .pricing import estimate
+            est = estimate(self).get("grades") or {}
+            g = (re.search(r"\bgrade\s*([abc])\b|\b([abc])\s*grade\b", low) or [None])
+            gs = [x.upper() for x in (g.groups() if hasattr(g, "groups") else []) if x] or [k for k in GRADES if k in est]
+            parts = [f"grade {k} about {money(est[k]['price'])}/kg ({money(est[k]['low'])}-{money(est[k]['high'])})" for k in gs if k in est]
+            if not parts:
+                return "I don't have enough recent sales to give a baseline yet. The auction will set the price."
+            return "Dure's baseline this week: " + "; ".join(parts) + ". It's an estimate from recent auctions and buyers' answers; the auction sets the real price."
+        if re.search(r"\b(when|what time|what day)\b", low):
+            if re.search(r"\b(pick ?up|collect|deliver)", low):
+                return f"Pickup is {t['pickup']:%A} {self.s.schedule.pickup_window}; every sack is weighed and checked at intake."
+            if re.search(r"\b(pay|invoice|deposit)", low):
+                return "Pay the deposit when you confirm a win, and the rest before pickup. Your invoice follows the intake check."
+            return (f"This cycle: offers close {t['intake_close']:%a %H:%M}, bidding opens {t['bidding_open']:%a %H:%M} "
+                    f"and closes {t['round2_close']:%a %H:%M}, pickup {t['pickup']:%A}.")
+        if re.search(r"\b(invoice|owe|balance|deposit|pay|payment)\b", low):
+            from . import ledger
+            due = 0.0
+            for au in self.db.q("SELECT id FROM auctions WHERE status='done' ORDER BY id DESC LIMIT 6"):
+                for inv in ledger.invoices(self, au["id"]):
+                    if inv["buyer_id"] == p["id"]:
+                        due += max(0.0, inv["balance"])
+            return (f"You have {money(due)} still to pay to Dure." if due > 0.01 else "You have nothing to pay right now.") + \
+                " Pay by bank transfer to Dure's account; the operator confirms it."
+        if re.search(r"\b(grade|quality|moisture|defects?|check)\b", low):
+            return ("Every lot is weighed and checked at intake: moisture, foreign matter and defects. The checked grade "
+                    "decides what you pay; delivered weight can differ by up to 10%.")
+        return None
+
     def _demand_words(self, items) -> str:
         out = []
         for r in items:
             g, kg, price = (r["grade"], r["kg"], r["price"]) if isinstance(r, dict) or hasattr(r, "keys") else r
-            amt = f"{float(kg) / 1000:,.1f} tonnes".replace(".0 ", " ") if float(kg) >= 1000 else f"{float(kg):,.0f} kg"
+            tn = float(kg) / 1000
+            amt = (("1 tonne" if abs(tn - 1) < 0.05 else f"{tn:,.1f} tonnes".replace(".0 ", " ")) if float(kg) >= 1000
+                   else f"{float(kg):,.0f} kg")
             out.append(f"{'any grade' if g in (None, 'any') else 'grade ' + g}, {amt}" + (f", up to {money(price)}/kg" if price else ""))
         return "; ".join(out)
 
