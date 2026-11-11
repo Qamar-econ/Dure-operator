@@ -127,7 +127,7 @@ PROFILES = {
                    "cold_start_weights": {"A": 1.12, "B": 1.00, "C": 0.76},
                    "reserve_factor": {"A": 1.10, "B": 0.97, "C": 0.72}},
         "guardrails": {"min_auction_kg": 1500.0, "haul_cost_per_kg": 0.05, "truck_cap_per_kg": 0.08, "min_book_kg": 300.0},
-        "example_offer": "coffee 50 kg A 2.60",
+        "example_offer": "I have 50 kg of coffee, minimum $2.60",
         "network": {"latitude": -8.84, "longitude": 125.32},
     },
     # Zambia soybean (Chris Lindinger's suggestion): English SMS, moisture meter and sieve.

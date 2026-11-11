@@ -46,15 +46,16 @@ class Brain:
         why = []
         rec = self.record(action)
         if rec["rejected"] >= 2:
-            why.append(f"you turned down {LABEL.get(action, action)} {rec['rejected']} of the last {rec['n']} times")
+            why.append(f"you said no to a {LABEL.get(action, action)} {rec['rejected']} of the last {rec['n']} times")
         if action == "express_auction":
             pl = self.m.planner()
+            nb = (state or {}).get("buyers_with_demand", 0)
             if not pl.ready:
-                why.append("too little auction history to predict how buyers will bid")
-            elif (state or {}).get("buyers_with_demand", 0) < 2:
-                why.append("fewer than two buyers asked for coffee this week")
+                why.append(f"this market has only {pl.n_deals} finished auction(s), too few to predict how buyers bid in a quick sale")
+            elif nb < 2:
+                why.append(f"only {nb} buyer has said what they need this week, so a quick auction may get few bids")
         if why:
-            return "approve", f"{reason} Dure Mind asks first: " + "; ".join(why) + "."
+            return "approve", f"{reason} Dure Mind asks you first because " + " and ".join(why) + "."
         return level, reason
 
     # ------------------------------------------------------------------ confidence in a drafted auction plan

@@ -26,6 +26,7 @@ ACTIONS: dict[str, dict] = {
     "apply_quality_penalty": {"level": "approve", "params": {}, "desc": "Apply the graduated quality penalty to a farmer."},
     "resolve_dispute":      {"level": "approve", "params": {}, "desc": "Order a re-test of the sealed sample."},
     "review_photo":         {"level": "approve", "params": {}, "desc": "Two lots were sent with what looks like the same photo."},
+    "farmer_followup":      {"level": "approve", "params": {}, "desc": "A farmer complained or asked for a person: call them back."},
     "approve_auction_plan": {"level": "approve", "params": {}, "desc": "Review the products and starting prices before bidding opens."},
 }
 

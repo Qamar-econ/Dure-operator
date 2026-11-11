@@ -23,8 +23,11 @@ import numpy as np
 MIN_DEALS = 2          # main or express deals with a result before the planner speaks
 PRIOR_N = 3.0          # pseudo-observations pulling a new buyer towards the pooled behaviour
 DRAWS = 400
-CAL = 2.5              # spread calibration: a backtest (3 markets x 8 weeks) found the raw p10-p90 range held the
-                       # actual price only 40% of the time; 2.5x the learned spread brings it near the nominal 80%
+# Spread calibration is learned from this market only: after each finished auction Dure compares the price with the
+# range it had forecast, and widens or narrows later ranges so that about 8 in 10 results land inside. Until 4
+# auctions have been checked the range is shown as "not yet checked against this market". Nothing is carried over
+# from the simulation (a live market starts from its own first auctions).
+MIN_CAL = 4
 
 
 @dataclass
@@ -44,6 +47,7 @@ class Planner:
         self.buyers: dict[int, BuyerModel] = {}
         self.n_deals = 0
         self.pool = BuyerModel()
+        self.cal, self.cal_n = 1.0, 0
 
     # ------------------------------------------------------------------ learning
     def fit(self) -> "Planner":
@@ -74,6 +78,21 @@ class Planner:
                         kgs.setdefault(bid, []).append(b["kg"])
                         if fair:
                             ratios.setdefault(bid, []).append(b["price"] / fair)
+        # calibration: how far real results landed from the forecast median, in units of the uncalibrated spread
+        zs = []
+        for au in deals:
+            plan = json.loads(au["plan"] or "{}")
+            res = json.loads(au["result"] or "{}")
+            for bk, st_ in (plan.get("start") or {}).items():
+                ai = (st_ or {}).get("ai") or {}
+                act = (res.get(bk) or {}).get("price") if isinstance(res.get(bk), dict) else None
+                if ai.get("p10") and ai.get("p90") and act and ai["p90"] > ai["p10"]:
+                    half = (ai["p90"] - ai["p10"]) / 2 / (ai.get("cal") or 1.0)
+                    zs.append(abs(act - ai["p50"]) / half)
+        self.cal_n = len(zs)
+        if len(zs) >= MIN_CAL:
+            zs.sort()
+            self.cal = max(1.0, min(4.0, zs[int(0.8 * (len(zs) - 1))]))
         allr = [x for v in ratios.values() for x in v]
         if allr:
             self.pool.bid_mu = float(np.mean(allr))
@@ -128,7 +147,7 @@ class Planner:
             bids = []
             for bm in models:
                 if rng.random() < (bm.p_mixed if book == "blended" else bm.p_grade):
-                    bids.append((fair * rng.normal(bm.bid_mu, bm.bid_sd * CAL), float(rng.choice(bm.kg))))
+                    bids.append((fair * rng.normal(bm.bid_mu, bm.bid_sd * self.cal), float(rng.choice(bm.kg))))
             nb[d] = len(bids)
             if not bids:
                 prices[d] = np.nan
@@ -149,7 +168,7 @@ class Planner:
                 "p10": round(float(np.percentile(pr, 10)), 2), "p90": round(float(np.percentile(pr, 90)), 2),
                 "p_fair": round(float(np.mean(pr >= fair * 0.995)), 2), "p_sale": round(float(ok.mean()), 2),
                 "sold_kg": round(float(np.mean(sold)), 0), "bidders": round(float(nb.mean()), 1),
-                "n_deals": self.n_deals}
+                "n_deals": self.n_deals, "cal": round(self.cal, 2), "calibrated": self.cal_n >= MIN_CAL, "checked": self.cal_n}
 
     def opening_price(self, fair: float, fc: dict, ask_mid: float | None) -> tuple[float, str]:
         """Open at the 20th percentile of the forecast clearing price: buyers most likely compete upward from there

@@ -109,13 +109,22 @@ def coffee_model_paths(settings: Settings) -> dict:
     return out
 
 
+_LOADED: dict = {}
+
+
 def load_coffee_models(settings: Settings):
+    """The SMS reader and the photo grader. Loaded once per file and shared by the live market and the simulation
+    (the reader takes about 2 GB of memory; each model has its own lock, so the two markets take turns)."""
     from .ai.coffee_reader import CoffeeModel
     from .ai.photo_grader import PhotoGrader
     p = coffee_model_paths(settings)
-    cm = CoffeeModel(p["reader"]["path"], p["reader"]["sha256"], settings.ai.n_threads) if p["reader"]["path"] else None
-    g = PhotoGrader(p["photo"]["path"], p["photo"]["sha256"]) if p["photo"]["path"] else None
-    return cm, g
+    key_r = (p["reader"]["path"], p["reader"]["sha256"])
+    key_g = (p["photo"]["path"], p["photo"]["sha256"])
+    if p["reader"]["path"] and key_r not in _LOADED:
+        _LOADED[key_r] = CoffeeModel(p["reader"]["path"], p["reader"]["sha256"], settings.ai.n_threads)
+    if p["photo"]["path"] and key_g not in _LOADED:
+        _LOADED[key_g] = PhotoGrader(p["photo"]["path"], p["photo"]["sha256"])
+    return (_LOADED.get(key_r) if p["reader"]["path"] else None), (_LOADED.get(key_g) if p["photo"]["path"] else None)
 
 
 def build(settings: Settings, db_path: str | Path, clock: Clock, gateway: Gateway) -> Runtime:

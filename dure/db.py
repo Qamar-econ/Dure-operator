@@ -227,7 +227,10 @@ class DB:
                  ("participants", "verified", "INTEGER NOT NULL DEFAULT 1"),   # 0 = registered by SMS, not yet checked
                  ("participants", "subscription_until", "TEXT"),
                  ("auctions", "opens_at", "TEXT"),
-                 ("lots", "photo_hash", "TEXT"),               # perceptual hash: catches one photo reused for many lots             # main auction: bidding opens (after the plan review)
+                 ("lots", "photo_hash", "TEXT"),               # exact fingerprint: catches one photo reused for many lots
+                 ("lots", "photo_probs", "TEXT"),              # the grader's evidence (json): grade probabilities and checks
+                 ("messages", "media", "TEXT"),                # a photo a farmer sent: file name in the photos folder
+                 ("approvals", "evidence", "TEXT"),            # what a task rests on (json): rows the operator can open
                  ("auctions", "approved_by", "TEXT"),          # who approved the auction plan
                  ("auctions", "approved_at", "TEXT")]   # buyers: monthly service fee paid until                # product plan: which books, why (json)
         with self.lock:

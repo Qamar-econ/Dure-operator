@@ -83,6 +83,23 @@ class LocalLLM:
             finally:
                 self.last_latency_s = round(time.time() - t0, 2)
 
+    def complete(self, prompt: str, max_tokens: int = 60, stop: list[str] | None = None) -> str | None:
+        """Raw greedy completion of a prompt written in the model's exact chat layout (the fine-tuned reader is
+        trained on that layout, so no template is applied here)."""
+        if not self.available:
+            return None
+        with self._lock:
+            t0 = time.time()
+            try:
+                out = self._llm.create_completion(prompt=prompt, temperature=0, max_tokens=max_tokens,
+                                                  stop=stop or ["<|eot_id|>", "\n"])
+                return out["choices"][0]["text"]
+            except Exception as e:
+                self.error = f"inference failed: {e}"
+                return None
+            finally:
+                self.last_latency_s = round(time.time() - t0, 2)
+
     def info(self) -> dict:
         return {"available": self.available, "model": Path(self.model_path).name if self.model_path else None,
                 "error": self.error or None, "last_latency_s": self.last_latency_s}

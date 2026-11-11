@@ -29,6 +29,7 @@ COFFEE = {"villages": ["Letefoho church", "Hatugau school", "Haupu market", "Era
           "last": ["da Costa", "Soares", "Pereira", "Ximenes", "Guterres", "Amaral", "Belo", "dos Santos", "Martins", "Fernandes"],
           "cc": "+670", "buyers": ["Dili Export Co", "Highland Roasters", "Tasi Coffee Trading", "Kafe Uma Exports"], "ref": 2.80}
 SAMPLES = Path(__file__).parent / "ai" / "samples"
+BANK = SAMPLES / "bank"            # real coffee photos (Wikimedia Commons) the grader never trained on, graded beforehand
 
 
 @dataclass
@@ -45,7 +46,7 @@ class Person:
 class Simulator:
     def __init__(self, seed: int = 7, start: datetime | None = None, db_path: str = ":memory:",
                  settings: Settings | None = None, farmers: int = 40, buyers: int = 4, drivers: int = 6,
-                 reference_price: float | None = None, history_weeks: int = 0):
+                 reference_price: float | None = None, history_weeks: int = 0, progress=None):
         self.rng = random.Random(seed)
         start = start or datetime(2026, 11, 9, 5, 0)   # a Monday, before intake opens
         live_start = start
@@ -57,6 +58,7 @@ class Simulator:
         P = COFFEE if self.coffee else SOY
         self.rt: Runtime = build(settings, db_path, self.clock, self.gw)
         self.m = self.rt.market
+        self.rt.weather = True              # Ermera's climate drives the simulated forecast (dure/weather.py)
         self.ref = reference_price or P["ref"]
         self.people: list[Person] = []
         self.held: set[int] = set()          # people a human is playing on the Dure Test Phone: no automatic replies
@@ -98,6 +100,12 @@ class Simulator:
         pid = self.m.add_participant("inspector", "Intake inspector", f"{cc}50000001")
         self.people.append(Person(pid, f"{cc}50000001", "inspector", rng=random.Random(seed)))
         self.truth: dict[str, dict] = {}   # lot code -> real quality
+        self.step_minutes = 15
+        try:
+            self.bank = json.loads((BANK / "bank.json").read_text())["photos"]
+        except (OSError, ValueError, KeyError):
+            self.bank = []
+        self.bank_owner: dict[str, int] = {}
         # the driver database: truck, routes, usual rate (two drivers serve every village)
         trucks = ["3 t pickup", "5 t truck", "8 t truck"] if self.coffee else ["10 t truck", "15 t truck", "20 t truck"]
         for k, d in enumerate([p for p in self.people if p.role == "driver"]):
@@ -108,11 +116,18 @@ class Simulator:
                                                      round(d.traits["rate"], 3), round(d.traits["rate"] * cap * 0.15, 0),
                                                      json.dumps([3, 4, 5, 6] if k % 2 else []), self.rng.choice(P["villages"])))
         if history_weeks:
-            # earlier weeks run with rules only, so the dashboard and the price estimate have a past
-            grader, model = self.m.grader, self.m.reader.coffee_model
-            self.m.grader, self.m.reader.coffee_model = None, None
-            self.run_until(live_start - timedelta(minutes=15), minutes=30)
-            self.m.grader, self.m.reader.coffee_model = grader, model
+            # Earlier weeks are played out in full before the operator arrives, so the dashboard, the price engine and
+            # Dure Mind have a past. Messages in these weeks are read by the rules and Dure's fast intent model (the
+            # Small AI takes about 2 s a message, too slow for five weeks of a whole district); photos from the bank
+            # carry the grade the photo model gave them beforehand.
+            self.m.understander.fast = True
+            t0, end = self.clock.now(), live_start - timedelta(minutes=15)
+            total = (end - t0).total_seconds() or 1
+            while self.clock.now() < end:
+                self.step(30)
+                if progress:
+                    progress((self.clock.now() - t0).total_seconds() / total, self.clock.now())
+            self.m.understander.fast = False
 
     # ------------------------------------------------------------------
     def say(self, p: Person, text: str, delay_min: int = 0) -> None:
@@ -170,35 +185,7 @@ class Simulator:
         r, t, now = p.rng, p.traits, self.clock.now()
         low = re.sub(r"^\d+/\d+ ", "", text.lower())        # long texts arrive in numbered parts
         if p.role == "farmer":
-            if (" open. sell " in low or " is open." in low) and t["sells"]:
-                self.say(p, self.offer_text(p), r.randint(30, 60 * 50))
-            elif low.startswith("check:") or low.startswith("got it:"):
-                self.say(p, "OK", r.randint(1, 30))
-            elif low.startswith("how much ") or "how much " in low[:60]:
-                self.say(p, f"{t['kg']} kilu" if self.coffee else f"{t['bags']} bags", r.randint(1, 30))
-            elif "where should the truck" in low:
-                self.say(p, self.m.participant(p.pid)["pickup_point"] or "Chikanta School", r.randint(1, 30))
-            elif ("best price " in low or "auction result for" in low) and t["answers"]:
-                m = re.search(r"(?:best price |\n)\D{0,2}([\d.,]+)/kg", low)
-                price = float(m.group(1).replace(",", "")) if m else 0
-                ok = (t["ask"] is None or price >= t["ask"] * 0.97) or r.random() < 0.3
-                yes, no = ("loos", "lae") if self.coffee and "tet" in self.m.s.languages and r.random() < 0.5 else ("YES", "NO")
-                self.say(p, yes if ok else no, r.randint(5, 240))
-            elif (low.startswith("lot s-") and "saved" in low) or low.startswith("listed: lot s-"):
-                code = re.search(r"(s-\d{4})", low).group(1).upper()
-                real_dry = t["dry"]
-                if self.coffee:
-                    g = t["grade"]
-                    self.truth[code] = {"moist": r.uniform(10.5, 11.4) if g != "C" else r.uniform(11.6, 12.4),
-                                        "fm": r.uniform(0.1, 0.45) if g == "A" else r.uniform(0.5, 1.4),
-                                        "splits": {"A": r.uniform(1, 5), "B": r.uniform(7, 22), "C": r.uniform(25, 80)}[g],
-                                        "shows": t["shows_up"], "pid": p.pid}
-                    if t["photo"] and self.m.grader:
-                        p.plans.append((now + timedelta(minutes=r.randint(2, 60)), "photo", g))
-                else:
-                    self.truth[code] = {"moist": r.uniform(10.5, 12.0) if real_dry else r.uniform(13.2, 15.0),
-                                        "fm": r.uniform(0.3, 1.2) if t["honest"] else r.uniform(1.5, 3.5),
-                                        "splits": r.uniform(4, 12), "shows": t["shows_up"], "pid": p.pid}
+            return                       # farmers act on what they know (farmer_policy), not on Dure's wording
         elif p.role == "buyer":
             wk = re.search(r"\b(w\d+)\b", low)
             if ("demand survey" in low or low.startswith("reminder: what")) and t["declares"] and wk \
@@ -240,6 +227,114 @@ class Simulator:
                 t.setdefault("todo", []).append((code[0].upper(), int(code[1])))
             if "report picked" in low and t.get("job") or (t.get("job") and t.get("todo") and "report picked" in " ".join(t.get("lists", [])[-1:]).lower()):
                 self.schedule_pickup(p)
+
+    # ------------------------------------------------------------------ farmers
+    YES_WORDS = ["yes", "Yes please", "ok sell it", "YES", "yes sell", "ok", "Yes thank you", "deal", "ok good"]
+    NO_WORDS = ["no", "NO", "no thanks, I keep it", "not at that price", "no, too low", "No"]
+    CONFIRM = ["yes", "Yes that's right", "ok", "YES", "correct", "yes please list it", "ok thanks"]
+    QUESTIONS = {
+        "any": ["what is the price this week?", "will it rain tomorrow?", "how many buyers this week?", "how does dure work?",
+                "is it a good time to sell?", "how much coffee is in the pool?", "when do I get paid?", "is the road ok?",
+                "what makes grade A?", "how long can I store parchment?", "my beans got wet yesterday, what should I do?",
+                "do you think prices will go up next week?", "why did the price go down?", "how do I get a better grade?",
+                "can my son bring the coffee to pickup?", "what is my rating?", "how much did I sell this year?"],
+        "offered": ["did you get my coffee?", "is my coffee in the lot?", "when do buyers bid?", "should I wait or sell now?"],
+        "priced": ["is this a good price?", "why only this price? last week was more", "how much will I get in total?",
+                   "if I say no will the price be better next week?"],
+        "yes": ["when is the truck coming?", "where do I bring my sacks?", "I forgot my pickup code"],
+        "inspected": ["when will the money come?", "how will you pay me?"],
+        "odd": ["who won the football", "can you lend me 20 dollars", "are you a person?", "my motorbike is broken",
+                "do you buy vanilla?", "hello", "thank you dure", "good morning!", "write me a song"],
+        "complaint": ["the truck did not come, I waited all morning", "you paid me less than the message said",
+                      "my coffee was grade A not B, not fair", "nobody answers my questions"],
+    }
+
+    def farmer_policy(self, p: Person) -> None:
+        """A virtual farmer acts on their own situation, like a person who knows where their coffee is. Everything
+        they do still goes through Dure as SMS (or MMS for photos), so the record matches what was said."""
+        if p.pid in self.held or any(ch in ("sell", "photo") for _, ch, _ in p.plans):
+            return
+        t, r, m, now = p.traits, p.rng, self.m, self.clock.now()
+        done = t.setdefault("done", set())
+        st = m.convo(p.phone)
+        ask = st.get("ask")
+        if st.get("choices"):
+            self.say(p, "1", r.randint(1, 20)); return
+        if ask == "kg":
+            self.say(p, f"{t['kg']} kg" if self.coffee else f"{t['bags']} bags", r.randint(1, 30)); return
+        if ask == "pickup":
+            self.say(p, m.participant(p.pid)["pickup_point"] or "Letefoho church", r.randint(1, 30)); return
+        if ask == "confirm":
+            self.say(p, r.choice(self.CONFIRM), r.randint(1, 25)); return
+        lots = m.db.q("SELECT id, code, status, offered_price, kg, prelim_grade FROM lots WHERE farmer_id=? ORDER BY id DESC LIMIT 6",
+                      (p.pid,))
+        for l in lots:
+            if l["code"] not in self.truth:
+                self.new_truth(p, l)
+            if l["status"] == "priced" and ("vote", l["id"]) not in done and t["answers"]:
+                done.add(("vote", l["id"]))
+                if r.random() < 0.18:
+                    self.say(p, r.choice(self.QUESTIONS["priced"]), r.randint(3, 40))
+                price = l["offered_price"] or 0
+                ok = t["ask"] is None or price >= t["ask"] * 0.97 or r.random() < 0.3
+                self.say(p, r.choice(self.YES_WORDS if ok else self.NO_WORDS), r.randint(45, 240))
+                return
+        if m.db.val("SELECT COUNT(*) FROM settlements WHERE farmer_id=? AND status='cash_reported'", (p.pid,)) and \
+                ("cash", now.date()) not in done:
+            done.add(("cash", now.date()))
+            self.say(p, "received, thank you" if r.random() < 0.95 else "I did not get the money", r.randint(10, 120)); return
+        w = m.week()
+        if w["phase"] == "intake" and t["sells"] and ("offer", w["id"]) not in done:
+            done.add(("offer", w["id"]))
+            close = m.times(w)["intake_close"]
+            room = max(30, int((close - now).total_seconds() // 60) - 120)
+            if r.random() < 0.85:
+                self.say(p, self.offer_text(p), r.randint(20, room))
+            return
+        # now and then, a question (most about their own coffee), small talk, or a complaint
+        per_step = self.step_minutes / (24 * 60)
+        if r.random() < 0.06 * per_step and 7 <= now.hour <= 20:
+            stt = lots[0]["status"] if lots else None
+            pool = self.QUESTIONS.get(stt) if stt in self.QUESTIONS and r.random() < 0.6 else self.QUESTIONS["any"]
+            self.say(p, r.choice(pool), r.randint(1, 30))
+        elif r.random() < 0.006 * per_step and 7 <= now.hour <= 20:
+            self.say(p, r.choice(self.QUESTIONS["odd"]), r.randint(1, 30))
+        elif r.random() < 0.002 * per_step and lots and lots[0]["status"] in ("inspected", "settled", "yes"):
+            self.say(p, r.choice(self.QUESTIONS["complaint"]), r.randint(1, 30))
+
+    def new_truth(self, p: Person, l: dict) -> None:
+        """The real quality of a farmer's new lot (what the intake check will find), and maybe a photo of it."""
+        t, r, now = p.traits, p.rng, self.clock.now()
+        code = l["code"]
+        if self.coffee:
+            g = t["grade"]
+            self.truth[code] = {"moist": r.uniform(10.5, 11.4) if g != "C" else r.uniform(11.6, 12.4),
+                                "fm": r.uniform(0.1, 0.45) if g == "A" else r.uniform(0.5, 1.4),
+                                "splits": {"A": r.uniform(1, 5), "B": r.uniform(7, 22), "C": r.uniform(25, 80)}[g],
+                                "shows": t["shows_up"], "pid": p.pid}
+            if t["photo"] and (self.m.grader or self.bank):
+                p.plans.append((now + timedelta(minutes=r.randint(2, 60)), "photo", g))
+        else:
+            real_dry = t["dry"]
+            self.truth[code] = {"moist": r.uniform(10.5, 12.0) if real_dry else r.uniform(13.2, 15.0),
+                                "fm": r.uniform(0.3, 1.2) if t["honest"] else r.uniform(1.5, 3.5),
+                                "splits": r.uniform(4, 12), "shows": t["shows_up"], "pid": p.pid}
+
+    def bank_photo(self, p: Person, grade: str) -> tuple[bytes, dict | None]:
+        """A real photo for this farmer from the bank, with the grade the photo grader gave it beforehand. Each photo
+        belongs to one farmer (no two farmers send the same picture); most farmers' photos match their real grade."""
+        r = p.rng
+        mine = [b for b in self.bank if self.bank_owner.get(b["file"]) == p.pid]
+        free = [b for b in self.bank if b["file"] not in self.bank_owner]
+        pool = mine if mine and r.random() < 0.5 else free or mine
+        if not pool:
+            return self.own_photo(p, grade), None
+        fit = [b for b in pool if b.get("grade") == grade]
+        b = r.choice(fit if fit and r.random() < 0.8 else pool)
+        self.bank_owner[b["file"]] = p.pid
+        res = {"kind": b["kind"], "grade": b.get("grade"), "conf": b.get("conf"), "reason": b.get("reason"),
+               "probs": b.get("probs") or {}, "precomputed": True, "source": b.get("credit")}
+        return (BANK / b["file"]).read_bytes(), res
 
     def own_photo(self, p: Person, grade: str) -> bytes:
         """Each virtual farmer's own picture: the sample for the grade, cropped and lit a little differently."""
@@ -302,6 +397,7 @@ class Simulator:
                     ledger.record_receipt(self.m, au["id"], inv["buyer_id"], inv["balance"], "bank transfer (simulated)")
 
     def step(self, minutes: int = 15, operator: bool = True) -> None:
+        self.step_minutes = minutes
         self.clock.advance(minutes)
         now = self.clock.now()
         if now.weekday() == 0 and now.hour == 5 and now.minute < minutes:
@@ -316,7 +412,8 @@ class Simulator:
                 continue
             for _, ch, text in due:
                 if ch == "photo":
-                    self.m.handle_photo(self.m.s.sell_channel, p.phone, self.own_photo(p, text))
+                    data, pre = self.bank_photo(p, text)
+                    self.m.handle_photo(self.m.s.sell_channel, p.phone, data, pre)
                 else:
                     self.gw.inject(ch, p.phone, text)
         self.inspector_step()
@@ -327,6 +424,9 @@ class Simulator:
                 if p.pid not in self.held:
                     self.react(p, text)
             p.seen = len(box)
+        for p in self.people:
+            if p.role == "farmer":
+                self.farmer_policy(p)
         self.buyers_pay()
         if operator:
             self.operator_step()

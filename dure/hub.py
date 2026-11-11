@@ -1,0 +1,182 @@
+"""One Dure, two markets side by side: the live market and the simulation.
+
+Both run in this one program. The live market never stops (its phones keep being read while the operator looks at
+the simulation). The simulation is prepared in the background when Dure starts: five past weeks are played out so the
+dashboard, the price engine and Dure Mind have a history, and the operator sees a progress screen if they arrive before
+it is ready. Switching between the two is instant: the operator's sign-in is carried across.
+
+Each market has its own database and its own web app; the hub sends every request to the one on screen.
+Accounts are shared: the live database holds them and the simulation gets a copy whenever it changes.
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from datetime import datetime, timedelta
+
+from .clock import parse
+from .security import token_hash
+
+SIM_WEEKS = 5
+SIM_FARMERS = 60
+
+
+class Hub:
+    def __init__(self, port: int, live_app, live_rt, make_sim, make_sim_app, start_mode: str = "live",
+                 mode_file=None):
+        self.port = port
+        self.hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        self.origins = {f"http://{h}" for h in self.hosts}
+        self.apps = {"live": live_app, "sim": None}
+        self.rts = {"live": live_rt, "sim": None}
+        self.sim = None
+        self._make_sim, self._make_sim_app = make_sim, make_sim_app
+        self.mode = start_mode if start_mode in ("live", "sim") else "live"
+        self.mode_file = mode_file
+        self.progress = {"state": "idle", "pct": 0.0, "eta_s": None, "weeks": SIM_WEEKS, "sim_now": None, "error": None}
+        live_app.state.hub = self
+
+    # ------------------------------------------------------------------ the simulation, prepared in the background
+    def warm(self) -> None:
+        if self.progress["state"] in ("warming", "ready"):
+            return
+        self.progress.update(state="warming", pct=0.0, started=time.time(), error=None)
+
+        def report(frac: float, sim_now: datetime) -> None:
+            el = time.time() - self.progress["started"]
+            self.progress.update(pct=round(min(0.999, frac) * 100, 1), sim_now=sim_now.isoformat(timespec="minutes"),
+                                 eta_s=round(el / frac * (1 - frac)) if frac > 0.02 else None,
+                                 week=min(SIM_WEEKS, int(frac * SIM_WEEKS) + 1))
+
+        def run():
+            try:
+                sim = self._make_sim(report)
+                app = self._make_sim_app(sim)
+                app.state.hub = self
+                self.sim, self.rts["sim"], self.apps["sim"] = sim, sim.rt, app
+                self.sync_users()
+                self.progress.update(state="ready", pct=100.0, eta_s=0,
+                                     took_s=round(time.time() - self.progress["started"]))
+            except Exception as e:                                       # shown on the progress screen
+                import traceback
+                self.progress.update(state="error", error=f"{type(e).__name__}: {e}")
+                self.rts["live"].market.alert(f"The simulation could not be prepared: {e!r}", "critical")
+                traceback.print_exc()
+        threading.Thread(target=run, daemon=True, name="sim-warmup").start()
+
+    # ------------------------------------------------------------------ accounts and sign-in across the two
+    def sync_users(self, src: str = "live") -> None:
+        """Copy accounts from one market to the other (new users, changed passwords, roles)."""
+        a, b = self.rts.get(src), self.rts.get("sim" if src == "live" else "live")
+        if not a or not b:
+            return
+        for u in a.db.q("SELECT username, pw_hash, role, created_at FROM users"):
+            if b.db.one("SELECT id FROM users WHERE username=?", (u["username"],)):
+                b.db.x("UPDATE users SET pw_hash=?, role=? WHERE username=?", (u["pw_hash"], u["role"], u["username"]))
+            else:
+                b.db.x("INSERT INTO users(username,pw_hash,role,created_at) VALUES(?,?,?,?)",
+                       (u["username"], u["pw_hash"], u["role"], u["created_at"]))
+
+    def carry_session(self, token: str, to: str) -> bool:
+        src = self.rts[self.mode]
+        dst = self.rts[to]
+        th = token_hash(token)
+        s = src.db.one("SELECT s.*, u.username FROM sessions s JOIN users u ON u.id=s.user_id WHERE token_hash=?", (th,))
+        if not s or parse(s["expires_at"]) < datetime.now():
+            return False
+        self.sync_users("live" if self.mode == "live" else "sim")
+        u = dst.db.one("SELECT id FROM users WHERE username=?", (s["username"],))
+        if not u:
+            return False
+        dst.db.x("DELETE FROM sessions WHERE token_hash=?", (th,))
+        dst.db.x("INSERT INTO sessions(token_hash,user_id,csrf,expires_at) VALUES(?,?,?,?)",
+                 (th, u["id"], s["csrf"], s["expires_at"]))
+        return True
+
+    def switch(self, to: str, token: str | None, csrf: str | None) -> dict:
+        if to not in ("live", "sim"):
+            return {"error": "unknown mode"}
+        if to == self.mode:
+            return {"mode": self.mode}
+        if to == "sim" and self.progress["state"] != "ready":
+            self.warm()
+            return {"mode": self.mode, "preparing": self.progress}
+        if token:
+            src = self.rts[self.mode]
+            s = src.db.one("SELECT csrf FROM sessions WHERE token_hash=?", (token_hash(token),))
+            import hmac
+            if s and (not csrf or not hmac.compare_digest(csrf, s["csrf"])):
+                return {"error": "bad CSRF token"}
+            if s:
+                self.carry_session(token, to)
+        self.mode = to
+        if self.mode_file:
+            try:
+                self.mode_file.write_text(to)
+            except OSError:
+                pass
+        return {"mode": self.mode}
+
+    def status(self) -> dict:
+        return {"mode": self.mode, "sim": dict(self.progress, started=None)}
+
+    # ------------------------------------------------------------------ ASGI: send each request to the market on screen
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "lifespan":
+            return await self.apps["live"](scope, receive, send)
+        if scope["type"] != "http":
+            return
+        path = scope.get("path", "")
+        headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+        if path in ("/api/hub", "/api/mode"):
+            if headers.get("host", "") not in self.hosts:
+                return await self._json(send, {"detail": "forbidden host"}, 403)
+            if scope["method"] == "GET" and path == "/api/hub":
+                return await self._json(send, self.status())
+            if scope["method"] == "POST" and path == "/api/mode":
+                if headers.get("origin") is not None and headers["origin"] not in self.origins:
+                    return await self._json(send, {"detail": "forbidden origin"}, 403)
+                body = b""
+                while True:
+                    msg = await receive()
+                    body += msg.get("body", b"")
+                    if len(body) > 4096:
+                        return await self._json(send, {"detail": "request too large"}, 413)
+                    if not msg.get("more_body"):
+                        break
+                try:
+                    want = json.loads(body or b"{}").get("mode")
+                except ValueError:
+                    want = None
+                want = {"demo": "sim", "simulation": "sim"}.get(want, want)
+                tok = None
+                for part in headers.get("cookie", "").split(";"):
+                    k, _, v = part.strip().partition("=")
+                    if k == "dure_session" and len(v) <= 100:
+                        tok = v
+                res = self.switch(want, tok, headers.get("x-csrf"))
+                return await self._json(send, res, 400 if "error" in res else 200)
+        app = self.apps.get(self.mode)
+        if app is None:                                  # simulation still being prepared
+            if path == "/api/auth":
+                return await self._json(send, {"setup": False, "user": None, "mode": "sim", "preparing": self.status()["sim"]})
+            if path.startswith("/api/"):
+                return await self._json(send, {"detail": "simulation preparing", "preparing": self.status()["sim"]}, 503)
+            app = self.apps["live"]                      # the page and its files are the same in both
+        return await app(scope, receive, send)
+
+    @staticmethod
+    async def _json(send, obj, status: int = 200):
+        body = json.dumps(obj).encode()
+        await send({"type": "http.response.start", "status": status,
+                    "headers": [(b"content-type", b"application/json"), (b"cache-control", b"no-store"),
+                                (b"x-content-type-options", b"nosniff"), (b"content-length", str(len(body)).encode())]})
+        await send({"type": "http.response.body", "body": body})
+
+
+def sim_start() -> datetime:
+    """The simulation's 'now': this week's Monday, 05:00, so its dates read like the real calendar."""
+    now = datetime.now()
+    mon = (now - timedelta(days=now.weekday())).replace(hour=5, minute=0, second=0, microsecond=0)
+    return mon

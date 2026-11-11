@@ -44,6 +44,34 @@ def devices() -> list[str]:
     return [l.split()[0] for l in out if l.strip().endswith("device") and SERIAL_RE.match(l.split()[0])]
 
 
+def usb_problem() -> str | None:
+    """Why no phone is usable, in words the operator can act on (None if a phone is ready)."""
+    rows = [l.split() for l in run(["devices"]).stdout.splitlines()[1:] if l.strip()]
+    states = [r[1] for r in rows if len(r) >= 2]
+    if not rows:
+        return ("No phone found on USB. Plug the phone in with a data cable, turn on Developer options and "
+                "USB debugging, and set the USB mode to File transfer.")
+    if "unauthorized" in states:
+        return "The phone is asking for permission. Unlock it and tap Allow on 'Allow USB debugging?', then retry."
+    if "offline" in states:
+        return "The phone is connected but not answering. Unplug it, plug it in again and retry."
+    return None
+
+
+def install_problem(out: str) -> str:
+    """Turn adb's install error into a sentence."""
+    if "INSTALL_FAILED_OLDER_SDK" in out:
+        return "This phone's Android version is too old for Dure Test Phone (it needs Android 8 or newer)."
+    if "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in out or "INSTALL_FAILED_VERSION_DOWNGRADE" in out:
+        return ("An older Dure Test Phone with a different signature is on the phone. Uninstall it on the phone "
+                "(Settings > Apps > Dure Test Phone > Uninstall) and retry.")
+    if "INSTALL_FAILED_USER_RESTRICTED" in out or "INSTALL_CANCELED_BY_USER" in out:
+        return "The phone refused the install. On the phone, allow 'Install via USB' (Developer options) and retry."
+    if "INSTALL_FAILED_INSUFFICIENT_STORAGE" in out:
+        return "The phone is out of storage. Free some space and retry."
+    return "Could not install Dure Test Phone. On the phone, allow installing over USB and retry."
+
+
 def pair(channel: str, data_dir: Path, serial: str | None = None) -> str:
     if channel not in ("sell", "buy"):
         raise SystemExit("channel must be 'sell' or 'buy'")
@@ -104,19 +132,23 @@ def pair_testphone(data_dir: Path, port: int, settings=None) -> dict:
     """Find the one phone on USB with Dure Test Phone installed, give it a new secret and the port, and save
     {"serial", "token"} in the simulation's settings. Raises SystemExit with a message for the operator."""
     devs = devices()
+    if not devs:
+        raise SystemExit(usb_problem() or "No phone found on USB.")
     found = [d for d in devs if TEST_PKG in run(["-s", d, "shell", "pm", "list", "packages", TEST_PKG]).stdout]
     apk = Path(sys.executable).parent / "phone-apps" / "DureTestPhone.apk"
     if not found and len(devs) == 1 and apk.is_file():
         # one phone plugged in without the app: install the copy that ships with Dure, then open it once
-        if run(["-s", devs[0], "install", "-r", str(apk)], timeout=120).returncode != 0:
-            raise SystemExit("Could not install Dure Test Phone. On the phone, allow installing over USB and retry.")
+        r = run(["-s", devs[0], "install", "-r", str(apk)], timeout=120)
+        if r.returncode != 0:
+            raise SystemExit(install_problem((r.stdout or "") + (r.stderr or "")))
         run(["-s", devs[0], "shell", "am", "start", "-n", f"{TEST_PKG}/.MainActivity"])
         import time
         time.sleep(2)
         found = devs
     if len(found) != 1:
         raise SystemExit("Connect one phone with Dure Test Phone installed and USB debugging allowed "
-                         f"(found {len(found)}).")
+                         f"(found {len(found)})." if found or len(devs) != 1 else
+                         "Dure Test Phone could not be found on the phone. Restart Dure and retry.")
     serial = found[0]
     if not reverse(serial, port):
         raise SystemExit("Could not open the USB link to the phone. Unplug it, plug it in again and retry.")
@@ -125,6 +157,7 @@ def pair_testphone(data_dir: Path, port: int, settings=None) -> dict:
     with tempfile.TemporaryDirectory() as td:
         f = Path(td) / "pair.txt"
         f.write_text(_json.dumps({"token": token, "port": port}))
+        run(["-s", serial, "shell", "mkdir", "-p", f"/sdcard/Android/data/{TEST_PKG}/files"])
         r = run(["-s", serial, "push", str(f), f"/sdcard/Android/data/{TEST_PKG}/files/pair.txt"])
         if r.returncode != 0:
             raise SystemExit("Could not hand the secret to the app. Open Dure Test Phone once on the phone and retry.")

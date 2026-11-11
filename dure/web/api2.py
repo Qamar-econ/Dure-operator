@@ -22,6 +22,7 @@ from ..security import csv_safe
 from . import registry, views
 
 TASK_KIND = {
+    "farmer_followup": ("people", "Call a farmer back"),
     "accept_below_reserve": ("price", "Low price"), "award_truck_over_cap": ("truck", "Truck over budget"),
     "apply_quality_penalty": ("people", "Quality penalty"), "resolve_dispute": ("people", "Grade dispute"),
     "postpone_week": ("market", "Postpone the auction"), "early_auction": ("market", "Early auction"),
@@ -30,12 +31,12 @@ TASK_KIND = {
     "review_competition": ("market", "Check competition"), "review_photo": ("quality", "Same photo twice"), "express_auction": ("market", "Express auction"),
     "approve_auction_plan": ("market", "Auction plan"),
 }
-APPROVE_LABEL = {"pay_farmers": "Pay now", "pay_drivers": "Pay now", "refund_buyer": "Refund", "verify_farmer": "Approve farmer",
+APPROVE_LABEL = {"farmer_followup": "Done, I called", "pay_farmers": "Pay now", "pay_drivers": "Pay now", "refund_buyer": "Refund", "verify_farmer": "Approve farmer",
                  "buyer_not_prepaid": "Allow on credit", "accept_below_reserve": "Accept price",
                  "award_truck_over_cap": "Book truck", "apply_quality_penalty": "Apply penalty",
                  "resolve_dispute": "Order re-test", "postpone_week": "Postpone", "early_auction": "Open auction",
                  "review_competition": "Note on record", "review_photo": "Note on record", "approve_auction_plan": "Approve plan"}
-REJECT_LABEL = {"buyer_not_prepaid": "Drop buyer", "verify_farmer": "Refuse", "accept_below_reserve": "Refuse price",
+REJECT_LABEL = {"farmer_followup": "Not needed", "buyer_not_prepaid": "Drop buyer", "verify_farmer": "Refuse", "accept_below_reserve": "Refuse price",
                 "resolve_dispute": "Keep result", "review_competition": "Normal", "review_photo": "Different photos", "pay_farmers": "Not yet",
                 "pay_drivers": "Not yet", "refund_buyer": "Not yet", "approve_auction_plan": "Review"}
 
@@ -75,7 +76,7 @@ class NetworkIn(BaseModel):
 
 
 class Speed(BaseModel):
-    minutes_per_second: float = Field(ge=0, le=120)
+    multiplier: Literal[0, 1, 60, 360, 1440, 4320]          # market seconds per real second (0 = paused)
 
 
 class Mode(BaseModel):
@@ -110,26 +111,36 @@ def register(app, ctx: dict) -> None:
     rt, data_dir, port, sim = ctx["rt"], ctx["data_dir"], ctx["port"], ctx["sim"]
     session, write_lock, audit = ctx["session"], ctx["write_lock"], ctx["audit"]
     db, m, op = rt.db, rt.market, rt.operator
-    state = {"speed": 0.0, "restarting": False}
+    state = {"speed": 0}
 
     # ---------------------------------------------------------------- simulation clock runner
     if sim is not None:
         def run_sim():
-            acc = 0.0
+            """Market time moves at the chosen multiple of real time. The market works in steps (1 minute at slow
+            speeds, up to 15 minutes at the fastest); the clock never moves backwards."""
+            acc, last = 0.0, time.monotonic()
             while True:
-                time.sleep(0.5)
+                time.sleep(0.25)
+                now_ = time.monotonic()
+                dt, last = now_ - last, now_
                 sp = state["speed"]
                 if sp <= 0:
+                    acc = 0.0
                     continue
-                acc += sp * 0.5
-                while acc >= 15:
-                    acc -= 15
+                acc += sp * dt
+                step = 1 if sp <= 120 else 5 if sp <= 720 else 15
+                guard = 0
+                while acc >= step * 60 and guard < 8:          # catch up a little, never run away
+                    acc -= step * 60
+                    guard += 1
                     try:
-                        sim.step(15, operator=False)    # the person at the dashboard makes the decisions
+                        sim.step(step, operator=False)  # the person at the dashboard makes the decisions
                     except Exception as e:      # keep running; the error is shown on the dashboard
                         m.alert(f"Simulation error: {e!r}", "critical")
                         state["speed"] = 0
                         break
+                if guard >= 8:
+                    acc = min(acc, step * 60)            # the laptop is slower than the chosen speed: just go flat out
         threading.Thread(target=run_sim, daemon=True).start()
 
     # ---------------------------------------------------------------- the header strip
@@ -417,33 +428,8 @@ def register(app, ctx: dict) -> None:
     def speed(body: Speed, s=Depends(session)):
         if sim is None:
             raise HTTPException(404, "not in simulation mode")
-        state["speed"] = body.minutes_per_second
+        state["speed"] = body.multiplier
         return {"speed": state["speed"]}
-
-    @app.post("/api/mode")
-    def mode(body: Mode):
-        """Restart Dure in simulation or live mode. Allowed before sign-in (from the sign-in screen); the
-        middleware already refuses other sites, and each mode has its own database and accounts."""
-        cur = "sim" if sim is not None else "live"
-        if body.mode == cur:
-            return {"restarting": False}
-        if state["restarting"]:
-            return {"restarting": True}
-        state["restarting"] = True
-        args = [sys.executable] + ([] if getattr(sys, "frozen", False) else ["-m", "dure"])
-        args += (["--demo"] if body.mode == "sim" else []) + ["--port", str(port), "--wait-port"]
-        if ctx.get("no_window"):
-            args.append("--no-window")
-        flags = 0x00000008 if os.name == "nt" else 0          # DETACHED_PROCESS on Windows
-
-        def restart():
-            time.sleep(0.6)
-            subprocess.Popen(args, close_fds=True, creationflags=flags, start_new_session=os.name != "nt",
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            time.sleep(0.4)
-            os._exit(0)
-        threading.Thread(target=restart, daemon=True).start()
-        return {"restarting": True}
 
     # ---------------------------------------------------------------- model packs (upgrade the AI without reinstalling)
     from pathlib import Path as _P

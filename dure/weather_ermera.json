@@ -1,0 +1,210 @@
+{
+ "source": "ERA5 reanalysis 2001-2024 (Open-Meteo archive), cell near Letefoho, Ermera; temperatures moved to 1,500 m (-6.5 C/km)",
+ "threshold_mm": 5.0,
+ "months": {
+  "1": {
+   "p_wet_after_wet": 0.74,
+   "p_wet_after_dry": 0.383,
+   "amount_q": [
+    5.7,
+    7.4,
+    11.1,
+    17.8,
+    27.1,
+    54.0
+   ],
+   "tmax": 20.0,
+   "tmax_sd": 1.1,
+   "tmin": 15.4,
+   "tmin_sd": 0.5,
+   "rain_mm_month": 324
+  },
+  "2": {
+   "p_wet_after_wet": 0.737,
+   "p_wet_after_dry": 0.45,
+   "amount_q": [
+    6.0,
+    7.5,
+    11.2,
+    18.0,
+    29.2,
+    45.6
+   ],
+   "tmax": 19.9,
+   "tmax_sd": 1.1,
+   "tmin": 15.2,
+   "tmin_sd": 0.6,
+   "rain_mm_month": 298
+  },
+  "3": {
+   "p_wet_after_wet": 0.743,
+   "p_wet_after_dry": 0.329,
+   "amount_q": [
+    6.3,
+    8.0,
+    11.5,
+    18.4,
+    27.6,
+    45.0
+   ],
+   "tmax": 20.3,
+   "tmax_sd": 1.0,
+   "tmin": 15.1,
+   "tmin_sd": 0.7,
+   "rain_mm_month": 293
+  },
+  "4": {
+   "p_wet_after_wet": 0.664,
+   "p_wet_after_dry": 0.171,
+   "amount_q": [
+    5.7,
+    7.3,
+    11.1,
+    16.7,
+    24.0,
+    37.7
+   ],
+   "tmax": 20.8,
+   "tmax_sd": 0.8,
+   "tmin": 14.6,
+   "tmin_sd": 1.0,
+   "rain_mm_month": 177
+  },
+  "5": {
+   "p_wet_after_wet": 0.605,
+   "p_wet_after_dry": 0.073,
+   "amount_q": [
+    5.7,
+    6.7,
+    9.5,
+    16.4,
+    25.0,
+    36.9
+   ],
+   "tmax": 20.8,
+   "tmax_sd": 0.9,
+   "tmin": 14.0,
+   "tmin_sd": 1.3,
+   "rain_mm_month": 89
+  },
+  "6": {
+   "p_wet_after_wet": 0.535,
+   "p_wet_after_dry": 0.052,
+   "amount_q": [
+    5.5,
+    6.3,
+    10.7,
+    17.3,
+    30.8,
+    54.2
+   ],
+   "tmax": 20.6,
+   "tmax_sd": 1.2,
+   "tmin": 12.9,
+   "tmin_sd": 1.7,
+   "rain_mm_month": 64
+  },
+  "7": {
+   "p_wet_after_wet": 0.421,
+   "p_wet_after_dry": 0.028,
+   "amount_q": [
+    6.0,
+    6.8,
+    8.8,
+    19.9,
+    48.6,
+    57.8
+   ],
+   "tmax": 20.6,
+   "tmax_sd": 1.4,
+   "tmin": 12.2,
+   "tmin_sd": 1.5,
+   "rain_mm_month": 37
+  },
+  "8": {
+   "p_wet_after_wet": 0.182,
+   "p_wet_after_dry": 0.012,
+   "amount_q": [
+    6.2,
+    7.0,
+    10.6,
+    16.8,
+    17.5,
+    26.9
+   ],
+   "tmax": 21.8,
+   "tmax_sd": 1.6,
+   "tmin": 11.9,
+   "tmin_sd": 1.5,
+   "rain_mm_month": 16
+  },
+  "9": {
+   "p_wet_after_wet": 0.562,
+   "p_wet_after_dry": 0.025,
+   "amount_q": [
+    5.4,
+    5.9,
+    9.3,
+    14.1,
+    19.4,
+    23.9
+   ],
+   "tmax": 23.2,
+   "tmax_sd": 1.6,
+   "tmin": 13.2,
+   "tmin_sd": 1.4,
+   "rain_mm_month": 32
+  },
+  "10": {
+   "p_wet_after_wet": 0.551,
+   "p_wet_after_dry": 0.085,
+   "amount_q": [
+    5.7,
+    6.4,
+    8.7,
+    16.1,
+    24.6,
+    36.0
+   ],
+   "tmax": 23.5,
+   "tmax_sd": 1.6,
+   "tmin": 14.8,
+   "tmin_sd": 1.1,
+   "rain_mm_month": 92
+  },
+  "11": {
+   "p_wet_after_wet": 0.675,
+   "p_wet_after_dry": 0.179,
+   "amount_q": [
+    5.9,
+    7.4,
+    10.6,
+    17.1,
+    24.0,
+    36.3
+   ],
+   "tmax": 22.8,
+   "tmax_sd": 1.6,
+   "tmin": 15.7,
+   "tmin_sd": 0.8,
+   "rain_mm_month": 179
+  },
+  "12": {
+   "p_wet_after_wet": 0.765,
+   "p_wet_after_dry": 0.446,
+   "amount_q": [
+    6.3,
+    8.4,
+    11.3,
+    16.9,
+    25.3,
+    43.8
+   ],
+   "tmax": 20.9,
+   "tmax_sd": 1.3,
+   "tmin": 15.7,
+   "tmin_sd": 0.6,
+   "rain_mm_month": 326
+  }
+ }
+}

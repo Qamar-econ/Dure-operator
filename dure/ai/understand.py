@@ -1,0 +1,150 @@
+"""Understanding a farmer's SMS: who reads what.
+
+Three readers, each used where it is strongest:
+  rules engine    exact things: YES / NO after a question, a bare number after "how much?", amounts, prices,
+                  bags and grade words. Every number Dure records is a number the message states.
+  Small AI        meaning: is this an offer, a change, a question (about what?), a complaint, small talk or
+                  something Dure should politely decline? The fine-tuned Llama 3.2 3B reader on this laptop.
+  intent model    the same question in under a millisecond (Dure's own small classifier), used when the Small AI
+                  is not loaded, and as a second opinion that is logged next to it.
+The result says which reader decided each part, so the operator can see it on the message.
+"""
+from __future__ import annotations
+
+import json
+import re
+
+from .intent_model import IntentModel
+from .reader import english_amounts, sack_count
+
+SYSTEM = "Read this SMS to Dure, a coffee market. Reply with one line of JSON."
+ACTS = {"offer", "change", "withdraw", "yes", "no", "question", "complaint", "greeting", "thanks", "register",
+        "off_topic", "other_crop", "unclear"}
+Q_TOPICS = {"sell_or_wait", "price_why", "price_now", "forecast", "buyers", "weather", "quality", "care", "pool",
+            "my_offer", "pickup", "payment", "how_it_works", "fees", "my_record"}
+C_TOPICS = {"payment", "grade", "pickup", "price", "service"}
+YES = re.compile(r"^\s*(yes|y|yeah|yep|ok|okay|sure|deal|accept|agreed?|go ahead|sell( it)?|loos|sin)\s*[.!]*\s*$", re.I)
+NO = re.compile(r"^\s*(no|n|nope|no thanks|not now|keep( it)?|reject|lae)\s*[.!]*\s*$", re.I)
+BARE = re.compile(r"^\s*(?:about|around|maybe|~)?\s*(\d{1,5}(?:\.\d+)?)\s*(?:kg|kgs|kilos?|kilograms?)?\s*(?:only|total)?\s*[.!]*\s*$", re.I)
+
+
+def llama_prompt(system: str, user: str) -> str:
+    return ("<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n" + system + "<|eot_id|>"
+            "<|start_header_id|>user<|end_header_id|>\n\n" + user + "<|eot_id|>"
+            "<|start_header_id|>assistant<|end_header_id|>\n\n")
+
+
+def clean(txt: str | None) -> dict | None:
+    """Keep only well-formed fields with allowed values."""
+    if not txt:
+        return None
+    try:
+        d = json.loads(txt.strip().split("\n")[0])
+    except (ValueError, IndexError):
+        return None
+    if not isinstance(d, dict) or d.get("act") not in ACTS:
+        return None
+    out = {"act": d["act"]}
+    t = d.get("topic")
+    if (d["act"] == "question" and t in Q_TOPICS) or (d["act"] == "complaint" and t in C_TOPICS) or \
+            (d["act"] == "offer" and t in Q_TOPICS):
+        out["topic"] = t
+    for k in ("kg", "ask"):
+        v = d.get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v < 100000:
+            out[k] = float(v)
+    if isinstance(d.get("bags"), int) and 0 < d["bags"] <= 1000:
+        out["bags"] = d["bags"]
+    if d.get("any") is True:
+        out["any"] = True
+    if d.get("grade") in ("A", "B", "C"):
+        out["grade"] = d["grade"]
+    if d.get("lang") == "other":
+        out["lang"] = "other"
+    return out
+
+
+class Understander:
+    def __init__(self, llm=None, intent: IntentModel | None = None):
+        self._llm = llm                         # a model, or a function returning the current one (it can be swapped)
+        self.intent = intent or IntentModel()
+        self.fast = False                       # the simulation's warm-up reads with the intent model and rules only
+
+    @property
+    def llm(self):
+        if self.fast:
+            return None
+        return self._llm() if callable(self._llm) else self._llm
+
+    @property
+    def model_name(self) -> str:
+        return "Small AI" if self.llm is not None and getattr(self.llm, "available", False) else "intent model"
+
+    def rules(self, text: str, ctx: str) -> dict:
+        """Numbers and exact replies. {'kg','bags','ask','any','grade','yesno','bare'}"""
+        from . import coffee_rules as cr
+        t = english_amounts(text)
+        p = cr.parse(t, "kg" if ctx == "kg" else "decide" if ctx in ("vote", "confirm") else None)
+        out = {k: p.get(k) for k in ("kg", "ask", "grade")}
+        out["any"] = bool(p.get("any"))
+        b = sack_count(t)
+        if b and (out["kg"] is None or (out["kg"] == b and not re.search(r"\d\s*(?:kg|kgs|kilos?|kilograms?)\b", t.lower()))):
+            out["kg"], out["bags"] = None, b
+        if YES.match(text):
+            out["yesno"] = "yes"
+        elif NO.match(text):
+            out["yesno"] = "no"
+        m = BARE.match(text)
+        if m and ctx == "kg":
+            out["bare"] = float(m.group(1))
+        out["other_crop"] = bool(p.get("other")) and not p.get("crop")
+        return {k: v for k, v in out.items() if v not in (None, False)}
+
+    def read(self, text: str, ctx: str = "none") -> dict:
+        ctx = ctx if ctx in ("none", "kg", "confirm", "vote", "pickup") else "none"
+        msg = " ".join(str(text).split())[:320]
+        r = self.rules(msg, ctx)
+        # 1. exact replies to a question Dure just asked: rules alone
+        if ctx in ("vote", "confirm") and r.get("yesno"):
+            return {"act": r["yesno"], "by": {"act": "rules"}}
+        if ctx == "kg" and "bare" in r:
+            return {"act": "offer", "kg": r["bare"], "by": {"act": "rules", "kg": "rules"}}
+        # 2. meaning: the Small AI, else the intent model
+        ai = None
+        if self.llm is not None and getattr(self.llm, "available", False):
+            ai = clean(self.llm.complete(llama_prompt(SYSTEM, f"ctx={ctx}\n{msg}"), max_tokens=48))
+        ia, it, ic = self.intent.predict(msg, ctx)
+        second = {"act": ia, "topic": it, "confidence": round(ic, 2)}
+        if ai:
+            out, by = dict(ai), {"act": "Small AI"}
+        else:
+            out, by = {"act": ia}, {"act": "intent model"}
+            if it:
+                out["topic"] = it
+            if ic < 0.45:
+                # unsure: an amount in the message makes it an offer; a question mark makes it a question
+                if r.get("kg") or r.get("bags"):
+                    out = {"act": "offer"}
+                elif "?" in msg and ia not in ("question", "complaint"):
+                    out = {"act": "question", "topic": "how_it_works"}
+        # 3. numbers: rules first; the model's number only if the message states it
+        stated = {float(x) for x in re.findall(r"\d+(?:\.\d+)?", english_amounts(msg).replace(",", ""))}
+        for k in ("kg", "bags", "ask"):
+            if r.get(k) is not None:
+                out[k], by[k] = r[k], "rules"
+            elif out.get(k) is not None:
+                v = float(out[k])
+                if v in stated or (k == "ask" and round(v * 100, 4) in stated):
+                    by[k] = "Small AI"
+                else:
+                    out.pop(k)                           # not in the message: never recorded
+        if r.get("any") and out["act"] in ("offer", "change"):
+            out["any"] = True
+        if r.get("grade") and out["act"] in ("offer", "change"):
+            out["grade"], by["grade"] = r["grade"], "rules"
+        if out["act"] not in ("offer", "change"):
+            for k in ("kg", "bags", "ask", "any", "grade"):
+                out.pop(k, None)
+        out["by"] = by
+        out["second"] = second
+        return out

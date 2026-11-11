@@ -651,8 +651,11 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
         return {"ok": True}
 
     from .api2 import register
-    register(app, {"rt": rt, "data_dir": data_dir, "port": port, "sim": sim, "session": session,
-                   "write_lock": write_lock, "audit": audit, "no_window": no_window})
+    ctx = {"rt": rt, "data_dir": data_dir, "port": port, "sim": sim, "session": session,
+           "write_lock": write_lock, "audit": audit, "no_window": no_window}
+    register(app, ctx)
+    from .api3 import register as register3
+    register3(app, ctx)
 
     # -------------------------------------------------------------- static
     @app.get("/")

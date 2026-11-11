@@ -68,8 +68,10 @@ class Operator:
             self.m.db.x("UPDATE disputes SET status=? WHERE id=?",
                         ("retest_ordered" if approve else "dismissed", p["dispute_id"]))
             l = self.m.lot(p["lot"])
-            self.m.send_to(l["farmer_id"], f"Dispute {p['lot']}: " + ("the sealed sample will be re-tested."
-                                                                      if approve else "the intake result stands."))
+            self.m.send_to(l["farmer_id"], ("The sealed sample of " + self.m.talk.describe(l) + " will be re-tested by a "
+                                            "different person; I'll text you the result.") if approve else
+                           ("Dure looked again at the check of " + self.m.talk.describe(l) + " and the result stands. "
+                            "If you still disagree, reply and the officer will call you."))
         elif act == "postpone_week":
             if approve:
                 self._do("postpone_week", {})
@@ -186,37 +188,48 @@ class Operator:
                 can_postpone = (s["postpones_in_a_row"] or 0) < g.max_postpones_in_a_row \
                     and m.db.flag("postpone_rejected_week") != w["id"]
                 if (low_volume or few_buyers) and can_postpone and s["offered_lots"]:
-                    why = (f"only {s['offered_kg']:,} kg offered (minimum {g.min_auction_kg:,.0f})" if low_volume
-                           else f"only {s['buyers_with_demand']} buyer(s) declared demand (minimum {g.min_buyers})")
-                    out.append({"action": "postpone_week", "params": {}, "reason": f"Postpone: {why}."})
+                    why = (f"only {s['offered_kg']:,} kg was offered, and an auction needs at least {g.min_auction_kg:,.0f} kg "
+                           f"to attract buyers" if low_volume
+                           else f"only {s['buyers_with_demand']} buyer(s) said what they need this week; an auction needs at "
+                                f"least {g.min_buyers} to compete")
+                    out.append({"action": "postpone_week", "params": {},
+                                "reason": f"Move this week's auction to next week: {why}. Farmers keep their coffee in the pool."})
                 elif s["offered_lots"]:
                     out.append({"action": "open_main_auction", "params": {},
-                                "reason": f"Scheduled close: {s['offered_kg']:,} kg from {s['offered_lots']} lots."})
+                                "reason": f"Offers closed on time with {s['offered_kg']:,} kg from {s['offered_lots']} offers. "
+                                          f"Dure drafts the products and opening prices for your review."})
             else:
                 high = [l for l in s["high_risk_lots"]]
                 need_advice = [l["code"] for l in high if not l["advice_sent"]]
                 if need_advice:
                     out.append({"action": "send_storage_advice", "params": {"lots": need_advice},
-                                "reason": f"{len(need_advice)} lot(s) have rising quality risk."})
+                                "reason": f"{len(need_advice)} farmer(s) have coffee on offer that could lose grade "
+                                          f"({'rain is likely soon' if s['rain_forecast'] else 'it has waited several days'}). "
+                                          f"Dure texts them how to keep it dry."})
                 urgent = [l["code"] for l in high if l["risk"] >= g.express_risk]
                 if sum(l["kg"] for l in high if l["risk"] >= g.express_risk) < g.min_book_kg:
                     urgent = []                 # too little for its own deal: storage advice covers it
                 hours_left = (t["intake_close"] - now).total_seconds() / 3600
                 if urgent and s["rain_forecast"] and hours_left > 24 and not s["auction_running"] \
                         and s["buyers_with_demand"] >= 1:
+                    ukg = sum(l["kg"] for l in high if l["code"] in urgent)
                     out.append({"action": "express_auction", "params": {"lots": urgent},
-                                "reason": f"Rain expected and {len(urgent)} lot(s) above risk {g.express_risk:.0f}; "
-                                          f"{hours_left:.0f} h left until the main auction."})
+                                "reason": f"Rain is likely in the next 48 h and {len(urgent)} farmers' coffee ({ukg:,.0f} kg) is at "
+                                          f"high risk of losing grade. Dure suggests selling it now in a quick extra auction instead "
+                                          f"of waiting {hours_left:.0f} h for the main one."})
                 if 0 < hours_left <= 6 and m.db.flag("early_rejected_week") != w["id"] \
                         and s["offered_kg"] >= 2 * g.min_auction_kg and s["buyers_with_demand"] >= g.min_buyers \
                         and len(high) >= max(3, 0.3 * s["offered_lots"]):
                     out.append({"action": "early_auction", "params": {},
-                                "reason": "Enough volume and buyers, and many lots at risk: open the auction early."})
+                                "reason": f"{s['offered_kg']:,} kg and {s['buyers_with_demand']} buyers are in, and {len(high)} offers "
+                                          f"are at risk of losing grade: Dure suggests opening the auction now, "
+                                          f"{hours_left:.0f} h early."})
         if s["farmers_waiting_to_vote"] and s["vote_close"]:
             hrs = (parse(s["vote_close"]) - now).total_seconds() / 3600
             if 0 < hrs <= 2 and not m.db.flag(f"reminded:{s['vote_close']}"):
                 out.append({"action": "send_vote_reminder", "params": {},
-                            "reason": f"{s['farmers_waiting_to_vote']} farmer(s) have not answered; vote closes in {hrs:.1f} h."})
+                            "reason": f"{s['farmers_waiting_to_vote']} farmer(s) have not answered YES or NO to their price; "
+                                      f"answers close in {hrs:.1f} h. Dure sends one reminder."})
         last = m.db.flag("last_backup")
         today = now.strftime("%Y-%m-%d")
         if (last is None or (now - parse(last)).days >= 7) and m.db.flag("backup_alert_day") != today \
@@ -416,8 +429,9 @@ class Operator:
             m.set_phase(w["id"], "postponed")
             m.db.set_flag("postpones_in_a_row", (m.db.flag("postpones_in_a_row", 0) or 0) + 1, m.nows())
             for l in m.db.q("SELECT * FROM lots WHERE week_id=? AND status='offered'", (w["id"],)):
-                m.send_to(l["farmer_id"], f"Not enough buyers or volume this week. {l['code']} stays listed for next "
-                                          f"week's auction. Reply CANCEL {l['code']} to withdraw, no penalty.")
+                m.send_to(l["farmer_id"], f"Not enough buyers or coffee this week, so the auction moves to next week. "
+                                          f"{m.talk.describe(l)[0].upper() + m.talk.describe(l)[1:]} stays in the pool; "
+                                          f"tell me if you'd rather take it out (no penalty).")
             for b in m.db.q("SELECT * FROM participants WHERE role='buyer' AND active=1"):
                 m.send_to(b["id"], f"{w['label']} auction postponed to next week (low volume or demand).")
         elif action == "express_auction":
@@ -426,8 +440,8 @@ class Operator:
             for c in p["lots"]:
                 l = m.lot(c)
                 tip = ("dry it more in the sun and keep it covered at night" if l["dryness"] == "not_dry"
-                       else "keep bags off the floor, away from walls, covered from rain")
-                m.send_to(l["farmer_id"], f"{c}: to keep your price, {tip}. Text 'EDIT {c} dry' when it is fully dry.")
+                       else "keep the sacks off the floor, away from walls and covered from rain")
+                m.send_to(l["farmer_id"], f"Rain is coming. To keep the grade of {m.talk.describe(l)}, {tip}.")
                 m.db.x("UPDATE lots SET advice_sent=1 WHERE id=?", (l["id"],))
         elif action == "send_vote_reminder":
             for au in m.db.q("SELECT * FROM auctions WHERE status='vote'"):

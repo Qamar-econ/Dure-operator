@@ -163,6 +163,34 @@ class OfflineGateway:
         return {"sell": {"connected": False, "kind": "not configured"}, "buy": {"connected": False, "kind": "not configured"}}
 
 
+def load_settings(data: Path, profile: str, demo: bool):
+    """This market's settings; a new or untraded market starts from the chosen crop profile, keeping its phones."""
+    from .config import Settings
+    from .security import restrict_file
+    cfg = data / "settings.json"
+    settings = Settings.load(cfg, profile)
+    if settings.profile != profile and cfg.exists():
+        import sqlite3
+        dbf = data / ("demo.db" if demo else "dure.db")
+        traded = 0
+        if not demo and dbf.exists():
+            try:
+                with sqlite3.connect(dbf) as c:
+                    traded = c.execute("SELECT COUNT(*) FROM lots").fetchone()[0]
+            except sqlite3.Error:
+                traded = 0
+        if demo or not traded:
+            keep = {"phones": settings.phones, "testphone": settings.testphone, "network": settings.network}
+            settings = Settings.for_profile(profile)
+            settings.phones, settings.testphone = keep["phones"], keep["testphone"]
+            settings.network.enabled = keep["network"].enabled
+            settings.save(cfg)
+    if not cfg.exists():
+        settings.save(cfg)
+    restrict_file(cfg)
+    return settings
+
+
 def main() -> None:
     if len(sys.argv) > 1 and sys.argv[1] == "pair":
         from .pair import main as pair_main
@@ -193,33 +221,14 @@ def main() -> None:
     from .config import Settings
     from .security import restrict_file
 
-    data = a.data_dir / ("demo" if a.demo else "live")
-    data.mkdir(parents=True, exist_ok=True)
-    cfg = data / "settings.json"
-    settings = Settings.load(cfg, a.profile)
-    if settings.profile != a.profile and cfg.exists():
-        # A settings file from an older Dure (soybean pilot) where this market has not traded yet, or any
-        # simulation: start from the chosen crop profile, keeping the paired phones and network choices.
-        import sqlite3
-        dbf = data / ("demo.db" if a.demo else "dure.db")
-        traded = 0
-        if not a.demo and dbf.exists():
-            try:
-                with sqlite3.connect(dbf) as c:
-                    traded = c.execute("SELECT COUNT(*) FROM lots").fetchone()[0]
-            except sqlite3.Error:
-                traded = 0
-        if a.demo or not traded:
-            keep = {"phones": settings.phones, "testphone": settings.testphone, "network": settings.network}
-            settings = Settings.for_profile(a.profile)
-            settings.phones, settings.testphone = keep["phones"], keep["testphone"]
-            settings.network.enabled = keep["network"].enabled
-            settings.save(cfg)
-    if not cfg.exists():
-        settings.save(cfg)
-    restrict_file(cfg)
+    live_dir, sim_dir = a.data_dir / "live", a.data_dir / "demo"
+    for d in (live_dir, sim_dir):
+        d.mkdir(parents=True, exist_ok=True)
+    settings = load_settings(live_dir, a.profile, demo=False)
+    sim_settings = load_settings(sim_dir, a.profile, demo=True)
+    data = live_dir
     url = f"http://{HOST}:{a.port}/"
-    if a.wait_port:                       # the previous Dure is closing after a switch of mode
+    if a.wait_port:                       # the previous Dure is closing after an update
         for _ in range(100):
             if port_free(a.port):
                 break
@@ -227,8 +236,7 @@ def main() -> None:
     if not port_free(a.port):
         if ask_running_to_show(a.data_dir, a.port):
             return                        # the running Dure came to the front; nothing else to do
-        # Opened a second time before the account exists: pass the one-time code along again.
-        code_file = data / "setup-code.txt"
+        code_file = live_dir / "setup-code.txt"
         if code_file.exists():
             url += f"?setup={code_file.read_text().strip()}"
         print(f"Dure is already running at {url}")
@@ -239,67 +247,77 @@ def main() -> None:
     from . import net
     net.configure(settings)
     net.guard()                           # from here on, only this computer and allowed services can be reached
-    sim = loop = None
-    accounts = carry_accounts([*sorted((a.data_dir / "demo").glob("demo*.db"), reverse=True), a.data_dir / "live" / "dure.db"])
-    if a.demo:
+    from .app import Loop, build
+    from .clock import Clock
+    # ---- the live market: always running
+    phones = getattr(settings, "phones", None) or {}
+    if phones:
+        from .sms.gateway import RelayGateway
+        gw = RelayGateway(phones)
+        gw.connect()
+    else:
+        gw = OfflineGateway()
+    rt = build(settings, live_dir / "dure.db", Clock(settings.timezone), gw)
+    if not phones:
+        rt.market.alert("No phones configured. Connect the sell and buy phones to start receiving SMS.", "warn")
+    loop = Loop(rt, a.interval)
+    loop.start()
+    rt.weather = True
+    accounts = carry_accounts([live_dir / "dure.db", *sorted(sim_dir.glob("demo*.db"), reverse=True)])
+    if not rt.db.val("SELECT COUNT(*) FROM users") and accounts:
+        for u in accounts:
+            rt.db.x("INSERT OR IGNORE INTO users(username,pw_hash,role,created_at) VALUES(?,?,?,?)",
+                    (u["username"], u["pw_hash"], u["role"], u["created_at"]))
+    from .web.server import create_app
+    live_app = create_app(rt, live_dir, a.port, loop=loop, sim=None, no_window=a.no_window)
+
+    # ---- the simulation: prepared in the background, five past weeks, then live at the operator's pace
+    def make_sim(report):
+        from .hub import SIM_FARMERS, SIM_WEEKS, sim_start
         from .sim import Simulator
-        # Each simulation starts from a clean Monday with three past weeks. On Windows the Dure that is closing
-        # (after a switch of mode) may still hold the old file for a moment: wait for it, and if it stays locked,
-        # start this simulation in a new file and tidy up the old ones next time.
-        db_file = data / "demo.db"
-        for old in sorted(data.glob("demo*.db*")):
-            for _ in range(25):
-                try:
-                    old.unlink(missing_ok=True)
-                    break
-                except OSError:
-                    time.sleep(0.2)
+        for old in sorted(sim_dir.glob("demo*.db*")):
+            try:
+                old.unlink(missing_ok=True)
+            except OSError:
+                pass
+        db_file = sim_dir / "demo.db"
         if db_file.exists():
-            db_file = data / f"demo-{int(time.time())}.db"
-        sim = Simulator(seed=7, db_path=str(db_file), settings=settings, history_weeks=3)
-        rt = sim.rt
-        tp = settings.testphone or {}
+            db_file = sim_dir / f"demo-{int(time.time())}.db"
+        sim = Simulator(seed=7, start=sim_start(), db_path=str(db_file), settings=sim_settings, farmers=SIM_FARMERS,
+                        history_weeks=SIM_WEEKS, progress=report)
+        tp = sim_settings.testphone or {}
         if tp.get("serial"):
             from .pair import reverse
 
             def keep_link(serial=tp["serial"], port=a.port):
-                # re-open the USB link every 15 s, so unplugging and replugging the test phone just works
-                while True:
+                while True:                   # re-open the USB link every 15 s: unplug and replug just works
                     reverse(serial, port)
                     time.sleep(15)
             threading.Thread(target=keep_link, daemon=True).start()
-    else:
-        from .app import Loop, build
-        from .clock import Clock
-        phones = getattr(settings, "phones", None) or {}
-        if phones:
-            from .sms.gateway import RelayGateway
-            gw = RelayGateway(phones)
-            gw.connect()
-        else:
-            gw = OfflineGateway()
-        rt = build(settings, data / "dure.db", Clock(settings.timezone), gw)
-        if not phones:
-            rt.market.alert("No phones configured. Connect the sell and buy phones to start receiving SMS.", "warn")
-        loop = Loop(rt, a.interval)
-        loop.start()
+        return sim
 
-    rt.weather = True
-    if not rt.db.val("SELECT COUNT(*) FROM users") and accounts:
-        # one set of operator accounts for both modes: copy them into a database that has none yet
-        for u in accounts:
-            rt.db.x("INSERT OR IGNORE INTO users(username,pw_hash,role,created_at) VALUES(?,?,?,?)",
-                    (u["username"], u["pw_hash"], u["role"], u["created_at"]))
-    import uvicorn
-    from .web.server import create_app
-    app = create_app(rt, data, a.port, loop=loop, sim=sim, no_window=a.no_window)
     from .security import new_token
-    app.state.instance_token = new_token(24)
-    app.state.show_window = lambda: SHOW[0] and SHOW[0]()
+    live_app.state.instance_token = new_token(24)
+    live_app.state.show_window = lambda: SHOW[0] and SHOW[0]()
+
+    def make_sim_app(sim):
+        sa = create_app(sim.rt, sim_dir, a.port, loop=None, sim=sim, no_window=a.no_window)
+        sa.state.instance_token = live_app.state.instance_token
+        sa.state.show_window = live_app.state.show_window
+        return sa
+
+    from .hub import Hub
+    mode_file = a.data_dir / "mode.txt"
+    start_mode = "sim" if a.demo else (mode_file.read_text().strip() if mode_file.exists() else "live")
+    if not rt.db.val("SELECT COUNT(*) FROM users"):
+        start_mode = "live"               # the first account is made on the live market
+    app = Hub(a.port, live_app, rt, make_sim, make_sim_app, start_mode=start_mode, mode_file=mode_file)
+    app.warm()
+    app.state = live_app.state
     try:
         import json as _json
         inst = a.data_dir / "instance.json"
-        inst.write_text(_json.dumps({"port": a.port, "token": app.state.instance_token, "pid": os.getpid()}))
+        inst.write_text(_json.dumps({"port": a.port, "token": live_app.state.instance_token, "pid": os.getpid()}))
         restrict_file(inst)
     except OSError:
         pass
@@ -308,6 +326,7 @@ def main() -> None:
         # A query string survives Windows' browser launch (a #fragment can be dropped). The code is
         # single-use, access logging is off, and the page removes it from the address bar at once.
         url += f"?setup={setup_code(data)}"
+    import uvicorn
     config = uvicorn.Config(app, host=HOST, port=a.port, log_level="warning", server_header=False,
                             date_header=False, proxy_headers=False, access_log=False)
     server = uvicorn.Server(config)

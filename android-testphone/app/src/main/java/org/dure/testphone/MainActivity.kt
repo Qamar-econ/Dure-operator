@@ -118,8 +118,14 @@ class MainActivity : Activity() {
     private fun root(): LinearLayout {
         val l = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG) }
         l.setOnApplyWindowInsetsListener { v, ins ->
-            val bars = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
-            v.setPadding(0, bars.top, 0, bars.bottom); ins
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                v.setPadding(0, bars.top, 0, bars.bottom)
+            } else {
+                // Android 8 to 10 (e.g. Galaxy Note 9): the older inset fields
+                @Suppress("DEPRECATION") v.setPadding(0, ins.systemWindowInsetTop, 0, ins.systemWindowInsetBottom)
+            }
+            ins
         }
         setContentView(l)
         return l
