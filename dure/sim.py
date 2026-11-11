@@ -86,7 +86,7 @@ class Simulator:
             r = random.Random(seed * 2000 + i)
             want = [{"A": 0.7, "B": 0.3}, {"B": 0.8, "any": 0.2}, {"B": 0.5, "C": 0.5}, {"any": 1.0}][i % 4]
             self.people.append(Person(pid, phone, "buyer", rng=r, traits={"pin": self.m.issue_pin(pid),
-                "need": r.choice([8000, 12000, 15000, 20000]) if not self.coffee else r.choice([800, 1200, 1500, 2000]),
+                "need": r.choice([8000, 12000, 15000, 20000]) if not self.coffee else r.choice([1200, 1800, 2200, 2800]),
                 "want": want, "aggr": r.uniform(0.93, 1.07),
                 "confirms": r.random() < 0.9, "declares": r.random() < 0.9}))
         for i in range(drivers):
@@ -284,7 +284,8 @@ class Simulator:
             done.add(("cash", now.date()))
             self.say(p, "received, thank you" if r.random() < 0.95 else "I did not get the money", r.randint(10, 120)); return
         w = m.week()
-        if w["phase"] == "intake" and t["sells"] and ("offer", w["id"]) not in done:
+        has_open = any(l["status"] in ("offered", "unsold", "in_auction", "priced") for l in lots)
+        if w["phase"] == "intake" and t["sells"] and ("offer", w["id"]) not in done and not has_open:
             done.add(("offer", w["id"]))
             close = m.times(w)["intake_close"]
             room = max(30, int((close - now).total_seconds() // 60) - 120)

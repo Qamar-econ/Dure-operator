@@ -16,7 +16,7 @@ ACTIONS: dict[str, dict] = {
     "open_main_auction":    {"level": "auto",    "params": {}, "desc": "Open the weekly auction at intake close (only at or after the scheduled time)."},
     "postpone_week":        {"level": "approve", "params": {}, "desc": "Roll this week's lots to next week when volume or buyers are too low."},
     "early_auction":        {"level": "approve", "params": {}, "desc": "Close intake and open the main auction before the scheduled time."},
-    "express_auction":      {"level": "notify",  "params": {"lots": "lot_codes"}, "desc": "Auction high-risk lots now in a short separate auction."},
+    "express_auction":      {"level": "approve",  "params": {"lots": "lot_codes"}, "desc": "Auction high-risk lots now in a short separate auction."},
     "send_storage_advice":  {"level": "auto",    "params": {"lots": "lot_codes"}, "desc": "Text farmers how to protect lots whose quality risk is rising."},
     "send_vote_reminder":   {"level": "auto",    "params": {}, "desc": "Remind farmers who have not answered YES/NO."},
     "stale_price_alert":    {"level": "auto",  "params": {}, "desc": "Tell the operator the reference price is out of date."},

@@ -283,7 +283,7 @@ def conversation(m, pid: int, limit: int = 300) -> list[dict]:
     p = m.participant(pid)
     if not p:
         return []
-    rows = m.db.q("SELECT id, direction, channel, text, status, parsed, parser, created_at FROM messages WHERE phone=? "
+    rows = m.db.q("SELECT id, direction, channel, text, status, parsed, parser, media, created_at FROM messages WHERE phone=? "
                   "ORDER BY id DESC LIMIT ?", (p["phone"], limit))
     for r in rows:
         try:

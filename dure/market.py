@@ -53,6 +53,7 @@ class Market:
         from .ai.understand import Understander
         self.talk = Talk(self)
         self.understander = Understander(lambda: getattr(getattr(self.reader, "coffee_model", None), "llm", None))
+        self.understander.tetum = "tet" in settings.languages
 
     # ------------------------------------------------------------------ basics
     @property
@@ -915,7 +916,10 @@ class Market:
             return
         tot = sum(v["kg"] for v in self.pool_totals(w["id"]).values())
         from .talk import when
-        self.send(p["phone"], self.tr(p, "saved", code=l["code"], kg=f"{max(0, tot - l['kg']):,.0f}",
+        others = max(0, tot - l["kg"])
+        self.send(p["phone"], self.tr(p, "saved", code=l["code"], kg=f"{others:,.0f}",
+                                      others=f", with {others:,.0f} kg from your neighbours so far" if others else
+                                      " - you're the first this week",
                                       bid=when(self, self.times(w)["bidding_open"]))
                   + (self.tr(p, "saved_photo") if self.s.coffee and self.grader and not l.get("photo_grade") else ""))
 

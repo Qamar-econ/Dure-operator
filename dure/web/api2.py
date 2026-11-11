@@ -149,7 +149,7 @@ def register(app, ctx: dict) -> None:
         w = m.week()
         return {"mode": "sim" if sim is not None else "live", "now": m.nows(), "speed": state["speed"],
                 "paused": bool(db.flag("paused")), "theme": db.flag("theme") or "light", "market": rt.settings.market_name, "crop": rt.settings.crop,
-                "currency": rt.settings.currency, "profile": rt.settings.profile, "week": w["label"], "phase": w["phase"],
+                "currency": rt.settings.currency, "profile": rt.settings.profile, "week": w["label"], "phase": w["phase"], "timezone": rt.settings.timezone,
                 "tasks": db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'"),
                 "critical": db.val("SELECT COUNT(*) FROM alerts WHERE seen=0 AND level='critical'"),
                 "phones": rt.gateway.status(), "weather": db.flag("weather"), "rain": bool(db.flag("rain_forecast")),

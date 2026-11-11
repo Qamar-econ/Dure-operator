@@ -32,7 +32,10 @@ class Hub:
         self.rts = {"live": live_rt, "sim": None}
         self.sim = None
         self._make_sim, self._make_sim_app = make_sim, make_sim_app
-        self.mode = start_mode if start_mode in ("live", "sim") else "live"
+        # the market on screen; at start the simulation is not ready yet, so the operator signs in on the live one and
+        # is taken to the simulation (through the preparation screen) if that is where they were last time
+        self.want = start_mode if start_mode in ("live", "sim") else "live"
+        self.mode = "live"
         self.mode_file = mode_file
         self.progress = {"state": "idle", "pct": 0.0, "eta_s": None, "weeks": SIM_WEEKS, "sim_now": None, "error": None}
         live_app.state.hub = self
@@ -98,8 +101,10 @@ class Hub:
         if to not in ("live", "sim"):
             return {"error": "unknown mode"}
         if to == self.mode:
+            self.want = to
             return {"mode": self.mode}
         if to == "sim" and self.progress["state"] != "ready":
+            self.want = "sim"
             self.warm()
             return {"mode": self.mode, "preparing": self.progress}
         if token:
@@ -110,7 +115,7 @@ class Hub:
                 return {"error": "bad CSRF token"}
             if s:
                 self.carry_session(token, to)
-        self.mode = to
+        self.mode = self.want = to
         if self.mode_file:
             try:
                 self.mode_file.write_text(to)
@@ -119,7 +124,7 @@ class Hub:
         return {"mode": self.mode}
 
     def status(self) -> dict:
-        return {"mode": self.mode, "sim": dict(self.progress, started=None)}
+        return {"mode": self.mode, "want": self.want, "sim": dict(self.progress, started=None)}
 
     # ------------------------------------------------------------------ ASGI: send each request to the market on screen
     async def __call__(self, scope, receive, send):
@@ -176,7 +181,7 @@ class Hub:
 
 
 def sim_start() -> datetime:
-    """The simulation's 'now': this week's Monday, 05:00, so its dates read like the real calendar."""
-    now = datetime.now()
-    mon = (now - timedelta(days=now.weekday())).replace(hour=5, minute=0, second=0, microsecond=0)
-    return mon
+    """The simulation's 'now' is the real date and time (to the quarter hour), so its calendar reads like the real one:
+    open it on a Wednesday afternoon and the simulated farmers are just finishing their offers."""
+    now = datetime.now().replace(second=0, microsecond=0)
+    return now - timedelta(minutes=now.minute % 15)

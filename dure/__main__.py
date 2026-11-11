@@ -40,20 +40,52 @@ def tray_image():
     return Image.open(f) if f.exists() else Image.new("RGBA", (64, 64), (29, 52, 97, 255))
 
 
-def open_window(url: str, log: Path) -> bool:
+def badge_image(count: int, mode: str):
+    """The tray icon with the number of alerts waiting, the way phone apps show unread messages."""
+    from PIL import Image, ImageDraw, ImageFont
+    im = tray_image().convert("RGBA").resize((64, 64))
+    if mode == "sim":                                    # a small blue ring: the simulation is on screen
+        ImageDraw.Draw(im).ellipse((1, 1, 62, 62), outline=(63, 112, 200, 255), width=4)
+    if count:
+        d = ImageDraw.Draw(im)
+        txt = "99+" if count > 99 else str(count)
+        w = 30 if len(txt) == 1 else 40 if len(txt) == 2 else 50
+        d.rounded_rectangle((64 - w, 0, 63, 30), radius=15, fill=(217, 48, 37, 255))
+        try:
+            font = ImageFont.truetype("segoeuib.ttf", 22)
+        except OSError:
+            try:
+                font = ImageFont.truetype("DejaVuSans-Bold.ttf", 22)
+            except OSError:
+                font = ImageFont.load_default()
+        tb = d.textbbox((0, 0), txt, font=font)
+        d.text((64 - w / 2 - (tb[2] - tb[0]) / 2, 15 - (tb[3] - tb[1]) / 2 - tb[1]), txt, fill="white", font=font)
+    return im
+
+
+def open_window(url: str, log: Path, hub=None, data_dir: Path | None = None) -> bool:
     """Show Dure in its own app window. Closing the window only hides it: Dure keeps running in the tray
-    (bottom right of the taskbar) with the operator still signed in. 'Quit Dure' in the tray menu ends it.
-    Returns False (and records why) if no window can be shown."""
+    (bottom right of the taskbar) with the operator still signed in. The tray icon shows how many alerts wait;
+    right-click it for quick actions. 'Quit Dure' ends it. Returns False (and records why) if no window can be shown."""
     try:
         webview = window_engine()
         win = webview.create_window("Dure Market Operator", url, width=1440, height=900, min_size=(960, 640), maximized=True)
-        state = {"quit": False}
+        state = {"quit": False, "count": -1, "mode": ""}
         icon = None
         try:
             import pystray
 
             def show(*_):
                 win.show(); win.restore()
+
+            def page(js):
+                def run(*_):
+                    show()
+                    try:
+                        win.evaluate_js(js)
+                    except Exception:
+                        pass
+                return run
 
             def quit_(*_):
                 state["quit"] = True
@@ -62,10 +94,55 @@ def open_window(url: str, log: Path) -> bool:
                 except Exception:
                     pass
                 win.destroy()
-            icon = pystray.Icon("Dure", tray_image(), "Dure Market Operator", menu=pystray.Menu(
-                pystray.MenuItem("Open Dure", show, default=True), pystray.MenuItem("Quit Dure", quit_)))
+
+            def alerts_count() -> int:
+                try:
+                    return int(hub.rts["live"].db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'") or 0) + (
+                        int(hub.rts["sim"].db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'") or 0)
+                        if hub.mode == "sim" and hub.rts.get("sim") else 0)
+                except Exception:
+                    return 0
+
+            def paused() -> bool:
+                try:
+                    return bool(hub.rts[hub.mode].db.flag("paused"))
+                except Exception:
+                    return False
+
+            def open_folder(*_):
+                if data_dir and os.name == "nt":
+                    os.startfile(str(data_dir))           # noqa: the operator's own data folder
+            other = lambda: "live market" if hub and hub.mode == "sim" else "simulation"
+            menu = pystray.Menu(
+                pystray.MenuItem("Open Dure", show, default=True),
+                pystray.MenuItem(lambda item: f"Alerts ({alerts_count()})", page("location.hash='#/overview';setTimeout(()=>openTasks&&openTasks(),400)")),
+                pystray.MenuItem("Overview", page("location.hash='#/overview'")),
+                pystray.MenuItem("Deals", page("location.hash='#/deals'")),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem(lambda item: f"Switch to the {other()}", page("switchModeTo(ST && ST.mode==='sim' ? 'live' : 'sim')"), visible=bool(hub)),
+                pystray.MenuItem(lambda item: "Resume the market" if paused() else "Pause the market", page("document.getElementById('pause').click()")),
+                pystray.MenuItem("Back up now", page("location.hash='#/settings/safety'")),
+                pystray.MenuItem("Open the data folder", open_folder, visible=os.name == "nt"),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Quit Dure", quit_))
+            icon = pystray.Icon("Dure", badge_image(0, "live"), "Dure Market Operator", menu=menu)
             icon.run_detached()
             SHOW[0] = show
+
+            def badge_loop():
+                while not state["quit"]:
+                    n, md = alerts_count(), (hub.mode if hub else "live")
+                    if (n, md) != (state["count"], state["mode"]):
+                        state["count"], state["mode"] = n, md
+                        try:
+                            icon.icon = badge_image(n, md)
+                            icon.title = f"Dure: {n} alert{'s' if n != 1 else ''} waiting" if n else "Dure Market Operator"
+                            icon.update_menu()
+                        except Exception:
+                            pass
+                    time.sleep(3)
+            if hub:
+                threading.Thread(target=badge_loop, daemon=True).start()
 
             def closing():
                 if state["quit"]:
@@ -338,7 +415,7 @@ def main() -> None:
         time.sleep(0.1)
 
     # pywebview: Dure's own window (Edge WebView2), no browser tabs, extensions or translation bars
-    if not a.no_window and open_window(url, a.data_dir / "window-error.txt"):
+    if not a.no_window and open_window(url, a.data_dir / "window-error.txt", hub=app, data_dir=a.data_dir):
         server.should_exit = True
         return
     print(f"Dure is running at {url}")

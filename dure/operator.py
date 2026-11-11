@@ -10,6 +10,7 @@ Every proposal, from either source, passes the guardrails before anything happen
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 
 from . import dispatch
 from .ai.brain import Brain
@@ -210,8 +211,11 @@ class Operator:
                 if sum(l["kg"] for l in high if l["risk"] >= g.express_risk) < g.min_book_kg:
                     urgent = []                 # too little for its own deal: storage advice covers it
                 hours_left = (t["intake_close"] - now).total_seconds() / 3600
+                recent_express = m.db.val("SELECT COUNT(*) FROM auctions WHERE kind='express' AND round2_close>=?",
+                                          (iso(now - timedelta(hours=48)),)) or m.db.val(
+                    "SELECT COUNT(*) FROM approvals WHERE action='express_auction' AND status='pending'")
                 if urgent and s["rain_forecast"] and hours_left > 24 and not s["auction_running"] \
-                        and s["buyers_with_demand"] >= 1:
+                        and s["buyers_with_demand"] >= 1 and not recent_express:
                     ukg = sum(l["kg"] for l in high if l["code"] in urgent)
                     out.append({"action": "express_auction", "params": {"lots": urgent},
                                 "reason": f"Rain is likely in the next 48 h and {len(urgent)} farmers' coffee ({ukg:,.0f} kg) is at "
@@ -469,7 +473,7 @@ class Operator:
         if st["lots_needing_advice"]:
             att.append(f"{len(st['lots_needing_advice'])} lot(s) have rising quality risk.")
         if st["rain_forecast"]:
-            att.append("Rain is forecast: farmers should keep bags covered and off the ground.")
+            att.append("Rain is forecast: farmers should keep their coffee covered and off the ground.")
         if st["phase"] == "intake":
             if not st["intake_closed"]:
                 ok.append(f"Intake is open for {st['hours_until_intake_close']:.0f} more hours: {st['offered_kg']:,} kg from {st['offered_lots']} lots so far.")

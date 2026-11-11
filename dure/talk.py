@@ -109,7 +109,7 @@ class Talk:
     def describe(self, l: dict) -> str:
         g = l.get("final_grade") or l.get("photo_grade") or l.get("prelim_grade")
         day = DAYS[parse(l["created_at"]).weekday()] if l.get("created_at") else ""
-        return f"your {kgs(l.get('final_kg') or l['kg'])} of grade {g} coffee" + (f" from {day}" if day else "")
+        return f"your {kgs(l.get('final_kg') or l['kg'])} of grade {g} {self.m.s.crop}" + (f" from {day}" if day else "")
 
     def schedule(self) -> dict:
         w = self.m.week()

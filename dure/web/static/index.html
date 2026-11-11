@@ -31,8 +31,9 @@
     <button id="auth-btn" type="submit" class="primary">Sign in</button>
   </form>
   <div class="auth-side">
-    <div class="big">Cooperate through <em>messaging.</em></div>
-    <p>Farmers offer coffee by SMS. Buyers bid. Dure runs the week and hands you only the decisions that need a person.</p>
+    <div class="big">Neighbours sell <em>together.</em></div>
+    <p>Farmers offer coffee by SMS, in their own words. Buyers compete for it in one weekly auction. Dure runs the week and hands you only the decisions that need a person.</p>
+    <p class="credit">Coffee farm photo: Unsplash</p>
   </div>
 </div>
 
@@ -45,12 +46,13 @@
     <div class="switch" id="modeswitch">
       <button class="sim" data-mode="sim">Simulation</button><button class="live" data-mode="live">Live</button>
     </div>
-    <button id="pause" class="pausebtn" title="Stops every automatic decision until you resume">Pause market</button>
-    <button id="logout" class="ghost">Sign out</button>
+    <button id="pause" class="pausebtn" title="Pause the market: stops every automatic decision until you resume">Pause</button>
+    <button id="logout" class="ghost iconbtn" title="Sign out" aria-label="Sign out"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M16 8l4 4-4 4M20 12H9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </header>
   <div id="banners"></div>
   <main id="main"></main>
 </div>
+<script src="/static/v3.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

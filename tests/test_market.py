@@ -106,10 +106,10 @@ def test_offer_is_only_saved_after_ok():
     rt.market.add_participant("farmer", "Mary Banda", "+2609710001", "Chikanta School")
     clock.advance(90); rt.step()
     reply = say(rt, gw, "+2609710001", "I have 6 bags soya dry K9.5")
-    assert reply.replace('Soybean ','Check: ').split('\n')[1].startswith('Check: 300 kg') and "Pickup: Chikanta School" in reply
+    assert reply.split('\n')[1].startswith('300 kg of soybean') and "Pickup at Chikanta School" in reply
     assert rt.db.val("SELECT COUNT(*) FROM lots") == 0
     reply = say(rt, gw, "+2609710001", "OK")
-    assert "Listed: lot S-0001" in reply
+    assert "in this week's pool" in reply
     l = rt.db.one("SELECT * FROM lots")
     assert (l["kg"], l["bags"], l["dryness"], l["ask_price"]) == (300, 6, "dry", 9.5)
 
@@ -124,11 +124,11 @@ def test_missing_quantity_and_pickup_are_asked_for():
     rt.market.verify_farmer(p["id"]); clock.advance(3); rt.step()
     assert p["farmer_code"] in " ".join(gw.inbox_of["+2609710009"][-2:])
     assert "How much" in say(rt, gw, "+2609710009", "sell soya")
-    assert say(rt, gw, "+2609710009", "4 bags").replace('Soybean ','Check: ').split('\n')[1].startswith('Check: 200 kg')   # pickup came from registration
+    assert say(rt, gw, "+2609710009", "4 bags").split('\n')[1].startswith('200 kg of soybean')   # pickup came from registration
     rt.market.add_participant("farmer", "No Place", "+2609710008")
     say(rt, gw, "+2609710008", "300kg dry")
     assert "Where should the truck" in gw.inbox_of["+2609710008"][-1]
-    assert "Pickup: Batoka Junction" in say(rt, gw, "+2609710008", "Batoka Junction")
+    assert "Pickup at Batoka Junction" in say(rt, gw, "+2609710008", "Batoka Junction")
 
 
 def test_selling_code_from_another_phone():
@@ -138,7 +138,7 @@ def test_selling_code_from_another_phone():
     code = rt.market.participant(pid)["farmer_code"]
     reply = say(rt, gw, "+2609710099", f"{code.replace('-', '')} 4 bags dry")
     assert "Replies go to the farmer's own phone" in reply            # the borrowed phone learns nothing
-    assert gw.inbox_of["+2609710021"][-1].replace('Soybean ','Check: ').split('\n')[1].startswith('Check: 200 kg')   # the owner confirms on their phone
+    assert gw.inbox_of["+2609710021"][-1].split('\n')[1].startswith('200 kg of soybean')   # the owner confirms on their phone
     assert rt.db.val("SELECT COUNT(*) FROM participants WHERE phone='+2609710099'") == 0
 
 
@@ -160,7 +160,7 @@ def test_edit_and_cancel():
     assert rt.db.one("SELECT prelim_grade FROM lots")["prelim_grade"] == "C"
     assert "updated" in say(rt, gw, "+2609710001", "EDIT S-0001 dry")
     assert rt.db.one("SELECT dryness, prelim_grade FROM lots")["dryness"] == "dry"
-    assert "withdrawn" in say(rt, gw, "+2609710001", "CANCEL S-0001")
+    assert "out of the pool" in say(rt, gw, "+2609710001", "CANCEL S-0001")
 
 
 def test_duplicate_text_is_ignored():
@@ -177,7 +177,7 @@ def test_suspended_farmer_cannot_sell():
     pid = rt.market.add_participant("farmer", "A", "+2609710001", "X")
     rt.db.x("UPDATE participants SET suspended_until='2026-11-20 00:00' WHERE id=?", (pid,))
     clock.advance(90); rt.step()
-    assert "sell again from" in say(rt, gw, "+2609710001", "300kg dry")
+    assert "again from" in say(rt, gw, "+2609710001", "300kg dry")
 
 
 # ---------------------------------------------------------------- operator judgement
@@ -239,7 +239,7 @@ def test_rain_triggers_storage_advice_and_express_auction():
     assert "send_storage_advice" in acts
     # a new market has no auction history: the brain hands the express deal to a person instead of opening it alone
     task = rt.db.one("SELECT * FROM approvals WHERE action='express_auction' AND status='pending'")
-    assert task and "Dure Mind asks first" in task["reason"]
+    assert task and "Dure Mind asks you first" in task["reason"]
     rt.operator.resolve(task["id"], True)
     assert rt.db.one("SELECT * FROM auctions WHERE kind='express'")
     assert any("dry it more" in t for t in gw.inbox_of["+2609720000"])
@@ -590,7 +590,7 @@ def test_sack_count_becomes_kg_and_tetum_is_asked_for_english():
     s.gw.inject("sell", f.phone, "Bondia, hau iha kafe saku 2 grade B, folin 2.75")      # Tetum: not acted on
     s.rt.step()
     reply = s.gw.inbox_of[f.phone][-1]
-    assert "English only" in reply, reply
+    assert "English" in reply, reply
     s.gw.inject("sell", f.phone, "OK")
     s.rt.step()
     assert s.rt.db.val("SELECT COUNT(*) FROM lots WHERE farmer_id=? AND kg=100", (f.pid,)) == 1

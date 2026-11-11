@@ -36,7 +36,7 @@ EN = {
     "no_min": "No minimum price",
     "any_price": "Any price is fine",
     "saved_next": "Thank you! {Lot} is in next week's pool (this week's has closed). I'll text you when buyers bid.",
-    "saved": "Thank you! {Lot} is in this week's pool, with {kg} kg from your neighbours so far. Buyers bid {bid}; I'll text you the best price.",
+    "saved": "Thank you! {Lot} is in this week's pool{others}. Buyers bid {bid}; I'll text you the best price.",
     "saved_photo": "\nIf you can, send a photo of the beans spread out on a tarp: buyers get a first look at the grade.",
     "no_price_waiting": "There's no price waiting for your answer right now.",
     "auto_yes": "Good news: {lot} sold at {p}/kg, at or above your minimum of {ask}. That's about {est}.\nYour pickup code is {pin} - show it to the driver.\nChanged your mind? Reply NO by {t}.",

@@ -69,6 +69,7 @@ class Understander:
         self._llm = llm                         # a model, or a function returning the current one (it can be swapped)
         self.intent = intent or IntentModel()
         self.fast = False                       # the simulation's warm-up reads with the intent model and rules only
+        self.tetum = False                      # Tetum is read only when the market has it switched on
 
     @property
     def llm(self):
@@ -98,6 +99,7 @@ class Understander:
         if m and ctx == "kg":
             out["bare"] = float(m.group(1))
         out["other_crop"] = bool(p.get("other")) and not p.get("crop")
+        out["tetum"] = p.get("lang") == "tet" and not re.search(r"\b(i|my|have|want|sell|the|is|what|how|please)\b", text.lower())
         return {k: v for k, v in out.items() if v not in (None, False)}
 
     def read(self, text: str, ctx: str = "none") -> dict:
@@ -109,7 +111,10 @@ class Understander:
             return {"act": r["yesno"], "by": {"act": "rules"}}
         if ctx == "kg" and "bare" in r:
             return {"act": "offer", "kg": r["bare"], "by": {"act": "rules", "kg": "rules"}}
-        # 2. meaning: the Small AI, else the intent model
+        # 2. a language Dure does not read yet (Tetum while the market is English-only): ask for English
+        if r.get("tetum") and not self.tetum:
+            return {"act": "unclear", "lang": "other", "by": {"act": "rules"}}
+        # 3. meaning: the Small AI, else the intent model
         ai = None
         if self.llm is not None and getattr(self.llm, "available", False):
             ai = clean(self.llm.complete(llama_prompt(SYSTEM, f"ctx={ctx}\n{msg}"), max_tokens=48))
@@ -127,7 +132,7 @@ class Understander:
                     out = {"act": "offer"}
                 elif "?" in msg and ia not in ("question", "complaint"):
                     out = {"act": "question", "topic": "how_it_works"}
-        # 3. numbers: rules first; the model's number only if the message states it
+        # 4. numbers: rules first; the model's number only if the message states it
         stated = {float(x) for x in re.findall(r"\d+(?:\.\d+)?", english_amounts(msg).replace(",", ""))}
         for k in ("kg", "bags", "ask"):
             if r.get(k) is not None:

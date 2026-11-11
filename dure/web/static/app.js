@@ -4,7 +4,7 @@
 
 let CSRF = "";
 let ST = null;               // /api/state: mode, clock, speed, tasks, phones, weather
-let ROUTE = ["today"];
+let ROUTE = ["overview"];
 let timer = null;
 
 // ------------------------------------------------------------------ helpers
@@ -99,30 +99,19 @@ function stopTimers() { clearInterval(timer); timer = null; closeDrawer(); }
 async function boot() {
   const sc = ((location.search + location.hash).match(/setup=([\w-]+)/) || [])[1];
   if (sc) { sessionStorage.setItem("dure_setup", sc); history.replaceState(null, "", "/"); }
+  const hub = await (await fetch("/api/hub")).json().catch(() => ({ mode: "live", sim: {} }));
   const a = await api("/api/auth");
-  const md = await api("/api/mode");
-  if (a.user) { CSRF = a.csrf; startApp(); } else showAuth(a.setup, md.mode);
+  if (a.preparing) { simWait(() => location.reload()); return; }
+  if (a.user) { CSRF = a.csrf; if (hub.want === "sim" && hub.mode !== "sim") return switchModeTo("sim"); startApp(); }
+  else showAuth(a.setup, hub.want || hub.mode, hub.sim);
 }
 function showCodeField(mode) {
   $("auth-code-wrap").classList.remove("hidden");
   $("auth-code-help").textContent = "Dure could not pass the setup code automatically. Press Win+R, run: notepad %LOCALAPPDATA%\\Dure\\" +
     (mode === "sim" ? "demo" : "live") + "\\setup-code.txt  and paste the code here.";
 }
-async function switchMode(mode) {
-  try { await api("/api/mode", { mode }); } catch (e) { toast(e.message, true); return; }
-  stopTimers();
-  document.body.replaceChildren(el("div", { class: "auth" }, el("div", { class: "auth-card" },
-    el("div", { class: "brand" }, el("img", { class: "mark", src: "/static/icon.svg", alt: "" })),
-    el("h2", {}, mode === "sim" ? "Starting the simulation" : "Starting the live market"),
-    el("p", { class: "muted" }, mode === "sim" ? "Dure is building three past weeks of simulated trading so the charts have a history. This takes about 15 seconds."
-      : "Dure is restarting with the live market and the phones."))));
-  const t0 = Date.now();
-  const poll = setInterval(async () => {
-    try { const r = await fetch("/api/mode"); if (r.ok && (await r.json()).mode === mode) { clearInterval(poll); location.replace("/"); } } catch (e) { /* restarting */ }
-    if (Date.now() - t0 > 120000) { clearInterval(poll); location.replace("/"); }
-  }, 1500);
-}
-function showAuth(setup, mode) {
+async function switchMode(mode) { return switchModeTo(mode); }
+function showAuth(setup, mode, simState) {
   $("app").classList.add("hidden"); $("auth").classList.remove("hidden");
   $("auth-title").textContent = setup ? "Create the operator account" : "Sign in";
   $("auth-help").textContent = setup ? "First start: choose a username and a password of at least 12 characters." : "";
@@ -131,8 +120,23 @@ function showAuth(setup, mode) {
   if (setup && !sessionStorage.getItem("dure_setup")) showCodeField(mode);
   document.querySelectorAll("#modepick button").forEach(b => {
     b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
-    b.onclick = () => { if (b.dataset.mode !== mode) switchMode(b.dataset.mode); };
+    if (b.dataset.mode === "sim" && simState) {
+      const s = b.querySelector(".prep") || b.appendChild(el("span", { class: "prep small" }));
+      s.textContent = simState.state === "ready" ? "Ready: five past weeks played out" : simState.state === "warming" ? `Preparing… ${Math.round(simState.pct || 0)}%` : "";
+    }
+    b.onclick = async () => {        // before sign-in: only choose where to go; signing in takes you there
+      if (b.dataset.mode === mode) return;
+      await fetch("/api/mode", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: b.dataset.mode }) }).catch(() => null);
+      mode = b.dataset.mode;
+      document.querySelectorAll("#modepick button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.mode === mode)));
+    };
   });
+  if (!setup && simState && simState.state === "warming") setTimeout(async () => {
+    if ($("auth").classList.contains("hidden")) return;
+    const h = await (await fetch("/api/hub")).json().catch(() => null);
+    if (h) document.querySelectorAll("#modepick button").forEach(b => { const s = b.querySelector(".prep"); if (s && b.dataset.mode === "sim") s.textContent = h.sim.state === "ready" ? "Ready: five past weeks played out" : `Preparing… ${Math.round(h.sim.pct || 0)}%`; });
+  }, 2000);
   $("auth-form").onsubmit = async (ev) => {
     ev.preventDefault(); $("auth-error").textContent = "";
     const username = $("auth-user").value.trim(), password = $("auth-pass").value;
@@ -150,14 +154,16 @@ function showAuth(setup, mode) {
       const d = await r.json();
       if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Sign-in failed");
       CSRF = d.csrf; $("auth-pass").value = ""; $("auth-pass2").value = "";
+      const hb = await (await fetch("/api/hub")).json().catch(() => ({}));
+      if (hb.want === "sim" && hb.mode !== "sim") return switchModeTo("sim");      // signed in: now on to the simulation
       startApp();
     } catch (e) { $("auth-error").textContent = e.message; }
   };
 }
 
 // ------------------------------------------------------------------ the shell
-const NAV = [["today", "Today"], ["deals", "Deals"], ["people", "People"], ["registry", "Registry"], ["money", "Money"], ["settings", "Settings"]];
-function readRoute() { ROUTE = (location.hash.replace(/^#\/?/, "") || "today").split("/").filter(Boolean); }
+const NAV = [["overview", "Overview"], ["deals", "Deals"], ["price", "Price"], ["registry", "Registry"], ["data", "Data"], ["money", "Money"], ["settings", "Settings"]];
+function readRoute() { ROUTE = (location.hash.replace(/^#\/?/, "") || "overview").split("/").filter(Boolean); if (ROUTE[0] === "today") ROUTE[0] = "overview"; if (ROUTE[0] === "people") ROUTE[0] = "registry"; }
 function go(...parts) { location.hash = "#/" + parts.join("/"); }
 window.addEventListener("hashchange", () => { readRoute(); render(true); });
 
@@ -171,9 +177,7 @@ async function startApp() {
   };
   document.querySelectorAll("#modeswitch button").forEach(b => b.onclick = () => {
     if (ST && b.dataset.mode === ST.mode) return;
-    const msg = b.dataset.mode === "live" ? "Switch to the live market? Dure restarts and uses the real phones." :
-      "Switch to the simulation? Dure restarts with virtual farmers and buyers. The live market keeps its data but stops until you come back.";
-    if (confirm(msg)) switchMode(b.dataset.mode);
+    switchModeTo(b.dataset.mode);         // instant: both markets run side by side; the live one never stops
   });
   readRoute();
   await render(true);
@@ -189,51 +193,56 @@ async function loadState() {
   }
   document.querySelectorAll("#modeswitch button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === ST.mode)));
   $("pause").setAttribute("aria-pressed", String(ST.paused));
-  $("pause").textContent = ST.paused ? "Resume market" : "Pause market";
+  $("pause").textContent = ST.paused ? "Resume" : "Pause";
   $("nav").replaceChildren(...NAV.map(([k, label]) => el("a", { href: "#/" + k, "aria-current": ROUTE[0] === k ? "page" : null },
-    label, k === "today" && ST.tasks ? el("span", { class: "count", title: "decisions waiting for you" }, ST.tasks) : null)));
-  // clock and simulation speed
+    label, k === "overview" && ST.tasks ? el("span", { class: "count", title: "alerts waiting for you" }, ST.tasks) : null)));
+  // clock and simulation speed: market time runs at a multiple of real time; the clock only ever moves forward
   const clock = $("clock");
-  const speeds = [[0, "Stop"], [1, "1 h"], [3, "3 h"], [6, "6 h"], [24, "1 day"]];
-  {   // rebase only when the server's clock overtakes the display, or the speed changes: no stalls, no jumps back
-    const srv = dt(ST.now), sp = ST.mode === "sim" ? ST.speed : 0;
-    if (!CLK.base || sp !== CLK.speed || srv.getTime() > CLK.shown || !sp) { CLK.base = srv; CLK.at = performance.now(); CLK.shown = srv.getTime(); }
-    CLK.speed = sp;
+  // speed, as in the website demo: slower · play/pause · faster, and the current multiple of real time
+  const SP = [1, 60, 360, 1440], cur = ST.mode === "sim" ? ST.speed : 0;
+  if (cur) CLK.last = cur;
+  const setSp = (v) => act(() => api("/api/sim/speed", { multiplier: v }));
+  const i = Math.max(0, SP.indexOf(cur || CLK.last || 60));
+  const spdTip = { 1: "real time", 60: "1 real minute = 1 market hour", 360: "1 real minute = 6 market hours", 1440: "1 real minute = 1 market day" };
+  {
+    const srv = dt(ST.now).getTime(), sp = cur;
+    if (!CLK.shown || srv > CLK.shown || sp !== CLK.speed) { CLK.base = Math.max(srv, CLK.shown || 0); CLK.at = performance.now(); }
+    CLK.server = srv; CLK.speed = sp;
   }
   clock.classList.toggle("running", CLK.speed > 0);
   clock.replaceChildren(el("span", { class: "pulse", "aria-hidden": "true" }),
-    el("span", { class: "t", id: "clockt", title: ST.mode === "sim" ? "simulated time" : "market time" }, clockText(CLK.base)),
-    el("span", { class: "dayfill", "aria-hidden": "true" }, el("i", { id: "dayfill" })),
-    ST.mode === "sim" ? el("span", { class: "small muted per", title: "how much market time passes in one real minute" }, "per minute") : null,
-    ST.mode === "sim" ? el("div", { class: "speed", role: "group", "aria-label": "simulation speed: market time per real minute" },
-      speeds.map(([v, l]) => el("button", { "aria-pressed": String(ST.speed === v), title: v ? `one real minute = ${l.replace("1 min = ", "")} in the market` : "stop the clock",
-        onclick: () => act(() => api("/api/sim/speed", { minutes_per_second: v })) }, l))) : el("span", { class: "tag good" }, "live"));
+    el("span", { class: "t", id: "clockt", title: ST.mode === "sim" ? "simulated market time" : "market time" }, clockText(new Date(CLK.base))),
+    ST.mode === "sim" ? el("div", { class: "spd", role: "group", "aria-label": "simulation speed" },
+      el("button", { title: "slower", "aria-label": "slower", disabled: cur && i === 0 ? true : null, onclick: () => setSp(SP[Math.max(0, i - 1)]) }, "‹"),
+      el("button", { class: "pp" + (cur ? " on" : ""), title: cur ? "pause" : "play", "aria-label": cur ? "pause" : "play",
+        onclick: () => setSp(cur ? 0 : (CLK.last || 60)) }, cur ? "❚❚" : "▶"),
+      el("button", { title: "faster", "aria-label": "faster", disabled: cur && i === SP.length - 1 ? true : null, onclick: () => setSp(SP[Math.min(SP.length - 1, cur ? i + 1 : i)]) }, "›"),
+      el("span", { class: "lbl", title: spdTip[cur || CLK.last || 60] }, cur ? `×${cur}` : "paused")) : el("span", { class: "tag good" }, "live"));
   const b = [];
   if (ST.paused) b.push(el("div", { class: "banner paused" }, "The market is paused. No automatic decisions are made until you resume it."));
-  if (ST.mode === "sim") b.push(el("div", { class: "banner sim" }, "Simulation: virtual farmers, buyers and drivers. Nothing here reaches real people."));
-  if (ST.critical) b.push(el("div", { class: "banner crit" }, `${ST.critical} problem(s) need attention now.`,
-    el("a", { href: "#/today", onclick: () => setTimeout(() => $("alerts") && $("alerts").scrollIntoView({ behavior: "smooth" }), 50) }, "See them")));
+  if (ST.critical && ROUTE[0] !== "overview") b.push(el("div", { class: "banner crit" }, `${ST.critical} problem(s) need attention now.`,
+    el("a", { href: "#/overview", onclick: () => setTimeout(() => $("alerts") && $("alerts").scrollIntoView({ behavior: "smooth" }), 50) }, "See them")));
   $("banners").replaceChildren(...b);
 }
 
-// The simulated clock runs smoothly between server updates: the server moves in 15-minute steps, the
-// display moves continuously at the chosen speed (never more than one step ahead of the server).
-const CLK = { base: null, at: 0, speed: 0, shown: 0 };
-function clockText(d) { return d ? `${DAYS[(d.getDay() + 6) % 7]} ${d.toTimeString().slice(0, 5)}` : ""; }
+// The clock moves smoothly at the chosen speed between server updates, never ahead of the server by more than one
+// market step, and never backwards.
+const CLK = { base: 0, at: 0, speed: 0, shown: 0, server: 0 };
+function clockText(d) { return d ? `${DAYS[(d.getDay() + 6) % 7]} ${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })} ${d.toTimeString().slice(0, 5)}` : ""; }
 setInterval(() => {
   if (!CLK.base) return;
-  const ms = CLK.speed ? Math.min((performance.now() - CLK.at) / 1000 * CLK.speed * 60000, 30 * 60000) : 0;
-  const d = new Date(Math.max(CLK.base.getTime() + ms, CLK.speed ? CLK.shown : 0));
-  CLK.shown = d.getTime();
-  const t = document.getElementById("clockt"); if (t) t.textContent = clockText(d);
-  const f = document.getElementById("dayfill"); if (f) f.style.width = ((d.getHours() * 60 + d.getMinutes()) / 1440 * 100).toFixed(1) + "%";
-}, 200);
+  const step = CLK.speed <= 120 ? 60000 : CLK.speed <= 720 ? 300000 : 900000;
+  const ahead = CLK.speed ? (performance.now() - CLK.at) * CLK.speed : 0;
+  const t = Math.max(CLK.shown, Math.min(CLK.base + ahead, CLK.server + step));
+  CLK.shown = t;
+  const e = document.getElementById("clockt"); if (e) e.textContent = clockText(new Date(t));
+}, 250);
 let rendering = false;
 async function render(fresh) {
   if (rendering) return; rendering = true;
   try {
     await loadState();
-    const page = PAGES[ROUTE[0]] || PAGES.today;
+    const page = PAGES[ROUTE[0]] || PAGES.overview;
     const y = window.scrollY;
     const content = await page(ROUTE.slice(1));
     $("main").replaceChildren(el("div", { class: "page" }, content));
@@ -245,7 +254,7 @@ async function render(fresh) {
 async function refresh() {
   // live pages refresh themselves; pages with forms only refresh the header strip
   if (document.activeElement && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) { await loadState().catch(() => { }); return; }
-  if (["today", "deals", "money"].includes(ROUTE[0]) && !document.querySelector(".drawer")) return render(false);
+  if (["overview", "deals", "money", "price"].includes(ROUTE[0]) && !document.querySelector(".drawer")) return render(false);
   await loadState().catch(() => { });
 }
 
@@ -262,6 +271,7 @@ function taskCard(t, compact) {
     el("div", { class: "acts" },
       el("button", { class: "primary", onclick: () => decide(true) }, t.approve_label),
       el("button", { onclick: () => decide(false) }, t.reject_label),
+      el("button", { class: "ghost", onclick: () => openEvidence(t) }, "Evidence"),
       t.deal_id ? el("button", { class: "ghost", onclick: () => go("deals", t.deal_id) }, "Open deal") : null,
       t.person_id && !compact ? el("button", { class: "ghost", onclick: () => openPerson(t.person_id) }, "Open person") : null));
 }
@@ -482,15 +492,20 @@ function lineChart(rows, series, fmt, opts = {}) {
   const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart", role: "img", "aria-label": opts.label || "" });
   for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3; g.append(svg("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: GRID }), svg("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end", "font-size": 11, fill: MUTED }, fmt(v))); }
   pts.forEach((r, i) => g.append(svg("text", { x: X(i), y: H - 6, "text-anchor": "middle", "font-size": 11, fill: MUTED }, r.week)));
+  const ends = [];
   for (const s of series) {
     const p = pts.map((r, i) => r[s.key] !== null && r[s.key] !== undefined ? [X(i), Y(r[s.key])] : null).filter(Boolean);
     if (!p.length) continue;
     if (s.area) g.append(svg("path", { d: `M${p[0][0]},${Y(lo)} L` + p.map(q => q.join(",")).join(" L") + ` L${p[p.length - 1][0]},${Y(lo)} Z`, fill: s.color, opacity: 0.1 }));
     g.append(svg("polyline", { points: p.map(q => q.join(",")).join(" "), fill: "none", stroke: s.color, "stroke-width": s.emph ? 2.5 : 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
     const last = p[p.length - 1], lv = [...pts].reverse().find(r => r[s.key] !== null && r[s.key] !== undefined)[s.key];
-    g.append(svg("circle", { cx: last[0], cy: last[1], r: 4.5, fill: s.color, stroke: SURF, "stroke-width": 2 }),
-      svg("text", { x: last[0] + 9, y: last[1] + 4, "font-size": 12.5, fill: s.emph ? INK : INK2, "font-weight": s.emph ? 600 : 400 }, fmt(lv)));
+    g.append(svg("circle", { cx: last[0], cy: last[1], r: 4.5, fill: s.color, stroke: SURF, "stroke-width": 2 }));
+    ends.push({ y: last[1], x: last[0], v: lv, s });
   }
+  // end values sit in the right margin, pushed apart so they never overlap each other or the lines
+  ends.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 15) ends[i].y = ends[i - 1].y + 15;
+  ends.forEach(e => g.append(svg("text", { x: W - R + 10, y: e.y + 4, "font-size": 12.5, fill: e.s.emph ? INK : INK2, "font-weight": e.s.emph ? 600 : 400 }, fmt(e.v))));
   // crosshair hover: one band per week
   const cross = svg("line", { x1: 0, x2: 0, y1: T, y2: H - B, stroke: INK2, "stroke-width": 1, opacity: 0 });
   g.append(cross);
@@ -521,6 +536,16 @@ function volumeColumns(rows) {
   return el("div", {}, g, el("div", { class: "legend" }, el("span", {}, el("i", { style: "background:#e9d9b4" }), "offered"), el("span", {}, el("i", { style: `background:${ACCENT}` }), "sold")));
 }
 // net result per week around zero (diverging: above = income covers costs)
+// Dure's own books, week by week, as lines: what it earned, what its SMS cost, and the margin left. Plain words in the
+// legend and a running total underneath, so it reads without a title that asks a question.
+function marginChart(weeks) {
+  const rows = weeks.map(w => ({ ...w, income: (w.fees || 0) + (w.subscriptions || 0), cost: w.sms_cost || 0, margin: (w.fees || 0) + (w.subscriptions || 0) - (w.sms_cost || 0) }));
+  if (rows.length < 2) return el("p", { class: "muted" }, "Shows after two weeks of trading.");
+  const tot = rows.reduce((a, r) => a + r.margin, 0);
+  return el("div", {}, lineChart(rows, [{ key: "income", label: "earned (fees and subscriptions)", color: "#2e7d4f", emph: true },
+    { key: "cost", label: "spent on SMS", color: "#b3401f" }, { key: "margin", label: "left after SMS", color: ACCENT, area: true }], money, { label: "Dure's income and costs by week", w: 520, h: 210 }),
+    el("p", { class: "small muted" }, `Over ${rows.length} weeks Dure earned ${money(rows.reduce((a, r) => a + r.income, 0))} and spent ${money(rows.reduce((a, r) => a + r.cost, 0))} on SMS: ${money(tot)} left. Staff and other costs are not included.`));
+}
 function netColumns(weeks, W = 1000) {
   const rows = weeks.filter(w => w.fees || w.sms);
   if (!rows.length) return el("p", { class: "muted" }, "Shows once deals have been invoiced.");
@@ -695,7 +720,7 @@ const PAGES_today = async function () {
   const rail = el("aside", { class: "rail" },
     el("div", { class: "rail-head" }, el("h3", {}, "Needs you"), el("span", { class: "muted small" }, h.tasks.length ? `${ST.tasks} waiting` : "")),
     h.tasks.length ? h.tasks.map(t => taskCard(t, true)) : el("div", { class: "empty-rail" }, "Nothing waits for you. Dure will put decisions here."),
-    ST.tasks > h.tasks.length ? el("a", { href: "#/today/tasks", onclick: (e) => { e.preventDefault(); openTasks(); } }, `See all ${ST.tasks}`) : null,
+    ST.tasks > h.tasks.length ? el("a", { href: "#/overview/tasks", onclick: (e) => { e.preventDefault(); openTasks(); } }, `See all ${ST.tasks}`) : null,
     brain ? brainPanel(brain) : null,
     h.alerts.length ? el("div", { id: "alerts" }, el("h3", {}, "Alerts"), el("div", { class: "stack" }, h.alerts.slice(0, 6).map(a => el("div", { class: "alert " + a.level }, a.text))),
       el("button", { class: "ghost small", onclick: () => act(() => api("/api/alerts/seen", {}), "Cleared") }, "Mark all as seen")) : null,
@@ -723,7 +748,7 @@ function dealCards(list) {
 }
 function peopleCounts(p) {
   return el("div", { class: "facts" }, [["farmer", "farmers"], ["buyer", "buyers"], ["driver", "drivers"]].map(([k, l]) =>
-    el("a", { class: "fact", href: "#/people/" + k }, el("div", { class: "fig" }, p[k] || 0), el("div", { class: "lab" }, l))));
+    el("a", { class: "fact", href: "#/registry/" + k }, el("div", { class: "fig" }, p[k] || 0), el("div", { class: "lab" }, l))));
 }
 const ACTION_WORDS = {
   open_main_auction: "Opened the weekly auction", express_auction: "Started an express auction", send_storage_advice: "Sent storage advice",
@@ -1050,7 +1075,7 @@ async function PAGES_people(args) {
       { h: "Routes", wrap: 1, f: r => r.profile ? (r.profile.routes.length ? r.profile.routes.join(", ") : "all villages") : "" },
       { h: "Rate", num: 1, f: r => r.profile ? money(r.profile.rate_per_kg) + "/kg" : "" }, { h: "Jobs", num: 1, f: r => r.jobs }, { h: "Earned", num: 1, f: r => money(r.earned) },
       { h: "Reputation", num: 1, f: r => repBar(r.reputation) }],
-    inspector: [{ h: "Name", f: r => r.name }, { h: "Phone", f: r => r.phone }, { h: "Last SMS", f: r => ago(r.last_message) }],
+    inspector: [{ h: "Name", f: r => r.name }, { h: "Phone", f: r => fmtPhone(r.phone) }, { h: "Last SMS", f: r => ago(r.last_message) }],
   }[role];
   const holder = el("div");
   const draw = () => { const t = q.value.trim().toLowerCase();
@@ -1060,7 +1085,7 @@ async function PAGES_people(args) {
   if (args[1]) setTimeout(() => openPerson(+args[1]), 0);
   return el("div", { class: "page" },
     el("div", { class: "row", style: "justify-content:space-between" },
-      el("div", { class: "seg", role: "group" }, ROLES.map(([k, l]) => el("button", { "aria-pressed": String(k === role), onclick: () => go("people", k) }, l))),
+      el("div", { class: "seg", role: "group" }, ROLES.map(([k, l]) => el("button", { "aria-pressed": String(k === role), onclick: () => go("registry", k) }, l))),
       el("div", { class: "row" }, q, el("button", { class: "primary", onclick: () => addPerson(role) }, role === "farmer" ? "Register a farmer" : "Add " + ROLES.find(r => r[0] === role)[1].toLowerCase().slice(0, -1)))),
     el("div", { class: "small muted" }, role === "farmer" ? "Farmers who sign up by SMS are marked 'needs check' until you approve them. Each farmer gets a selling code they can use from any phone." :
       role === "buyer" ? "Buyers answer the demand survey by SMS (e.g. 'A 2000kg 2.90, B 1000kg 2.50') and bid with their PIN." :
@@ -1113,7 +1138,7 @@ async function openPerson(pid) {
   const chat = chatPane(pid, p);
   drawer(el("div", { class: "person" }, el("div", { class: "stack" },
     el("div", { class: "idcard" }, el("div", { class: "avatar", style: `background:${{ farmer: "#4e8b5c", buyer: "#6b4226", driver: "#2c4f57", inspector: "#8a97ad" }[p.role]}` }, initials),
-      el("div", {}, el("h2", {}, p.name), el("div", { class: "muted" }, [cap(p.role), p.code, p.village, p.phone].filter(Boolean).join(", ")),
+      el("div", {}, el("h2", {}, p.name), el("div", { class: "muted" }, [cap(p.role), p.code, p.village, fmtPhone(p.phone)].filter(Boolean).join(", ")),
         p.verified === false ? tag("registered by SMS: needs your check", "warn") : null)),
     actions, d.tasks.length ? el("div", { class: "stack" }, d.tasks.map(t => taskCard(t, true))) : null,
     el("div", { class: "facts" }, facts), d.reputation_events.length > 1 ? panel("Reputation over time", "", repChart(d.reputation_events, p.reputation)) : null,
@@ -1142,6 +1167,38 @@ function truckProfileForm(pid, t) {
 }
 
 // ------------------------------------------------------------------ SMS conversation (live, with a box to type)
+// one SMS in a conversation: the text, a photo with the grader's evidence, and who read it (rules, Small AI, intent model)
+const ACT_WORDS = { sell: "an offer", edit: "a change to the offer", cancel: "taking the coffee out", yes: "yes", no: "no", question: "a question",
+  complaint: "a complaint", greeting: "a greeting", thanks: "thanks", off_topic: "off topic (politely declined)", other_crop: "another crop",
+  other_language: "another language", unknown: "not understood", status: "a status question", demand: "demand", bid: "a bid", confirm: "a confirmation" };
+function msgBubble(r, pr, fromDure) {
+  const kids = [];
+  if (r.media) kids.push(el("img", { class: "mphoto", src: "/api/photos/" + r.media, alt: "photo the farmer sent", loading: "lazy" }));
+  kids.push(el("div", {}, r.media ? (pr && pr.kind === "graded" ? `Photo of the beans` : r.text) : r.text));
+  let read = null;
+  if (!fromDure && pr) {
+    if (r.media && pr.probs) {
+      const P = pr.probs;
+      read = el("div", { class: "evid" }, el("b", {}, pr.kind === "graded" ? `Photo model: grade ${pr.grade}, ${Math.round((pr.conf || 0) * 100)}% sure` : `Photo model: ${pr.reason || pr.kind}`),
+        el("div", { class: "pbars" }, ["A", "B", "C", "N", "R"].filter(k => P[k] !== undefined).map(k => el("div", { class: "pb", "data-tip": `${{ A: "grade A", B: "grade B", C: "grade C", N: "not coffee", R: "roasted" }[k]}: ${Math.round(P[k] * 100)}%` },
+          el("span", {}, k), el("i", { style: `width:${Math.round(P[k] * 100)}%;background:${GC[k] || MUTED}` }), el("em", {}, Math.round(P[k] * 100) + "%")))),
+        el("div", { class: "small muted" }, `${pr.model || "CLIP ViT-B/32 + Dure grade heads"}${pr.precomputed ? " · graded when the simulation's photo bank was built" : ""}. A first look only: the pickup check decides the pay.`));
+    } else if (pr.intent) {
+      const f = [ACT_WORDS[pr.intent] || words(pr.intent)];
+      if (pr.topics) f.push("about " + pr.topics.map(words).join(", "));
+      if (pr.topic) f.push("about " + words(pr.topic));
+      if (pr.kg) f.push(n0(pr.kg) + " kg"); if (pr.bags) f.push(pr.bags + " bags"); if (pr.price) f.push("minimum " + money(pr.price)); if (pr.any) f.push("any price");
+      if (pr.grade) f.push("grade " + pr.grade);
+      if (pr.items) f.push(pr.items.map(i => `${i[0]} ${n0(i[1])}kg${i[2] ? " " + money(i[2]) : ""}`).join(", "));
+      const rd = pr._read || {}, by = rd.by || {};
+      const who = Object.entries(by).map(([k, v]) => k === "act" ? `meaning: ${v}` : `${k}: ${v}`).join(" · ") || (r.parser ? "read by " + r.parser : "");
+      read = el("div", { class: "read" }, `Read as ${f.join(", ")}`, who ? el("span", { class: "by" }, who) : null,
+        rd.second && rd.second.act && by.act === "Small AI" ? el("span", { class: "by" }, `intent model: ${words(rd.second.act)}${rd.second.topic ? " / " + words(rd.second.topic) : ""} (${Math.round(rd.second.confidence * 100)}%)`) : null);
+    }
+  }
+  return el("div", { class: "msg " + (fromDure ? "dure" : "them") }, el("div", { class: "bub" + (r.media ? " ph" : "") }, kids),
+    el("div", { class: "meta" }, hm(r.created_at), fromDure && r.status !== "sent" ? " " + r.status : ""), read);
+}
 function chatPane(pid, p) {
   const thread = el("div", { class: "thread", "aria-live": "polite" });
   let asPerson = false;
@@ -1166,15 +1223,13 @@ function chatPane(pid, p) {
       if (day !== lastDay) { lastDay = day; out.push(el("div", { class: "day" }, dt(r.created_at).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }))); }
       const fromDure = r.direction === "out";
       const pr = r.parsed;
-      const read = pr && pr.intent && !fromDure ? `Read as ${words(pr.intent)}${pr.kg ? ", " + n0(pr.kg) + " kg" : ""}${pr.price ? ", " + money(pr.price) + "/kg" : ""}${pr.grade ? ", grade " + pr.grade : ""}${pr.items ? ", " + pr.items.map(i => `${i[0]} ${n0(i[1])}kg${i[2] ? " " + money(i[2]) : ""}`).join("; ") : ""}${r.parser && r.parser !== "rules" ? " (AI reader)" : ""}` : null;
-      out.push(el("div", { class: "msg " + (fromDure ? "dure" : "them") }, el("div", { class: "bub" }, r.text),
-        el("div", { class: "meta" }, hm(r.created_at), fromDure && r.status !== "sent" ? " " + r.status : "", read ? el("span", { class: "read" }, read) : null)));
+      out.push(msgBubble(r, pr, fromDure));
       return out;
     }) : [el("p", { class: "muted small" }, "No messages yet.")]));
     if (atBottom) thread.scrollTop = thread.scrollHeight;
   }
   const pane = el("section", { class: "chat" },
-    el("header", {}, el("div", {}, el("b", {}, "SMS with " + p.name), el("div", { class: "small muted" }, p.phone + (ST.mode === "sim" ? ", simulated phone" : ""))),
+    el("header", {}, el("div", {}, el("b", {}, "SMS with " + p.name), el("div", { class: "small muted" }, fmtPhone(p.phone) + (ST.mode === "sim" ? ", simulated phone" : ""))),
       el("span", { class: "live-dot", title: "updates live" }, "live")),
     thread, who, form,
     el("div", { class: "small muted" }, ST.mode === "sim" ? "Test replies go into the simulation as if this person sent them. From then on, you answer for them." : "Messages go out from the Dure number through the relay phone. PINs are never shown."));
@@ -1197,7 +1252,7 @@ async function PAGES_registry(args) {
   const tab = REG_TABS.find(t => t[0] === args[0]) ? args[0] : "brief";
   const filt = {}; (args[1] || "").split("&").filter(Boolean).forEach(kv => { const [k, v] = kv.split("="); filt[decodeURIComponent(k)] = decodeURIComponent(v || ""); });
   const bar = (extra) => el("div", { class: "regbar" },
-    el("div", { class: "seg" }, REG_TABS.map(([k, l]) => el("button", { "aria-pressed": String(k === tab), onclick: () => go("registry", k) }, l))),
+    el("div", { class: "seg" }, REG_TABS.map(([k, l]) => el("button", { "aria-pressed": String(k === tab), onclick: () => go("data", k) }, l))),
     el("div", { class: "row" }, extra || null, el("a", { class: "btn", href: "/api/export/registry.xlsx", download: "dure-registry.xlsx" }, "Download workbook (.xlsx)")));
   if (tab === "brief") return el("div", { class: "page" }, bar(), briefDoc(await api("/api/brief")));
   const rows = await api("/api/registry/" + tab);
@@ -1240,7 +1295,7 @@ function sigHeat(rows, key, minN) {
     }))))));
 }
 function briefDoc(b) {
-  const go2 = (s) => () => go("registry", s.tab, Object.entries(s.filter || {}).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&"));
+  const go2 = (s) => () => go("data", s.tab, Object.entries(s.filter || {}).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&"));
   const boldNums = (t) => t.split(/(\$?\d[\d,]*(?:\.\d+)?%?)/).map((p, i) => i % 2 ? el("b", {}, p) : p);
   const item = (s) => el("li", {}, el("span", {}, boldNums(s.text)), " ", el("a", { class: "rows", onclick: go2(s) }, "rows"),
     el("span", { class: "ck", title: "every number in this line was checked against the registry rows" }, ` ✓ ${s.numbers.filter(n => n !== null).length}`));
@@ -1280,7 +1335,7 @@ async function PAGES_money() {
     el("div", { class: "hero" }, el("div", { class: "say" }, "Money"), el("div", { class: "sub" }, "Buyers pay into escrow before pickup. Farmers are paid from it after the intake check, drivers after delivery. Dure keeps a fee from buyers; farmers pay nothing.")),
     el("div", { class: "kpis" }, kpi(money(m.escrow), "held in escrow now"), kpi(money(m.fees), "Dure income so far"),
       kpi((m.economics.fee_rate * 100).toFixed(1) + "%", "fee on goods, paid by buyers"), kpi(money(m.economics.monthly_fee), "buyer subscription per month")),
-    el("div", { class: "grid2" }, panel("Dure's weekly result", "income minus SMS cost", netColumns(m.economics.weeks, 520)),
+    el("div", { class: "grid2" }, panel("Dure's income and costs", "per week: fees and subscriptions earned, SMS spent, and what is left", marginChart(m.economics.weeks)),
       panel("Paid to farmers", "per week", lineChart(m.economics.weeks.filter(w => w.farmer_income), [{ key: "farmer_income", label: "paid to farmers", color: "#3a8a4c", emph: true, area: true }], money, { zero: true, empty: "Shows after two weeks of payments." }))),
     panel("Ledger", "every movement of money, newest first", table([{ h: "When", f: r => dayhm(r.created_at) }, { h: "What", f: r => kindWords[r.kind] || r.kind },
       { h: "From", f: r => ACCOUNT(r.credit, r.from) }, { h: "To", f: r => ACCOUNT(r.debit, r.to) }, { h: "Amount", num: 1, f: r => money(r.amount) }, { h: "Deal", f: r => r.wk ? r.wk + "-" + r.auction_id : "" },
@@ -1406,5 +1461,5 @@ async function setSafety() {
     panel("Who changed what", "", table([{ h: "Time", f: r => r.created_at }, { h: "User", f: r => r.username }, { h: "Action", f: r => words(r.action) }, { h: "Detail", wrap: 1, f: r => r.detail }], a.rows, { max: 480 })));
 }
 
-const PAGES = { today: PAGES_today, deals: PAGES_deals, people: PAGES_people, registry: PAGES_registry, money: PAGES_money, settings: PAGES_settings };
+const PAGES = { overview: PAGES_overview, today: PAGES_overview, deals: PAGES_deals, price: PAGES_price, registry: PAGES_people, people: PAGES_people, data: PAGES_registry, money: PAGES_money, settings: PAGES_settings };
 boot();
