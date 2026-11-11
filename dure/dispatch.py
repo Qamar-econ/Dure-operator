@@ -274,6 +274,10 @@ def handle_driver(m, p: dict, it) -> None:
             m.report_cash(s["id"])
             m.send(ph, f"Cash payment for {l['code']} noted; waiting for the farmer to confirm.")
         return
+    ans = driver_answer(m, p, text)
+    if ans:
+        m.send(ph, ans)
+        return
     m.send(ph, "Sorry, I didn't get that. Reply with your price to bid, 'yes' to take a job you won, "
                "'picked 3 bags code 4821' at each farm, or 'delivered'.")
 
@@ -370,3 +374,33 @@ def tick(m) -> None:
                 m.db.x("UPDATE truck_jobs SET accept_deadline=? WHERE id=?", (iso(now + timedelta(hours=1)), j["id"]))
                 announce(m, j["code"])
             select_and_award(m, m.db.one("SELECT * FROM truck_jobs WHERE id=?", (j["id"],)))
+
+
+def driver_answer(m, p: dict, text: str) -> str | None:
+    """Plain answers for drivers, from their own jobs. Road and safety reports go to the operator."""
+    import re
+    low = (text or "").lower()
+    first = p["name"].split()[0]
+    j = my_job(m, p, ("awarded", "accepted", "picking")) or \
+        m.db.one("SELECT * FROM truck_jobs WHERE status='tender' ORDER BY id DESC LIMIT 1")
+    if re.fullmatch(r"\W*(thanks?|thank you|ok|okay|good)\W*", low):
+        return "You're welcome. Drive safe."
+    if re.search(r"\b(road|bridge|landslide|flood|blocked|police|checkpoint)\b", low) and "?" in low:
+        return ("I don't have road reports. If a road on your route is blocked, text me what you see and I'll tell the "
+                "operator straight away.")
+    if re.fullmatch(r"\W*(hi|hello|hey|good (morning|afternoon|evening)|bom dia|bondia)\W*(\w+)?\W*", low) or \
+            re.search(r"\b(what is the job|which job|my job|any job|what job)\b", low):
+        if not j:
+            return f"Hello {first}. There is no truck job for you right now; I'll text you when there is one."
+        st = {"tender": f"open for prices until {parse(j['accept_deadline']):%a %H:%M}" if j["accept_deadline"] else "open for prices",
+              "awarded": "yours if you reply 'yes'", "accepted": "yours", "picking": "in progress"}.get(j["status"], j["status"])
+        return f"Hello {first}. {job_words(m, j)}: {st}."
+    if re.search(r"\b(how much|pay|price|rate|money)\b", low):
+        if j and j["driver_id"] == p["id"] and j["price"]:
+            if j["status"] == "awarded":
+                return f"Dure offers you the job at {money(j['price'])} for the whole trip. Reply 'yes' and your PIN to take it."
+            return f"The job is yours at {money(j['price'])} for the whole trip, paid after delivery."
+        return "You set the price: reply with what you want for the whole trip, e.g. '80'. Dure picks the best offer, also by reliability."
+    if re.search(r"\b(where|deliver|drop|address|intake)\b", low):
+        return "Bring the coffee to Dure's intake point, where every sack is weighed and checked. The operator meets you there."
+    return None
