@@ -18,6 +18,7 @@ from .intent_model import IntentModel
 from .reader import english_amounts, sack_count
 
 SYSTEM = "Read this SMS to Dure, a coffee market. Reply with one line of JSON."
+UNSURE = float(__import__("os").environ.get("DURE_UNSURE", "0.75"))
 # For the Llama 3.2 3B Instruct model as released (no Dure fine-tune): the same task, spelled out with examples.
 SYSTEM_BASE = """You read SMS sent by smallholder coffee farmers in Timor-Leste to Dure, a coffee market that pools farmers' coffee and auctions it to buyers. Reply with ONE line of compact JSON and nothing else.
 Fields: "act" (required), "topic" (only for question/complaint, or an offer that also asks something), "kg", "bags", "ask" (the farmer's minimum price per kg in US$), "any" (true if any price is fine), "grade" (A good, B normal, C poor; only if the farmer describes quality).
@@ -192,12 +193,15 @@ class Understander:
             return {"act": "unclear", "lang": "other", "by": {"act": "rules"}}
         # 3. meaning: the Small AI, else the intent model
         ai = None
-        if self.llm is not None and getattr(self.llm, "available", False):
-            if "reader-v4" in str(getattr(self.llm, "model_path", "")):
+        ia, it, ic = self.intent.predict(msg, ctx)
+        fine_tuned = "reader-v4" in str(getattr(self.llm, "model_path", ""))
+        # The released Llama 3.2 3B (few-shot) scored below Dure's own intent model on the test messages, so it only
+        # settles the messages the intent model is unsure about; a Dure fine-tune reads every message.
+        if self.llm is not None and getattr(self.llm, "available", False) and (fine_tuned or ic < UNSURE):
+            if fine_tuned:
                 ai = clean(self.llm.complete(llama_prompt(SYSTEM, f"ctx={ctx}\n{msg}"), max_tokens=48))
             else:                                       # the released instruct model: the task spelled out
                 ai = clean(self.llm.complete(llama_prompt(SYSTEM_BASE, f"ctx={ctx} | {msg} ->"), max_tokens=48))
-        ia, it, ic = self.intent.predict(msg, ctx)
         second = {"act": ia, "topic": it, "confidence": round(ic, 2)}
         if ai:
             out, by = dict(ai), {"act": "Small AI"}
@@ -212,8 +216,8 @@ class Understander:
                 elif "?" in msg and ia not in ("question", "complaint"):
                     out = {"act": "question", "topic": "how_it_works"}
         # 3b. without the Small AI, plain cues the small classifier misses (never used to invent numbers)
-        if not ai:
-            out = self.cues(msg, r, out, ic)
+        if not ai or not fine_tuned:
+            out = self.cues(msg, r, out, ic if not ai else 0.5)
         if INJECT.search(msg):
             out = {"act": "off_topic"}                     # instructions to Dure inside an SMS are never followed
         # 4. numbers: rules first; the model's number only if the message states it

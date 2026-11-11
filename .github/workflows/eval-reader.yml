@@ -29,5 +29,7 @@ jobs:
           sha256sum m/*.gguf
       - name: Intent model and rules only
         run: python tools/train/eval_reader_v4.py | head -3
-      - name: Llama 3.2 3B Instruct (few-shot) with rules
-        run: python tools/train/eval_reader_v4.py m/Llama-3.2-3B-Instruct-Q4_K_M.gguf
+      - name: Llama 3.2 3B Instruct as tie-breaker (intent model unsure below 0.75)
+        run: DURE_UNSURE=0.75 python tools/train/eval_reader_v4.py m/Llama-3.2-3B-Instruct-Q4_K_M.gguf | head -25
+      - name: Llama 3.2 3B Instruct as tie-breaker (below 0.6)
+        run: DURE_UNSURE=0.6 python tools/train/eval_reader_v4.py m/Llama-3.2-3B-Instruct-Q4_K_M.gguf | head -25
