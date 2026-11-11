@@ -1672,7 +1672,7 @@ class Market:
                 r["held"] = True
                 self.operator.request_approval(
                     "accept_below_reserve", {"auction_id": au["id"], "book": book},
-                    f"{self.book_words(book).capitalize()} sold at {money(r['price'])}/kg in the auction, below the lowest price farmers should get ({money(reserve)}/kg). Accept it or keep the coffee for the next auction.")
+                    f"{self.book_words(book)[:1].upper() + self.book_words(book)[1:]} sold at {money(r['price'])}/kg in the auction, below the lowest price farmers should get ({money(reserve)}/kg). Accept it or keep the coffee for the next auction.")
         self.db.x("UPDATE auctions SET status='confirm', confirm_close=?, result=? WHERE id=?",
                   (iso(self.now + timedelta(minutes=self.s.schedule.confirm_minutes)), json.dumps(result), au["id"]))
         for book, r in result.items():
