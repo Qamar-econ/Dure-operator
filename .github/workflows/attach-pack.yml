@@ -1,0 +1,74 @@
+name: Attach a model pack to a release
+
+# Builds the signed .durepack from its public, already-signed manifest and the model file published on the
+# reader-v4-build release, checks the file against the fingerprint inside the signed manifest and the signature
+# against Dure's public key, and attaches it to a release. No signing key is needed or used here.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release to attach the pack to, e.g. v3.0.0"
+        required: true
+      pack:
+        description: "Pack name"
+        required: true
+        default: "dure-small-ai-2026.11.2"
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PACK: ${{ inputs.pack }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the inputs
+        run: |
+          [[ "$PACK" =~ ^[a-z0-9.-]+$ ]] || { echo "bad pack name"; exit 1; }
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad tag"; exit 1; }
+          test -f "packaging/packs/$PACK.manifest.json" && test -f "packaging/packs/$PACK.manifest.sig"
+      - name: Fetch the model file named in the signed manifest
+        run: |
+          pip install --quiet cryptography==50.0.1
+          FILE=$(python -c "import json,os; m=json.load(open(f'packaging/packs/{os.environ[\"PACK\"]}.manifest.json')); print(m['models'][0]['file'])")
+          gh release download reader-v4-build -R "$GITHUB_REPOSITORY" -p "$FILE" -D "$RUNNER_TEMP/m"
+          echo "FILE=$FILE" >> "$GITHUB_ENV"
+      - name: Assemble, verify and attach
+        run: |
+          python - <<'PY'
+          import base64, hashlib, json, os, sys, zipfile
+          from pathlib import Path
+          sys.path.insert(0, ".")
+          from dure.ai import packs
+          name, tmp = os.environ["PACK"], Path(os.environ["RUNNER_TEMP"])
+          man = Path(f"packaging/packs/{name}.manifest.json").read_bytes()
+          sig = Path(f"packaging/packs/{name}.manifest.sig").read_bytes()
+          m = json.loads(man)
+          for f in m["models"]:
+              src = tmp / "m" / f["file"]
+              h = hashlib.sha256()
+              with open(src, "rb") as fh:
+                  for c in iter(lambda: fh.read(1 << 20), b""):
+                      h.update(c)
+              assert h.hexdigest() == f["sha256"], f"{f['file']}: fingerprint does not match the signed manifest"
+          out = tmp / f"{name}.durepack"
+          with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+              z.writestr("manifest.json", man)
+              z.writestr("manifest.sig", sig)
+              for f in m["models"]:
+                  z.write(tmp / "m" / f["file"], f["file"])
+          packs.read_manifest(out)          # signature against the public key built into Dure
+          print("pack ok:", out, out.stat().st_size)
+          PY
+          sha256sum "$RUNNER_TEMP/$PACK.durepack"
+          gh release upload "$TAG" "$RUNNER_TEMP/$PACK.durepack" -R "$GITHUB_REPOSITORY" --clobber
