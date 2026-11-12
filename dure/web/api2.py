@@ -259,7 +259,8 @@ def register(app, ctx: dict) -> None:
                         "deal_id": deal_id, "person_id": person, "params": p,
                         "approve_label": APPROVE_LABEL.get(a["action"], "Approve"),
                         "reject_label": REJECT_LABEL.get(a["action"], "Reject"),
-                        "money": a["action"] in ("pay_farmers", "pay_drivers", "refund_buyer", "buyer_not_prepaid")})
+                        "money": a["action"] in ("pay_farmers", "pay_drivers", "refund_buyer", "buyer_not_prepaid"),
+                        "remind": a["action"] == "buyer_not_prepaid"})
         return out
 
     @app.get("/api/tasks")

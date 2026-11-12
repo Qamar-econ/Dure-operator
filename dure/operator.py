@@ -45,6 +45,35 @@ class Operator:
         return self.m.db.x("INSERT INTO approvals(created_at,decision_id,action,params,reason) VALUES(?,?,?,?,?)",
                            (self.m.nows(), did, action, json.dumps(params, sort_keys=True), reason))
 
+    REMIND_GAP_H = 6        # one payment reminder per buyer and deal every six hours, never more
+
+    def remind_buyer(self, approval_id: int, by: str = "") -> str:
+        """The third answer to 'Buyer has not prepaid': text the buyer what is due. Nothing moves; the question stays
+        open until the money arrives (then it clears itself) or the Operator allows credit or drops the buyer."""
+        from . import ledger
+        m, db = self.m, self.m.db
+        a = db.one("SELECT * FROM approvals WHERE id=?", (approval_id,))
+        if not a or a["status"] != "pending" or a["action"] != "buyer_not_prepaid":
+            return "not pending"
+        p = json.loads(a["params"])
+        key = f"reminded:{p['auction_id']}:{p['buyer_id']}"
+        last = db.flag(key)
+        if last and (m.now - parse(last)).total_seconds() < self.REMIND_GAP_H * 3600:
+            return "already reminded"
+        inv = next((i for i in ledger.invoices(m, p["auction_id"]) if i["buyer_id"] == p["buyer_id"]), None)
+        buyer = m.participant(p["buyer_id"])
+        au = db.one("SELECT * FROM auctions WHERE id=?", (p["auction_id"],))
+        if not inv or not buyer or not au or inv["balance"] <= 0.01:
+            return "nothing due"
+        m.send(buyer["phone"], f"Reminder from Dure: for {m.auction_label(au)} you have paid {money(inv['received'])} of "
+                               f"{money(inv['total'])}. Please pay the remaining {money(inv['balance'])} before pickup, "
+                               f"so your coffee can be collected.")
+        db.set_flag(key, m.nows(), m.nows())
+        db.x("UPDATE approvals SET reason=? WHERE id=?", (a["reason"].split(" Reminded by SMS")[0] +
+                                                         f" Reminded by SMS at {m.now:%a %H:%M}.", approval_id))
+        self.log("operator", "remind_buyer", p, f"payment reminder sent by {by or 'the operator'}", "notify")
+        return "reminded"
+
     def resolve(self, approval_id: int, approve: bool, note: str = "") -> str:
         a = self.m.db.one("SELECT * FROM approvals WHERE id=?", (approval_id,))
         if not a or a["status"] != "pending":
@@ -352,18 +381,26 @@ class Operator:
             # a deal whose money is finished (final invoices balanced, farmers paid, nothing left to check) is skipped:
             # without this every tick re-priced every deal ever held
             last = db.val("SELECT MAX(id) FROM ledger WHERE auction_id=?", (au["id"],))
-            if db.flag(f"money_closed:{au['id']}") != last:      # reopens when any money moves for this deal
+            # reopens when any money moves for this deal; a deal with no money in yet is never "closed"
+            if last is None or db.flag(f"money_closed:{au['id']}") != last:
                 invs = ledger.invoices(m, au["id"])
                 w = db.one("SELECT * FROM weeks WHERE id=?", (au["week_id"],))
                 due_by = m.times(w)["tender_close"] if au["kind"] == "main" else parse(au["round2_close"])
                 for inv in invs:
                     credit_ok = db.val("SELECT 1 FROM approvals WHERE action='buyer_not_prepaid' AND status='approved' AND params=?",
                                        (json.dumps({"auction_id": au["id"], "buyer_id": inv["buyer_id"]}, sort_keys=True),))
-                    if inv["status"] in ("unpaid", "deposit paid") and m.s.billing.prepay_before_pickup and m.now >= due_by \
+                    if inv["status"] not in ("unpaid", "deposit paid") or inv["balance"] <= max(10.0, 0.02 * inv["total"]):
+                        db.x("UPDATE approvals SET status='cleared', resolved_at=?, resolved_by=? WHERE status='pending' "
+                             "AND action='buyer_not_prepaid' AND params=?", (m.nows(), "Dure (buyer paid)",
+                             json.dumps({"auction_id": au["id"], "buyer_id": inv["buyer_id"]}, sort_keys=True)))
+                    # a few dollars' drift as lots are checked one by one is settled on the final invoice, not chased
+                    short = inv["balance"] > max(10.0, 0.02 * inv["total"])
+                    if inv["status"] in ("unpaid", "deposit paid") and short and not inv["final"] and m.s.billing.prepay_before_pickup \
+                            and m.now >= due_by \
                             and not credit_ok:      # once a person allowed credit, do not ask again for this buyer and deal
                         self.request_approval("buyer_not_prepaid", {"auction_id": au["id"], "buyer_id": inv["buyer_id"]},
                                               f"{inv['buyer']} has paid {money(inv['received'])} of {money(inv['total'])} for "
-                                              f"{label}. Approve to let the pickup go ahead on credit; reject to drop the buyer "
+                                              f"{label}. Allow the pickup on credit, remind the buyer by SMS, or drop the buyer "
                                               f"(the deposit goes to the farmers).")
                     if inv["final"] and inv["balance"] < -0.01:
                         self.request_approval("refund_buyer", {"auction_id": au["id"], "buyer_id": inv["buyer_id"]},

@@ -908,7 +908,11 @@ html[data-theme="dark"] .fx-track i.band, html[data-theme="dark"] .fx-leg i.band
 .gb { height: 13px; }
 .gb.ask { height: 13px; }
 .grow .gv span, .grow .gp span { white-space: nowrap; }
-.fx-show.sm { margin: 8px 0 4px; padding: 10px; } .fx-show.sm .katex { font-size: 17px; }
+.fx-show { display: flex; align-items: center; justify-content: center; padding: 26px 16px; min-height: 104px; box-sizing: border-box; }
+.fx-head .fx-show .katex { font-size: 30px; }
+.fx-show > .tex.d { display: block; width: 100%; }
+.fx-show .katex-display > .katex { display: block; text-align: center; line-height: 1.2; }
+.fx-show.sm { margin: 10px 0 8px; padding: 16px 12px; min-height: 76px; } .fx-show.sm .katex { font-size: 23px; }
 .grow { grid-template-columns: 86px minmax(110px, 1fr) auto auto; gap: 9px; }
 .grow .gp span { font-size: 12px; } .grow .gp b { font-size: 14.5px; }
 .grow .gv span { font-size: 12.5px; } .grow .gv span:first-child { font-size: 13.5px; }

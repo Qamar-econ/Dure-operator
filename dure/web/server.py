@@ -449,6 +449,15 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
         audit(s["username"], "approval", {"id": aid, "approve": body.approve, "result": res})
         return {"result": res}
 
+    @app.post("/api/approvals/{aid}/remind")
+    def remind(aid: int, s=Depends(session), _l=Depends(write_lock)):
+        """Text a buyer who has not prepaid. Moves no money, so no second password; at most once per six hours."""
+        res = op.remind_buyer(aid, s["username"])
+        audit(s["username"], "remind_buyer", {"id": aid, "result": res})
+        if res == "not pending":
+            raise HTTPException(409, "This alert is already settled")
+        return {"result": res}
+
     @app.post("/api/participants")
     def add_participant(body: NewParticipant, s=Depends(session), _l=Depends(write_lock)):
         if db.one("SELECT id FROM participants WHERE phone=?", (body.phone,)):

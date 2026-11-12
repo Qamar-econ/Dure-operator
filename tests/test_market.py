@@ -682,3 +682,44 @@ def test_a_loosely_read_withdrawal_is_confirmed_first():
     assert "stays in the pool" in say(rt, gw, "+2609710001", "no")
     assert rt.db.one("SELECT status FROM lots")["status"] == "offered"
     assert "out of the pool" in say(rt, gw, "+2609710001", "please withdraw my offer")
+
+
+def test_a_buyer_not_prepaid_alert_clears_once_the_buyer_pays():
+    """The question 'allow on credit or drop?' goes away by itself when the money arrives."""
+    from dure import ledger
+    s = Simulator(seed=7)
+    s.run_week()
+    m, db = s.m, s.rt.db
+    au = db.one("SELECT * FROM auctions WHERE status='done' ORDER BY id DESC LIMIT 1")
+    inv = next(i for i in ledger.invoices(m, au["id"]))
+    if inv["balance"] > 0.01:
+        ledger.record_receipt(m, au["id"], inv["buyer_id"], inv["balance"], "bank transfer (test)")
+    params = json.dumps({"auction_id": au["id"], "buyer_id": inv["buyer_id"]}, sort_keys=True)
+    db.x("INSERT INTO approvals(created_at,action,params,reason) VALUES(?,?,?,?)", (m.nows(), "buyer_not_prepaid", params, "test"))
+    db.x("DELETE FROM flags WHERE key LIKE 'money_closed:%'")
+    s.rt.operator.money_tick()
+    assert db.val("SELECT status FROM approvals WHERE action='buyer_not_prepaid' AND params=? ORDER BY id DESC", (params,)) == "cleared"
+
+
+def test_a_reminded_buyer_is_texted_once_and_pays_in_the_simulation():
+    """Remind by SMS: one text to the buyer (not again within six hours), and the simulated buyer then pays."""
+    from dure import ledger
+    s = Simulator(seed=7)
+    s.LATE_PAYER = 1.0                               # every buyer lets it slip this week
+    s.run_week(operator=False)
+    m, db, op = s.m, s.rt.db, s.rt.operator
+    au = db.one("SELECT * FROM auctions WHERE status='done' ORDER BY id DESC LIMIT 1")
+    inv = next(i for i in ledger.invoices(m, au["id"]))
+    params = json.dumps({"auction_id": au["id"], "buyer_id": inv["buyer_id"]}, sort_keys=True)
+    aid = db.x("INSERT INTO approvals(created_at,action,params,reason) VALUES(?,?,?,?)", (m.nows(), "buyer_not_prepaid", params, "x"))
+    assert inv["balance"] > 0.01
+    phone = m.participant(inv["buyer_id"])["phone"]
+    assert op.remind_buyer(aid) == "reminded"
+    assert op.remind_buyer(aid) == "already reminded"
+    m.pump_outbox()
+    assert db.val("SELECT COUNT(*) FROM messages WHERE direction='out' AND phone=? AND text LIKE 'Reminder from Dure%'", (phone,)) >= 1
+    for _ in range(12):
+        s.step(15, operator=False)
+    paid = next(i for i in ledger.invoices(m, au["id"]) if i["buyer_id"] == inv["buyer_id"])
+    assert paid["balance"] <= 0.01
+    assert db.val("SELECT status FROM approvals WHERE id=?", (aid,)) in ("pending", "cleared")

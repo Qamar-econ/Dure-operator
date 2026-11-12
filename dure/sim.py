@@ -51,6 +51,7 @@ class Simulator:
                  reference_price: float | None = None, history_weeks: int = 0, progress=None, plan_first: bool = False,
                  rescue_trucks: bool = False):
         self.rng = random.Random(seed)
+        self.seed = seed
         self.rescue_trucks = rescue_trucks       # the simulated operator phones a driver when a tender fails
         start = start or datetime(2026, 11, 9, 5, 0)   # a Monday, before intake opens
         live_start = start
@@ -480,6 +481,15 @@ class Simulator:
         now = self.clock.now()
         from .clock import parse
         for a in self.rt.db.q("SELECT * FROM approvals WHERE status='pending'"):
+            if a["action"] == "buyer_not_prepaid":          # remind first; credit only if the money still has not come
+                age = now - parse(a["created_at"])
+                if age >= timedelta(minutes=30) and not self.rt.db.flag("reminded:{auction_id}:{buyer_id}".format(**json.loads(a["params"]))):
+                    op.remind_buyer(a["id"], "operator (simulated)")
+                    self.events.append(f"{now:%a %H:%M} operator reminded a buyer by SMS")
+                elif age >= timedelta(hours=4):
+                    op.resolve(a["id"], True, "operator (simulated)")
+                    self.events.append(f"{now:%a %H:%M} operator allowed a buyer credit")
+                continue
             if now - parse(a["created_at"]) >= timedelta(minutes=30):
                 approve = a["action"] != "accept_below_reserve" or self.rng.random() < 0.5
                 op.resolve(a["id"], approve, "operator (simulated)")
@@ -500,12 +510,27 @@ class Simulator:
                 self.m.journal_note(f"Operator arranged {j['code']} by phone with {self.m.participant(big.pid)['name']} at "
                                     f"{price:.2f} (simulated).")
 
+    LATE_PAYER = 0.4     # share of buyers who let a deal's prepayment slip until reminded (alerts at about half the old rate)
+
     def buyers_pay(self) -> None:
-        """Virtual buyers pay their invoices by bank transfer, most within a few hours."""
+        """Virtual buyers pay their invoices by bank transfer. Most pay within an hour or two of the farmers' answer.
+        About four in ten let it slip: they pay soon after Dure's SMS reminder, or slowly once allowed credit."""
         from . import ledger
-        for au in self.rt.db.q("SELECT id FROM auctions WHERE status='done'"):
+        db = self.rt.db
+        for au in db.q("SELECT id FROM auctions WHERE status='done'"):
             for inv in ledger.invoices(self.m, au["id"]):
-                if inv["balance"] > 0.01 and self.rng.random() < 0.25:
+                if inv["balance"] <= 0.01:
+                    continue
+                late = random.Random(f"{self.seed}:{au['id']}:{inv['buyer_id']}").random() < self.LATE_PAYER
+                if late and db.flag(f"reminded:{au['id']}:{inv['buyer_id']}"):
+                    chance = 0.5                                  # the reminder works
+                elif late:
+                    credit = db.val("SELECT 1 FROM approvals WHERE action='buyer_not_prepaid' AND status='approved' AND params=?",
+                                    (json.dumps({"auction_id": au["id"], "buyer_id": inv["buyer_id"]}, sort_keys=True),))
+                    chance = 0.05 if credit else 0.0
+                else:
+                    chance = 0.6
+                if self.rng.random() < chance:
                     ledger.record_receipt(self.m, au["id"], inv["buyer_id"], inv["balance"], "bank transfer (simulated)")
 
     def step(self, minutes: int = 15, operator: bool = True) -> None:
