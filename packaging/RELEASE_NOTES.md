@@ -11,14 +11,14 @@ Dure Market Operator for Windows, with its AI built in (offline). SMS in and out
 - Registry. Sort any column, quick filters (selling now, unpaid, reputation falling, quiet farmers), CSV export, and a 6-week reputation trend. A farmer's page shows every reputation change and why it happened.
 - Calendar like Google Calendar, and the Plan tab shows a cycle by day and hour, with export (.ics) and "Add to Google Calendar".
 - Photos: farmers' photos and the grade evidence are shown with each offer.
-- Simulation and live market run side by side: switching is instant. The simulation prepares five weeks of history and then starts by asking you to plan the week's auction.
+- Simulation and live market run side by side: switching is instant. The simulation (60 virtual farmers, 10 buyers and 6 truck drivers) prepares five weeks of history and then starts by asking you to plan the week's auction.
 - Tray icon with an alerts badge and quick actions.
 - Safer by design: SMS that try to give Dure instructions are ignored, prices outside a plausible range are never recorded, pickup lists carry no farmer names, and money and price decisions always come to a person.
 
 **Files**
-- `Dure-Setup-*.exe`: the program for the market laptop (16 GB of memory recommended). It includes the SMS readers, the photo grader and both phone apps.
+- `Dure-Setup-*.exe`: the program for the market laptop (Windows 10 or 11, 64-bit; 16 GB of memory recommended, 8 GB minimum; about 6 GB of free disk with the Small AI). It includes the SMS readers, the photo grader and both phone apps.
 - `dure-small-ai-2026.11.2.durepack`: the Small AI model pack (about 2 GB). Bring it on a USB stick and choose it on Settings, AI.
-- `DureRelay.apk`: for the two market phones with SIM cards (real SMS). Android 8 or later.
+- `DureRelay.apk`: for the two market phones with SIM cards (real SMS). Android 8 or later. Dure Relay and the Test Phone now wear Dure's colours and icon.
 - `DureTestPhone.apk`: for practice with the simulation. No SIM, no internet, USB cable only. Android 8 or later.
 
 Built with Llama. This is a development build: Windows may warn that the publisher is unknown because the installer is not code-signed yet. Choose "More info", then "Run anyway".
