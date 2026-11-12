@@ -166,7 +166,8 @@ def deal_detail(m, deal_id) -> dict | None:
              "vote_close": (result.get("_pricing") or {}).get("vote_close")}
     return {"summary": deal_summary(m, au), "stages": STAGES, "plan": plan, "books": books, "lots": lots,
             "allocations": allocs, "trucks": jobs, "inspections": insp, "times": times,
-            "votes": {s: sum(1 for l in lots if l["status"] == s) for s in ("priced", "yes", "no", "unsold")}}
+            "votes": dict({s: sum(1 for l in lots if l["status"] == s) for s in ("priced", "yes", "no", "unsold")},
+                          sold=sum(1 for l in lots if l["status"] in ("picked", "inspected", "settled")))}
 
 
 # ------------------------------------------------------------------ calendar

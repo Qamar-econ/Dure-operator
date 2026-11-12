@@ -80,14 +80,14 @@ class Simulator:
             r = random.Random(seed * 1000 + i)
             self.people.append(Person(pid, phone, "farmer", rng=r, traits={
                 "sells": r.random() < 0.9, "bags": r.choice([2, 3, 4, 6, 8, 10, 12, 20]),
-                "kg": r.choice([25, 40, 50, 60, 80, 100, 120, 150, 200, 250]),
+                "kg": r.choice([25, 30, 40, 50, 50, 60, 75, 100, 120, 150]),     # one to three sacks, as Ermera smallholders sell
                 "grade": r.choices("ABC", [3, 5, 2])[0], "photo": r.random() < 0.6,
                 "dry": r.random() < 0.8, "honest": r.random() < 0.9,
                 "ask": r.choice([None, 8.5, 9.0, 9.5, 10.5]) if not self.coffee else r.choice([None, None, 2.4, 2.6, 2.8, 3.0]),
                 "answers": r.random() < 0.93, "shows_up": r.random() < 0.95, "style": r.randint(0, 6)}))
         if buyers is None:
             buyers = 10 if self.coffee else 4       # coffee: ten Dili buyers of a few hundred kg to a tonne each
-        SIZES = [500, 700, 900, 1100, 1400]  # kg a coffee buyer asks for in a cycle (ten together ask about 9 t)
+        SIZES = [150, 200, 300, 400, 600]  # kg a coffee buyer asks for in a cycle (ten together ask about 3 t)
         for i in range(buyers):
             phone = f"{cc}6{2000000 + i:07d}"
             pid = self.m.add_participant("buyer", P["buyers"][i % len(P["buyers"])], phone)

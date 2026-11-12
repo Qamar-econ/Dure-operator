@@ -19,14 +19,25 @@ function hhmm(d) { return d.toTimeString().slice(0, 5); }
 // ------------------------------------------------------------------ chart: time series with crosshair (trading-desk style)
 // Value scale on the right, time along the bottom, a crosshair that reads out every series at the cursor,
 // and axis tags for the exact value and time. One y axis only.
+// Draws at the box's real width, so the text is the size written here, not scaled down by a wide viewBox.
 function tvChart(o) {
-  const W = o.w || 720, H = o.h || 240, L = 8, R = 62, T = 26, B = 22;
+  const box = el("div", { class: "tvbox" });
+  let last = 0;
+  const draw = () => { const w = Math.round(box.clientWidth); if (w > 80 && Math.abs(w - last) > 4) { last = w; box.replaceChildren(tvDraw({ ...o, w })); } };
+  box.append(tvDraw(o));
+  requestAnimationFrame(draw);
+  if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(draw)).observe(box);
+  return box;
+}
+function tvDraw(o) {
+  const W = o.w || 720, H = o.h || 240, L = 8, R = 66, T = 26, B = 24;
   const all = o.series.flatMap(s => s.pts);
   if (all.length < 2) return el("div", { class: "empty-chart" }, o.empty || "Not enough data yet.");
   const t0 = o.t0 ?? Math.min(...all.map(p => p.t)), t1 = o.t1 ?? Math.max(...all.map(p => p.t));
   const vals = all.map(p => p.v).concat((o.band || []).flatMap(b => [b.lo, b.hi])).filter(v => v !== null && v !== undefined);
   let lo = o.zero ? 0 : Math.min(...vals), hi = Math.max(...vals);
-  const pad = (hi - lo) * 0.12 || Math.abs(hi) * 0.05 || 1; if (!o.zero) lo -= pad; hi += pad;
+  if (o.zero) hi = 4 * niceMax(Math.max(hi * 1.1, o.floor || 1) / 4);   // round steps (0, 100, 200 kg), never repeated labels
+  else { const pad = (hi - lo) * 0.12 || Math.abs(hi) * 0.05 || 1; lo -= pad; hi += pad; }
   if (o.min !== undefined) lo = o.min; if (o.max !== undefined) hi = o.max;
   const X = (t) => L + (t - t0) / Math.max(1, t1 - t0) * (W - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
   const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "tv", role: "img", "aria-label": o.label || "" });
@@ -499,7 +510,7 @@ const PAGES_overview = async function () {
       "new offers · dashed: last cycle" + (ser.carried ? ` · +${ser.carried.toLocaleString("en")} kg carried over` : ""))),
     tvChart({ series: [{ name: "this cycle", color: ACCENT, area: true, step: true, pts: ser.this.map(p => ({ t: tOf(p.t), v: p.kg })) },
       { name: "last cycle", color: MUTED, dash: true, step: true, pts: ser.last.map(p => ({ t: tOf(p.t) + lastShift, v: p.kg })) }],
-      fmt: (v) => compact(Math.max(0, v)) + " kg", zero: true, w: Math.max(440, Math.round((window.innerWidth - 470) * 0.55)), h: 220, t0: a0, t1: a0 + 7 * DAY,
+      fmt: (v) => compact(Math.max(0, v)) + " kg", zero: true, floor: 400, h: 240, t0: a0, t1: a0 + 7 * DAY,
       marks: [{ t: tOf(o.now), label: "now", kind: "now" }], empty: "Offers will appear here as they come in." }));
   const pool = el("section", { class: "card" },
     el("div", { class: "ch" }, el("h3", {}, "Pool against demand"), el("a", { href: "#/price", class: "small" }, "How prices are worked out")),
