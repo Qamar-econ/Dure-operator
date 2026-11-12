@@ -494,7 +494,7 @@ class Talk:
         rd = self.rain_days()
         if rd:
             bits.append(f"rain is likely {', '.join(rd[:2])}: keep the sacks dry")
-        return "Dure's suggestion: " + "; ".join(bits) + "."
+        return "Dure's suggestion: " + " ".join(b[0].upper() + b[1:] + "." for b in bits)
 
     def complaint_ack(self, p, topic: str | None) -> str:
         what = {"payment": "your payment", "grade": "your grade", "pickup": "the pickup", "price": "the price",
