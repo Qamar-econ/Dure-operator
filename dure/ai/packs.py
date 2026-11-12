@@ -2,13 +2,14 @@
 
 A pack is a .durepack file (a zip) with:
   manifest.json   {"pack": "models-2026.11.1", "created": ..., "min_app": "0.2.0",
-                   "models": [{"role": "reader"|"photo", "file": "...", "sha256": "...", "bytes": n}],
+                   "models": [{"role": "reader"|"photo"|"small_ai", "file": "...", "sha256": "...", "bytes": n}],
                    "checks": {"reader": [{"expect": "none", "msg": "...", "label": {...}}], "reader_min": 0.8,
-                              "photo": [{"file": "sample_A.jpg", "grade": "A"}]},
+                              "photo": [{"file": "sample_A.jpg", "grade": "A"}],
+                              "small_ai": [["ctx", "message", {"act": ..., "kg": ...}]], "small_ai_min": 0.85},
                    "notes": "what changed, scores"}
   manifest.sig    Ed25519 signature of manifest.json by Dure's release key
   <model files>   named in the manifest
-Installing a pack: copy it into the models folder and choose it on the AI page. Dure then
+Installing a pack: choose the file on Settings > AI (or copy it into the models folder). Dure then
   1. checks the signature against the public key built into the program (a pack from anyone else is refused),
   2. checks every file's SHA-256 against the signed manifest,
   3. unpacks into its own folder and runs the pack's checks with the new models (SMS readings must reach
@@ -109,6 +110,19 @@ def self_test(m: dict, folder: Path) -> dict:
                         for k, v in lab.items() if not (lab["lang"] == "unknown" and k != "lang"))
         out["reader"] = {"correct": good, "of": len(cases)}
         out["ok"] &= good / max(1, len(cases)) >= m["checks"].get("reader_min", 0.8)
+    if "small_ai" in files and m.get("checks", {}).get("small_ai"):
+        from .llm import LocalLLM
+        from .understand import Understander
+        llm = LocalLLM(str(folder / files["small_ai"]["file"]), n_ctx=2048, max_tokens=48,
+                       expected_sha256=files["small_ai"]["sha256"])
+        if not llm.available:
+            return {"ok": False, "error": "Small AI model did not load: " + llm.error}
+        u, good, cases = Understander(llm), 0, m["checks"]["small_ai"]
+        for ctx, text, exp in cases:
+            got = u.read(text, ctx)
+            good += all(_same(got.get(k), v) for k, v in exp.items() if k != "lang")
+        out["small_ai"] = {"correct": good, "of": len(cases)}
+        out["ok"] &= good / max(1, len(cases)) >= m["checks"].get("small_ai_min", 0.85)
     if "photo" in files and m.get("checks", {}).get("photo"):
         from .photo_grader import PhotoGrader
         g = PhotoGrader(str(folder / files["photo"]["file"]), files["photo"]["sha256"])
@@ -118,6 +132,13 @@ def self_test(m: dict, folder: Path) -> dict:
         out["photo"] = {"correct": sum(a == b for a, b in res), "of": len(res)}
         out["ok"] &= all(a == b for a, b in res)
     return out
+
+
+def _same(a, b) -> bool:
+    try:
+        return abs(float(a) - float(b)) < 1e-6
+    except (TypeError, ValueError):
+        return str(a) == str(b)
 
 
 def installed(*dirs: Path) -> list[dict]:

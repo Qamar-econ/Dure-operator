@@ -1397,17 +1397,45 @@ async function setAI() {
     panel("Other model files", md.folder, table([{ h: "File", f: f => f.file }, { h: "Size", num: 1, f: f => f.gb + " GB" }, { h: "Verified for", f: f => f.tier || "-" }, { h: "Note", wrap: 1, f: f => f.note || "" }],
         md.files, { empty: "None. Dure's own models come in model packs (above)." })));
 }
+// Choose a model pack in Dure: it is streamed to the laptop's models folder, verified, then installed.
+function packPicker() {
+  const inp = el("input", { type: "file", accept: ".durepack", hidden: true });
+  const bar = el("div", { class: "upbar", hidden: true }, el("i"));
+  const msg = el("span", { class: "small muted" });
+  const btn = el("button", { class: "primary", onclick: () => inp.click() }, "Choose a model pack…");
+  inp.onchange = () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    if (!/^[\w.-]{1,120}\.durepack$/.test(f.name)) { toast("Choose a .durepack file with a plain name", true); return; }
+    btn.disabled = true; bar.hidden = false; msg.textContent = `Copying ${f.name}…`;
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/packs/upload");
+    x.setRequestHeader("X-CSRF", CSRF); x.setRequestHeader("X-Filename", f.name); x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.upload.onprogress = (e) => { if (e.lengthComputable) { bar.firstChild.style.width = Math.round(e.loaded / e.total * 100) + "%"; msg.textContent = `Copying ${f.name}: ${Math.round(e.loaded / e.total * 100)}%`; } };
+    x.onload = async () => {
+      btn.disabled = false; bar.hidden = true;
+      let r = {}; try { r = JSON.parse(x.responseText); } catch (e) { /* not JSON */ }
+      if (x.status !== 200) { msg.textContent = ""; toast(r.detail || "The pack could not be copied", true); return; }
+      msg.textContent = "Signature checked. Installing and testing the new models; this takes a few minutes.";
+      await act(() => api("/api/packs/install", { file: r.file }), "Installing; this takes a few minutes");
+    };
+    x.onerror = () => { btn.disabled = false; bar.hidden = true; toast("The copy was interrupted", true); };
+    x.send(f);
+  };
+  return el("div", { class: "picker" }, btn, inp, bar, msg);
+}
 async function packsPanel() {
   const P = await api("/api/packs");
   const job = P.job;
   const holder = el("section", { class: "panel" });
   holder.append(el("h3", {}, el("span", {}, "AI model packs"), el("span", { class: "muted" }, "update the AI without reinstalling Dure")),
-    el("p", { class: "small" }, `In use: reader ${P.active.reader && P.active.reader.pack ? "from " + P.active.reader.pack : P.active.reader && P.active.reader.file ? P.active.reader.file : "none"}, `,
-      `photo grader ${P.active.photo && P.active.photo.pack ? "from " + P.active.photo.pack : P.active.photo && P.active.photo.file ? P.active.photo.file : "none"}.`),
-    el("ol", { class: "small muted" }, el("li", {}, "Download the new .durepack file from Dure's Releases page (on any computer)."),
-      el("li", {}, "Copy it into this folder: ", el("b", {}, P.folder)), el("li", {}, "Press Install. Dure checks the signature and fingerprints, tests the new models on their own checks, and only then switches. The old pack stays, so you can go back.")),
+    el("p", { class: "small" }, "In use: ",
+      el("b", {}, "Small AI "), P.active.small_ai && P.active.small_ai.file ? P.active.small_ai.file : "not installed (the intent model reads alone)", " · ",
+      el("b", {}, "photo grader "), P.active.photo && P.active.photo.pack ? "from " + P.active.photo.pack : P.active.photo && P.active.photo.file ? P.active.photo.file : "none", "."),
+    packPicker(),
+    el("p", { class: "small muted" }, "Download the .durepack file from Dure's Releases page on any computer and bring it on a USB stick. Choose it here: Dure checks the signature and fingerprints, tests the new models on their own checks and only then switches. The old pack stays, so you can go back. You can also copy pack files into ", el("b", {}, P.folder), "."),
     job ? el("div", { class: "alert " + (job.status === "failed" ? "critical" : job.status === "done" ? "info" : "warn") }, `${job.file}: ${job.step}`,
-      job.result && job.result.reader ? ` (reader ${job.result.reader.correct}/${job.result.reader.of}${job.result.photo ? `, photos ${job.result.photo.correct}/${job.result.photo.of}` : ""})` : "") : null,
+      job.result ? " (" + [["small_ai", "Small AI"], ["reader", "reader"], ["photo", "photos"]].filter(([k]) => job.result[k]).map(([k, l]) => `${l} ${job.result[k].correct}/${job.result[k].of}`).join(", ") + ")" : "") : null,
     P.files.length ? table([{ h: "File waiting", f: f => f.file }, { h: "Pack", f: f => f.pack || "-" }, { h: "Size", num: 1, f: f => f.mb ? f.mb + " MB" : "" },
       { h: "Notes", wrap: 1, f: f => f.ok ? f.notes : f.error }, { h: "", f: f => f.ok ? el("button", { class: "primary", onclick: () => act(() => api("/api/packs/install", { file: f.file }), "Installing; this takes a few minutes") }, "Install") : tag("refused", "bad") }], P.files) : null,
     el("h3", { style: "margin-top:12px" }, "Installed packs"),

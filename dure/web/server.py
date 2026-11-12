@@ -151,7 +151,10 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
         origin = request.headers.get("origin")
         if request.method not in ("GET", "HEAD") and origin is not None and origin not in allowed_origins:
             return PlainTextResponse("forbidden origin", status_code=403)
-        limit = 12 * 1024 * 1024 if request.url.path.endswith("/photo") else 64 * 1024
+        limit = (12 * 1024 * 1024 if request.url.path.endswith("/photo") else
+                 4 * 1024 ** 3 if request.url.path == "/api/packs/upload" else 64 * 1024)
+        if request.method not in ("GET", "HEAD") and request.headers.get("transfer-encoding", "").lower() == "chunked":
+            return PlainTextResponse("length required", status_code=411)
         if int(request.headers.get("content-length") or 0) > limit:
             return PlainTextResponse("request too large", status_code=413)
         resp = await call_next(request)

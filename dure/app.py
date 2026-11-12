@@ -135,6 +135,14 @@ def load_small_ai(settings: Settings):
     model with a few-shot prompt. Loaded once and shared by the live market and the simulation. None if absent."""
     if os.environ.get("DURE_NO_SMALL_AI"):
         return None
+    from .ai import packs
+    path, sha, _ = packs.choose(packs.installed(*model_dirs()), "small_ai", settings.ai.pack)
+    if path:                                              # a signed model pack (the usual way to get the 3B)
+        key = ("small_ai", path)
+        if key not in _LOADED:
+            _LOADED[key] = LocalLLM(path, n_ctx=2048, n_threads=settings.ai.n_threads, max_tokens=48, expected_sha256=sha)
+        if _LOADED[key].available:
+            return _LOADED[key]
     for name in SMALL_AI_FILES:
         for d in model_dirs():
             f = Path(d) / name

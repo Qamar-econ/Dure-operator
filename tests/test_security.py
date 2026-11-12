@@ -538,3 +538,25 @@ def test_window_show_needs_the_instance_token(tmp_path):
     assert c.post("/api/window/show", json={}).status_code == 403
     assert c.post("/api/window/show", json={}, headers={"x-dure-instance": "u" * 32}).status_code == 403
     assert c.post("/api/window/show", json={}, headers={"x-dure-instance": "t" * 32}).status_code == 200 and called
+
+
+def test_model_pack_upload_keeps_only_signed_packs(tmp_path, monkeypatch):
+    import io, zipfile
+    monkeypatch.setenv("DURE_MODELS", str(tmp_path / "models"))
+    rt, c, _ = make(tmp_path)
+    csrf = login(c)
+    h = {"x-csrf": csrf, "content-type": "application/octet-stream"}
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:                       # looks like a pack, but nobody signed it
+        z.writestr("manifest.json", json.dumps({"pack": "evil", "models": []}))
+        z.writestr("manifest.sig", "AAAA")
+    r = c.post("/api/packs/upload", content=buf.getvalue(), headers=dict(h, **{"x-filename": "evil.durepack"}))
+    assert r.status_code == 400 and "signed" in r.json()["detail"]
+    r = c.post("/api/packs/upload", content=b"x" * 10, headers=dict(h, **{"x-filename": "../../x.durepack"}))
+    assert r.status_code == 400
+    r = c.post("/api/packs/upload", content=b"x" * 10, headers=dict(h, **{"x-filename": "a.exe"}))
+    assert r.status_code == 400
+    folder = tmp_path / "models"
+    assert not list(folder.glob("*.durepack")) and not list(folder.glob("*.upload"))
+    r = c.post("/api/packs/upload", content=buf.getvalue(), headers={"content-type": "application/octet-stream", "x-filename": "a.durepack"})
+    assert r.status_code == 403                                 # no CSRF token

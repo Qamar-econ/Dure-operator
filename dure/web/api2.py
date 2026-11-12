@@ -461,9 +461,13 @@ def register(app, ctx: dict) -> None:
     state["pack_job"] = None
 
     def reload_models():
+        from ..app import load_small_ai
         cm, g = load_coffee_models(rt.settings)
+        sa = load_small_ai(rt.settings) if rt.settings.coffee else None
         with rt.lock:
             m.reader.coffee_model, m.grader = cm, g
+            if rt.settings.coffee:
+                m.small_ai = sa
             if cm:
                 rt.reader_llm = cm.llm
 
@@ -471,8 +475,11 @@ def register(app, ctx: dict) -> None:
     def packs_(s=Depends(session)):
         user_models.mkdir(parents=True, exist_ok=True)
         act = coffee_model_paths(rt.settings) if rt.settings.coffee else {}
+        sa = getattr(m, "small_ai", None)
+        active = {k: {"pack": v["pack"], "file": _P(v["path"]).name if v["path"] else None} for k, v in act.items()}
+        active["small_ai"] = {"file": _P(sa.model_path).name if sa is not None and getattr(sa, "model_path", "") else None}
         return {"folder": str(user_models), "installed": _packs.installed(*model_dirs()), "files": _packs.found_files(user_models),
-                "active": {k: {"pack": v["pack"], "file": _P(v["path"]).name if v["path"] else None} for k, v in act.items()},
+                "active": active,
                 "chosen": rt.settings.ai.pack, "job": state["pack_job"]}
 
     class PackFile(BaseModel):
@@ -480,6 +487,47 @@ def register(app, ctx: dict) -> None:
 
     class PackName(BaseModel):
         pack: str = Field(default="", pattern=r"^[\w.-]{0,80}$")
+
+    @app.post("/api/packs/upload")
+    async def pack_upload(request: Request, s=Depends(session)):
+        """The operator chooses a .durepack file in Dure; it is streamed into the models folder (nothing is installed
+        until its signature, fingerprints and checks pass). Administrator only."""
+        if (db.one("SELECT role FROM users WHERE id=?", (s["user_id"],)) or {}).get("role") != "admin":
+            raise HTTPException(403, "only the administrator can add AI models")
+        import re as _re
+        name = request.headers.get("x-filename", "")
+        if not _re.fullmatch(r"[\w.-]{1,120}\.durepack", name):
+            raise HTTPException(400, "choose a .durepack file")
+        size = int(request.headers.get("content-length") or 0)
+        if size <= 0 or size > _packs.MAX_PACK:
+            raise HTTPException(413, "the file is empty or too large for a model pack")
+        if state["pack_job"] and state["pack_job"].get("status") == "running":
+            raise HTTPException(409, "an install is already running")
+        user_models.mkdir(parents=True, exist_ok=True)
+        dest, part = user_models / name, user_models / (name + ".upload")
+        got = 0
+        try:
+            with open(part, "wb") as out:
+                async for chunk in request.stream():
+                    got += len(chunk)
+                    if got > _packs.MAX_PACK:
+                        raise HTTPException(413, "too large for a model pack")
+                    out.write(chunk)
+            if got != size:
+                raise HTTPException(400, "the upload was cut off; try again")
+            _packs.read_manifest(part)                    # refuse anything that is not signed by Dure before keeping it
+            part.replace(dest)
+        except _packs.PackError as e:
+            part.unlink(missing_ok=True)
+            raise HTTPException(400, str(e))
+        except HTTPException:
+            part.unlink(missing_ok=True)
+            raise
+        except Exception:
+            part.unlink(missing_ok=True)
+            raise HTTPException(400, "not a Dure model pack")
+        audit(s["username"], "model_pack_uploaded", {"file": name, "bytes": got})
+        return {"ok": True, "file": name}
 
     @app.post("/api/packs/install")
     def pack_install(body: PackFile, s=Depends(session)):
