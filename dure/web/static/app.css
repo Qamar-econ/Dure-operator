@@ -909,7 +909,8 @@ html[data-theme="dark"] .fx-track i.band, html[data-theme="dark"] .fx-leg i.band
 .gb.ask { height: 13px; }
 .grow .gv span, .grow .gp span { white-space: nowrap; }
 .fx-show.sm { margin: 8px 0 4px; padding: 10px; } .fx-show.sm .katex { font-size: 17px; }
-.grow { grid-template-columns: 84px minmax(140px, 1fr) 100px 92px; gap: 10px; }
+.grow { grid-template-columns: 86px minmax(110px, 1fr) auto auto; gap: 9px; }
+.grow .gp span { font-size: 12px; } .grow .gp b { font-size: 14.5px; }
 .grow .gv span { font-size: 12.5px; } .grow .gv span:first-child { font-size: 13.5px; }
 .picker { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 6px 0 4px; }
 .upbar { width: 220px; height: 8px; border-radius: 4px; background: var(--line2); overflow: hidden; }

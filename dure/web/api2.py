@@ -560,6 +560,7 @@ def register(app, ctx: dict) -> None:
                 rt.settings.ai.pack = man["pack"]
                 rt.settings.save(data_dir / "settings.json")
                 reload_models()
+                f.unlink(missing_ok=True)                 # unpacked and checked: the 2 GB copy is no longer needed
                 job.update(status="done", step=f"now using {man['pack']}", pack=man["pack"])
                 audit(user, "model_pack_installed", {"pack": man["pack"], "checks": res})
                 m.alert(f"AI models updated to {man['pack']} by {user}.", "info")
