@@ -108,6 +108,14 @@ class TpHold(BaseModel):
     pid: int = Field(gt=0)
 
 
+class PackFile(BaseModel):
+    file: str = Field(pattern=r"^[\w.-]{1,120}\.durepack$")
+
+
+class PackName(BaseModel):
+    pack: str = Field(default="", pattern=r"^[\w.-]{0,80}$")
+
+
 def register(app, ctx: dict) -> None:
     rt, data_dir, port, sim = ctx["rt"], ctx["data_dir"], ctx["port"], ctx["sim"]
     session, write_lock, audit = ctx["session"], ctx["write_lock"], ctx["audit"]
@@ -481,12 +489,6 @@ def register(app, ctx: dict) -> None:
         return {"folder": str(user_models), "installed": _packs.installed(*model_dirs()), "files": _packs.found_files(user_models),
                 "active": active,
                 "chosen": rt.settings.ai.pack, "job": state["pack_job"]}
-
-    class PackFile(BaseModel):
-        file: str = Field(pattern=r"^[\w.-]{1,120}\.durepack$")
-
-    class PackName(BaseModel):
-        pack: str = Field(default="", pattern=r"^[\w.-]{0,80}$")
 
     @app.post("/api/packs/upload")
     async def pack_upload(request: Request, s=Depends(session)):

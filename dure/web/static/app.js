@@ -1428,7 +1428,7 @@ async function packsPanel() {
   const P = await api("/api/packs");
   const job = P.job;
   const holder = el("section", { class: "panel" });
-  holder.append(el("h3", {}, el("span", {}, "AI model packs"), el("span", { class: "muted" }, "update the AI without reinstalling Dure")),
+  holder.append(...[el("h3", {}, el("span", {}, "AI model packs"), el("span", { class: "muted" }, "update the AI without reinstalling Dure")),
     el("p", { class: "small" }, "In use: ",
       el("b", {}, "Small AI "), P.active.small_ai && P.active.small_ai.file ? P.active.small_ai.file : "not installed (the intent model reads alone)", " · ",
       el("b", {}, "photo grader "), P.active.photo && P.active.photo.pack ? "from " + P.active.photo.pack : P.active.photo && P.active.photo.file ? P.active.photo.file : "none", "."),
@@ -1442,7 +1442,7 @@ async function packsPanel() {
     table([{ h: "Pack", f: p => p.pack }, { h: "Made", f: p => (p.created || "").slice(0, 10) }, { h: "Models", f: p => p.models.map(x => x.role).join(", ") },
       { h: "Notes", wrap: 1, f: p => p.notes }, { h: "", f: p => (P.chosen || (P.installed[0] || {}).pack) === p.pack ? tag("in use", "good") :
         el("button", { onclick: () => confirm(`Switch Dure's AI to ${p.pack}?`) && act(() => api("/api/packs/use", { pack: p.pack }), "Switched") }, "Use this") }],
-      P.installed, { empty: "No packs installed." }));
+      P.installed, { empty: "No packs installed." })].filter(Boolean));
   if (job && job.status === "running") setTimeout(() => { if (ROUTE[0] === "settings") render(false); }, 3000);
   return holder;
 }

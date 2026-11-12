@@ -560,3 +560,12 @@ def test_model_pack_upload_keeps_only_signed_packs(tmp_path, monkeypatch):
     assert not list(folder.glob("*.durepack")) and not list(folder.glob("*.upload"))
     r = c.post("/api/packs/upload", content=buf.getvalue(), headers={"content-type": "application/octet-stream", "x-filename": "a.durepack"})
     assert r.status_code == 403                                 # no CSRF token
+
+
+def test_every_json_endpoint_reads_its_body(tmp_path):
+    # models defined inside a function are invisible to FastAPI under postponed annotations: the body would be
+    # mistaken for a query parameter and every call would fail with 422
+    rt, c, _ = make(tmp_path)
+    for route in c.app.routes:
+        for p in getattr(getattr(route, "dependant", None), "query_params", []):
+            assert p.name != "body", f"{route.path} reads its JSON body as a query parameter"
