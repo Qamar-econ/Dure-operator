@@ -569,3 +569,17 @@ def test_every_json_endpoint_reads_its_body(tmp_path):
     for route in c.app.routes:
         for p in getattr(getattr(route, "dependant", None), "query_params", []):
             assert p.name != "body", f"{route.path} reads its JSON body as a query parameter"
+
+
+def test_sensitive_functions_ask_for_the_password_again(tmp_path):
+    rt, c, _ = make(tmp_path)
+    csrf = login(c)
+    h = {"x-csrf": csrf}
+    body = {"expr": "kalman", "params": {}, "knobs": {}, "note": "testing the formula"}
+    assert c.post("/api/price/formula", json=body, headers=h).status_code == 200      # just signed in: still fresh
+    rt.db.x("UPDATE sessions SET reauth_until='2000-01-01 00:00'")
+    assert c.post("/api/price/formula", json=body, headers=h).status_code == 428
+    assert c.post("/api/backup", json={"passphrase": "a long enough passphrase"}, headers=h).status_code == 428
+    assert c.post("/api/reauth", json={"password": "wrong password!"}, headers=h).status_code == 401
+    assert c.post("/api/reauth", json={"password": "correct horse battery"}, headers=h).status_code == 200
+    assert c.post("/api/price/formula", json=body, headers=h).status_code == 200

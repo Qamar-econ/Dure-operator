@@ -22,6 +22,7 @@ COOKIE = "dure_session"
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
        "font-src 'self'; frame-src https://embed.windy.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 NAME_RE = r"^[\w .,'()\-]{1,60}$"
+REAUTH_MIN = 5          # sensitive functions need the password confirmed within this many minutes
 
 
 # ------------------------------------------------------------------ request models (all bounded)
@@ -135,6 +136,10 @@ def setup_code(data_dir: Path) -> str:
     return f.read_text().strip()
 
 
+class Reauth(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
 def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_window: bool = False) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.data_dir = str(data_dir)
@@ -235,12 +240,38 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
         db.x("UPDATE users SET failures=0, locked_until=NULL WHERE id=?", (u["id"],))
         db.x("DELETE FROM sessions WHERE expires_at<?", (iso(now),))
         tok, csrf = new_token(), new_token()
-        db.x("INSERT INTO sessions(token_hash,user_id,csrf,expires_at) VALUES(?,?,?,?)",
-             (token_hash(tok), u["id"], csrf, iso(now + timedelta(hours=rt.settings.security.session_hours))))
+        db.x("INSERT INTO sessions(token_hash,user_id,csrf,expires_at,reauth_until) VALUES(?,?,?,?,?)",
+             (token_hash(tok), u["id"], csrf, iso(now + timedelta(hours=rt.settings.security.session_hours)),
+              iso(now + timedelta(minutes=REAUTH_MIN))))
         response.set_cookie(COOKIE, tok, httponly=True, samesite="strict", path="/",
                             max_age=rt.settings.security.session_hours * 3600)
         audit(u["username"], "login")
         return {"ok": True, "csrf": csrf}
+
+    def fresh(s: dict) -> None:
+        """Sensitive functions (money settings, the price formula, AI models, operators) need the password again."""
+        if not s.get("reauth_until") or parse(s["reauth_until"]) < real_now():
+            raise HTTPException(428, "confirm your password to continue")
+
+    @app.post("/api/reauth")
+    def reauth(body: Reauth, s=Depends(session)):
+        u = db.one("SELECT * FROM users WHERE id=?", (s["user_id"],))
+        now = real_now()
+        if u["locked_until"] and parse(u["locked_until"]) > now:
+            raise HTTPException(429, "too many attempts; try again in 15 minutes")
+        if not verify_secret(body.password, u["pw_hash"]):
+            fails = u["failures"] + 1
+            if fails >= rt.settings.security.login_max_failures:     # guessing ends the session and locks the account
+                db.x("UPDATE users SET failures=0, locked_until=? WHERE id=?", (iso(now + timedelta(minutes=15)), u["id"]))
+                db.x("DELETE FROM sessions WHERE user_id=?", (u["id"],))
+            else:
+                db.x("UPDATE users SET failures=? WHERE id=?", (fails, u["id"]))
+            audit(s["username"], "reauth_failed")
+            raise HTTPException(401 if fails < rt.settings.security.login_max_failures else 429, "wrong password")
+        db.x("UPDATE users SET failures=0 WHERE id=?", (u["id"],))
+        db.x("UPDATE sessions SET reauth_until=? WHERE token_hash=?", (iso(now + timedelta(minutes=REAUTH_MIN)), s["token_hash"]))
+        audit(s["username"], "reauth")
+        return {"ok": True, "minutes": REAUTH_MIN}
 
     @app.post("/api/logout")
     def logout(request: Request, response: Response, s=Depends(session)):
@@ -281,6 +312,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
         me = db.one("SELECT role FROM users WHERE id=?", (s["user_id"],))
         if me["role"] != "admin":
             raise HTTPException(403, "only the admin can add operators")
+        fresh(s)
         if db.one("SELECT id FROM users WHERE username=?", (body.username,)):
             raise HTTPException(409, "username taken")
         db.x("INSERT INTO users(username,pw_hash,role,created_at) VALUES(?,?,?,?)",
@@ -411,6 +443,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
     # -------------------------------------------------------------- writes
     @app.post("/api/approvals/{aid}")
     def decide(aid: int, body: Decision, s=Depends(session), _l=Depends(write_lock)):
+        fresh(s)
         res = op.resolve(aid, body.approve, s["username"])
         db.x("UPDATE approvals SET resolved_by=? WHERE id=?", (s["username"], aid))
         audit(s["username"], "approval", {"id": aid, "approve": body.approve, "result": res})
@@ -429,6 +462,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
 
     @app.post("/api/participants/{pid}/pin")
     def reset_pin(pid: int, s=Depends(session), _l=Depends(write_lock)):
+        fresh(s)
         p = m.participant(pid)
         if not p or p["role"] == "farmer":
             raise HTTPException(400, "PINs are for buyers, drivers and inspectors")
@@ -518,12 +552,14 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
 
     @app.post("/api/settlements/{sid}/paid")
     def paid(sid: int, body: Paid, s=Depends(session), _l=Depends(write_lock)):
+        fresh(s)
         m.mark_paid(sid, body.method)
         audit(s["username"], "mark_paid", {"id": sid, "method": body.method})
         return {"ok": True}
 
     @app.post("/api/prices")
     def add_price(body: Price, s=Depends(session), _l=Depends(write_lock)):
+        fresh(s)
         db.x("INSERT INTO market_prices(date,source,price,note) VALUES(?,?,?,?)", (body.date, body.source, body.price, s["username"]))
         audit(s["username"], "add_price", body.model_dump())
         return {"ok": True}
@@ -549,6 +585,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
 
     @app.post("/api/ai")
     def ai_mode(body: AIMode, s=Depends(session), _l=Depends(write_lock)):
+        fresh(s)
         from ..guardrails import BRAIN_ACTIONS
         body.brain_actions_enabled = []          # nothing is handed to a language model to execute
         bad = [a for a in body.brain_actions_enabled if a not in BRAIN_ACTIONS]
@@ -577,6 +614,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
 
     @app.post("/api/models")
     def set_model(body: ModelChoice, s=Depends(session)):
+        fresh(s)
         if body.file is None:
             path, sha = "", ""
         else:
@@ -608,6 +646,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
 
     @app.post("/api/backup")
     def backup(body: Backup, s=Depends(session), _l=Depends(write_lock)):
+        fresh(s)
         bdir = data_dir / "backups"
         bdir.mkdir(exist_ok=True)
         tmp = bdir / ".snapshot.db"
@@ -655,7 +694,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
 
     from .api2 import register
     ctx = {"rt": rt, "data_dir": data_dir, "port": port, "sim": sim, "session": session,
-           "write_lock": write_lock, "audit": audit, "no_window": no_window}
+           "write_lock": write_lock, "audit": audit, "no_window": no_window, "fresh": fresh}
     register(app, ctx)
     from .api3 import register as register3
     register3(app, ctx)

@@ -236,7 +236,8 @@ class DB:
                  ("weeks", "times", "TEXT"),                   # planned cycle: the time of every step (json)
                  ("weeks", "crop", "TEXT"),
                  ("weeks", "preset", "TEXT"),
-                 ("weeks", "series", "TEXT")]   # buyers: monthly service fee paid until                # product plan: which books, why (json)
+                 ("weeks", "series", "TEXT"),
+                 ("sessions", "reauth_until", "TEXT")]           # the password was confirmed again until (sensitive functions)   # buyers: monthly service fee paid until                # product plan: which books, why (json)
         with self.lock:
             for table, col, decl in added:
                 cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}

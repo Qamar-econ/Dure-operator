@@ -69,11 +69,37 @@ async function api(path, body) {
     opt.body = JSON.stringify(body);
   }
   const r = await fetch(path, opt);
-  if (r.status === 401) { stopTimers(); showAuth(false); throw new Error("Please sign in again."); }
+  if (r.status === 401 && path !== "/api/reauth") { stopTimers(); showAuth(false); throw new Error("Please sign in again."); }
+  if (r.status === 428 && path !== "/api/reauth") {            // a sensitive function: confirm the password, then retry once
+    await confirmPassword();
+    return api(path, body);
+  }
   const ct = r.headers.get("content-type") || "";
   const data = ct.includes("json") ? await r.json() : await r.text();
   if (!r.ok) throw new Error(typeof data === "object" ? (Array.isArray(data.detail) ? data.detail.map(d => d.msg).join("; ") : data.detail) : data);
   return data;
+}
+// Sensitive functions (price formula, AI models, operators) ask for the password again. Resolves once confirmed.
+function confirmPassword(why) {
+  return new Promise((resolve, reject) => {
+    const pw = el("input", { type: "password", autocomplete: "current-password", maxlength: 128, "aria-label": "Password" });
+    const err = el("p", { class: "small", style: "color:var(--cherry);min-height:1.2em;margin:0" });
+    const close = (ok) => { box.remove(); ok ? resolve() : reject(new Error("Cancelled: the password was not confirmed.")); };
+    const go = async (e) => {
+      e.preventDefault();
+      try { await api("/api/reauth", { password: pw.value }); close(true); }
+      catch (x) { err.textContent = x.message === "wrong password" ? "That password is not right. Try again." : x.message; pw.select(); }
+    };
+    const box = el("div", { class: "modal-back", role: "dialog", "aria-modal": "true", "aria-label": "Confirm your password" },
+      el("form", { class: "modal", onsubmit: go },
+        el("h3", {}, "Confirm your password"),
+        el("p", { class: "small muted" }, why || "This function changes how the market works, so Dure asks for your password again."),
+        el("label", {}, "Password", pw), err,
+        el("div", { class: "row", style: "justify-content:flex-end;gap:8px" },
+          el("button", { type: "button", class: "ghost", onclick: () => close(false) }, "Cancel"), el("button", { type: "submit", class: "primary" }, "Confirm"))));
+    box.addEventListener("keydown", (e) => { if (e.key === "Escape") close(false); });
+    document.body.append(box); setTimeout(() => pw.focus(), 30);
+  });
 }
 function toast(msg, bad) {
   const t = el("div", { class: "toast" + (bad ? " bad" : ""), role: "status" }, msg);
@@ -1403,10 +1429,12 @@ function packPicker() {
   const bar = el("div", { class: "upbar", hidden: true }, el("i"));
   const msg = el("span", { class: "small muted" });
   const btn = el("button", { class: "primary", onclick: () => inp.click() }, "Choose a model pack…");
-  inp.onchange = () => {
+  inp.onchange = async () => {
     const f = inp.files && inp.files[0];
     if (!f) return;
     if (!/^[\w.-]{1,120}\.durepack$/.test(f.name)) { toast("Choose a .durepack file with a plain name", true); return; }
+    try { await confirmPassword("Adding AI models changes how Dure reads messages, so Dure asks for your password again."); }
+    catch (e) { toast(e.message, true); inp.value = ""; return; }
     btn.disabled = true; bar.hidden = false; msg.textContent = `Copying ${f.name}…`;
     const x = new XMLHttpRequest();
     x.open("POST", "/api/packs/upload");
@@ -1433,7 +1461,7 @@ async function packsPanel() {
       el("b", {}, "Small AI "), P.active.small_ai && P.active.small_ai.file ? P.active.small_ai.file : "not installed (the intent model reads alone)", " · ",
       el("b", {}, "photo grader "), P.active.photo && P.active.photo.pack ? "from " + P.active.photo.pack : P.active.photo && P.active.photo.file ? P.active.photo.file : "none", "."),
     packPicker(),
-    el("p", { class: "small muted" }, "Download the .durepack file from Dure's Releases page on any computer and bring it on a USB stick. Choose it here: Dure checks the signature and fingerprints, tests the new models on their own checks and only then switches. The old pack stays, so you can go back. You can also copy pack files into ", el("b", {}, P.folder), "."),
+    el("p", { class: "small muted" }, "Download the .durepack file from Dure's Releases page on any computer and bring it on a USB stick. Choose it here: Dure checks the signature, tests the new models on their own checks and only then switches. The old pack stays, so you can go back. You can also copy pack files into ", el("b", {}, P.folder), "."),
     job ? el("div", { class: "alert " + (job.status === "failed" ? "critical" : job.status === "done" ? "info" : "warn") }, `${job.file}: ${job.step}`,
       job.result ? " (" + [["small_ai", "Small AI"], ["reader", "reader"], ["photo", "photos"]].filter(([k]) => job.result[k]).map(([k, l]) => `${l} ${job.result[k].correct}/${job.result[k].of}`).join(", ") + ")" : "") : null,
     P.files.length ? table([{ h: "File waiting", f: f => f.file }, { h: "Pack", f: f => f.pack || "-" }, { h: "Size", num: 1, f: f => f.mb ? f.mb + " MB" : "" },

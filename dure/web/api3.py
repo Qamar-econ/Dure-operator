@@ -397,6 +397,7 @@ def register(app, ctx: dict) -> None:
             raise HTTPException(403, "only the administrator can change how the fair price is worked out")
         if len(body.note.strip()) < 5:
             raise HTTPException(400, "say in a few words why (it goes into the audit log)")
+        ctx["fresh"](s)
         tree, params, kn, _ = formula_engines(body)
         now = m.nows()
         db.set_flag("price_formula", {"expr": body.expr.strip(), "params": params}, now)

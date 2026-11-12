@@ -336,6 +336,7 @@ def register(app, ctx: dict) -> None:
 
     @app.post("/api/people/{pid}/subscription")
     def subscription(pid: int, body: Months, s=Depends(session), _l=Depends(write_lock)):
+        ctx["fresh"](s)
         p = m.participant(pid)
         if not p or p["role"] != "buyer":
             raise HTTPException(400, "subscriptions are for buyers")
@@ -447,6 +448,7 @@ def register(app, ctx: dict) -> None:
 
     @app.post("/api/network")
     def set_network(body: NetworkIn, s=Depends(session), _l=Depends(write_lock)):
+        ctx["fresh"](s)
         n = rt.settings.network
         n.enabled, n.weather, n.payments_host = body.enabled, body.weather, body.payments_host
         rt.settings.save(data_dir / "settings.json")
@@ -496,6 +498,7 @@ def register(app, ctx: dict) -> None:
         until its signature, fingerprints and checks pass). Administrator only."""
         if (db.one("SELECT role FROM users WHERE id=?", (s["user_id"],)) or {}).get("role") != "admin":
             raise HTTPException(403, "only the administrator can add AI models")
+        ctx["fresh"](s)
         import re as _re
         name = request.headers.get("x-filename", "")
         if not _re.fullmatch(r"[\w.-]{1,120}\.durepack", name):
@@ -533,6 +536,7 @@ def register(app, ctx: dict) -> None:
 
     @app.post("/api/packs/install")
     def pack_install(body: PackFile, s=Depends(session)):
+        ctx["fresh"](s)
         f = user_models / body.file
         if f.parent.resolve() != user_models.resolve() or not f.is_file() or f.is_symlink():
             raise HTTPException(400, "put the .durepack file in the models folder first")
@@ -566,6 +570,7 @@ def register(app, ctx: dict) -> None:
 
     @app.post("/api/packs/use")
     def pack_use(body: PackName, s=Depends(session)):
+        ctx["fresh"](s)
         names = {p["pack"] for p in _packs.installed(*model_dirs())}
         if body.pack and body.pack not in names:
             raise HTTPException(400, "pack not installed")
@@ -698,6 +703,7 @@ def register(app, ctx: dict) -> None:
 
     @app.post("/api/deals/{deal_id}/plan/approve")
     def plan_approve(deal_id: int, s=Depends(session), _l=Depends(write_lock)):
+        ctx["fresh"](s)
         au = db.one("SELECT * FROM auctions WHERE id=?", (deal_id,))
         if not au or au["status"] != "planned":
             raise HTTPException(400, "this plan can no longer be approved")
