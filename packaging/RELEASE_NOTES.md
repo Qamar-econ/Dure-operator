@@ -1,5 +1,13 @@
 Dure Market Operator for Windows, with its AI built in (offline). SMS in and out are English only for now.
 
+**What's new in v3.1.0**
+- A new auction that sells more of what farmers bring. Every farmer's coffee goes into one open pool per grade (A, B, C); a mixed lot is used only for grades too small for their own pool. Buyers place one sealed bid and pay the price they bid; coffee goes to the highest prices first, with no buyer taking more than half of a pool in the first pass. Whatever is left is offered at a fixed price in a last call (`take 100 B`). Farmers of a pool all get its average price: same grade, same pay. In the simulation 85-92% of the coffee now sells (about 51% before).
+- Fixed orders. A buyer with reputation 70 or more can take the same grade every cycle at the fair price plus a premium (0-15%). You approve each one. Farmers with a good record fill them first, and a fifth is kept for farmers new to Dure. An exception for a newer buyer needs a written reason.
+- Dure Mind flags sealed bids that bunch at the opening price, and the price forecast follows the new rules.
+- Plain, shorter SMS to farmers, with clear line breaks. Farmers are always asked for a photo, with one reminder; without the grader the photo is kept for the inspector.
+- Overview and Deals show the bids as a staircase per grade (height is the price, width the kg, with the minimum price), the deal as one ring per product, and fixed orders in the Registry. Reputation shows in the Lots table.
+- Windows: no blank window flashes while a phone is plugged in; Quit now really ends Dure. New app icon, also on both phone apps.
+
 **What's new in v3.0.0**
 - Everyone talks to Dure in plain words. Farmers, buyers and drivers write as they would to a person, with no codes or commands. Dure answers from this market's own numbers (prices, the pool, pickup, payments, weather), gives practical drying and storage advice, and declines anything off-topic. Complaints go to you as a follow-up.
 - Small AI. Dure's own fine-tuned Llama 3.2 3B reads the meaning of every message, offline, with the rules and Dure's intent model as checks. On fresh test messages Dure read 95% completely right (75% without it). It comes as a separate model pack: choose the file on Settings, AI. Without it, Dure works as before.
