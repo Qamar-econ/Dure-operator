@@ -106,6 +106,8 @@ class Simulator:
             for b_, (g_, kg_, prem) in zip(bs[:2], [("A", 150, 0.04), ("B", 250, 0.03)]):
                 self.m.db.x("INSERT INTO standing_orders(buyer_id,grade,kg,premium,status,created_at,approved_by) "
                             "VALUES(?,?,?,?,?,?,?)", (b_.pid, g_, kg_, prem, "active", self.m.nows(), "operator (earlier season)"))
+                # a buyer with a fixed order has the record for it: reputation 70 or more
+                self.m.db.x("UPDATE participants SET reputation=MAX(reputation,72) WHERE id=?", (b_.pid,))
         for i in range(drivers):
             phone = f"{cc}5{3000000 + i:07d}"
             cap = self.rng.choice([10000, 15000, 20000]) if not self.coffee else [3000, 5000, 8000][i % 3]

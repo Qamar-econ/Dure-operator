@@ -811,6 +811,11 @@ def test_standing_orders_fill_from_good_records_and_keep_a_share_for_newcomers()
     for pid in good + new:
         p = m.participant(pid)
         say(rt, gw, p["phone"], "50 kg grade B dry"); say(rt, gw, p["phone"], "yes")
+    with pytest.raises(ValueError):                                    # a new buyer (reputation 50) has not earned a fixed order
+        m.propose_standing_order(b, "B", 200, 0.03)
+    with pytest.raises(ValueError):                                    # an exception needs a written reason
+        m.propose_standing_order(b, "B", 200, 0.03, "ok")
+    m.db.x("UPDATE participants SET reputation=72 WHERE id=?", (b,))   # with the record, no exception is needed
     oid = m.propose_standing_order(b, "B", 200, 0.03)
     assert rt.db.val("SELECT status FROM standing_orders WHERE id=?", (oid,)) == "proposed"   # waits for a person
     ap = rt.db.one("SELECT * FROM approvals WHERE action='approve_standing_order'")

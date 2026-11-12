@@ -49,6 +49,7 @@ class Guardrails:
     truck_cap_per_kg: float = 0.45          # ZMW per kg; tenders above need approval
     express_risk: float = 70.0              # lot risk that triggers an express auction proposal
     advice_risk: float = 50.0               # lot risk that triggers storage advice
+    buyer_fixed_reputation: float = 70.0    # buyer reputation needed for a fixed order (an operator can make a written exception)
     premium_reputation: float = 70.0        # farmer reputation that qualifies for standing orders (and is sold first)
     min_book_kg: float = 1000.0             # smallest product (book) worth auctioning on its own
     buyer_cap: float = 0.5                  # first pass of the allocation: no buyer takes more than this share of a product

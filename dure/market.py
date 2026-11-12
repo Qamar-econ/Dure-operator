@@ -1491,6 +1491,10 @@ class Market:
             raise ValueError("not a buyer")
         if grade not in GRADES:
             raise ValueError("grade must be A, B or C")
+        need = self.s.guardrails.buyer_fixed_reputation
+        if (b["reputation"] or 0) < need and len((note or "").strip()) < 10:
+            raise ValueError(f"{b['name']}'s reputation is {b['reputation']:.0f}; a fixed order needs {need:.0f} or more. "
+                             f"To make an exception, write the reason (at least a few words) in the note.")
         kg = float(kg); premium = float(premium)
         if not (self.s.guardrails.unit_kg <= kg <= 5000):
             raise ValueError(f"kg per cycle must be between {self.s.guardrails.unit_kg:,.0f} and 5,000")
@@ -1501,7 +1505,7 @@ class Market:
         self.operator.request_approval(
             "approve_standing_order", {"order_id": oid},
             f"{b['name']} wants a fixed order: {kg:,.0f} kg of grade {grade} {self.s.crop} every cycle at Dure's fair "
-            f"price +{premium * 100:.0f}%. Approve to start it from the next deal; it is filled first by farmers with a "
+            f"price +{premium * 100:.0f}%. {'Reputation ' + format(b['reputation'], '.0f') + ' is under the ' + format(need, '.0f') + ' needed; exception: ' + (note or '').strip()[:120] + '. ' if (b['reputation'] or 0) < need else ''}Approve to start it from the next deal; it is filled first by farmers with a "
             f"reputation of {self.s.guardrails.premium_reputation:.0f}+, with {self.s.guardrails.newcomer_share * 100:.0f}% "
             f"kept for farmers new to Dure.", "rules")
         return oid

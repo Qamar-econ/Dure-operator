@@ -31,6 +31,21 @@ def window_engine():
     return webview
 
 
+def hard_exit(grace: float = 4.0, code: int = 0) -> None:
+    """Make sure Dure really ends. Closing the window or choosing Quit must stop the process, but the speech model,
+    the phone link and the Edge WebView2 helpers can keep a Windows process alive after the window is gone (the
+    Task Manager still lists Dure). Give the clean shutdown a few seconds, then end the process outright; the
+    databases commit every change as it is made, so nothing is lost."""
+    def kill():
+        time.sleep(grace)
+        try:
+            sys.stdout.flush(); sys.stderr.flush()
+        except Exception:
+            pass
+        os._exit(code)
+    threading.Thread(target=kill, daemon=True, name="hard-exit").start()
+
+
 SHOW = [None]          # set while the window exists: brings it back to the front (tray, second launch)
 
 
@@ -89,6 +104,7 @@ def open_window(url: str, log: Path, hub=None, data_dir: Path | None = None) -> 
 
             def quit_(*_):
                 state["quit"] = True
+                hard_exit()                       # Quit means quit: nothing may keep the process alive
                 try:
                     icon.stop()
                 except Exception:
@@ -419,7 +435,14 @@ def main() -> None:
     # pywebview: Dure's own window (Edge WebView2), no browser tabs, extensions or translation bars
     if not a.no_window and open_window(url, a.data_dir / "window-error.txt", hub=app, data_dir=a.data_dir):
         server.should_exit = True
-        return
+        loop.stop_flag.set()
+        hard_exit(grace=3.0)                  # the window is gone: finish, and end the process even if a helper lingers
+        t.join(timeout=2.0)
+        try:
+            sys.stdout.flush(); sys.stderr.flush()
+        except Exception:
+            pass
+        os._exit(0)
     print(f"Dure is running at {url}")
     print("If the browser did not open, copy the whole link above into Chrome or Edge.")
     print("Keep this window open while you use Dure; close it to stop.")

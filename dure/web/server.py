@@ -470,7 +470,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
     def standing_orders(s=Depends(session)):
         return {"orders": db.q("SELECT o.id, o.buyer_id, p.name buyer, p.reputation, o.grade, o.kg, o.premium, o.status, o.created_at, "
                                "o.approved_by FROM standing_orders o JOIN participants p ON p.id=o.buyer_id ORDER BY o.status, o.id"),
-                "threshold": m.s.guardrails.premium_reputation, "newcomer_share": m.s.guardrails.newcomer_share}
+                "threshold": m.s.guardrails.premium_reputation, "buyer_threshold": m.s.guardrails.buyer_fixed_reputation, "newcomer_share": m.s.guardrails.newcomer_share}
 
     @app.post("/api/standing-orders")
     def propose_standing_order(body: StandingOrder, s=Depends(session), _l=Depends(write_lock)):

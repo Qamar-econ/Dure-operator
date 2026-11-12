@@ -1252,10 +1252,11 @@ function standingOrders() {
     const f = { b: el("select", { required: true }, el("option", { value: "" }, "Buyer"), buyers.map(b => el("option", { value: b.id }, b.name))),
       g: el("select", {}, ["A", "B", "C"].map(g => el("option", { value: g, selected: g === "B" }, "Grade " + g))),
       kg: el("input", { type: "number", min: 25, max: 5000, step: 25, value: 200, style: "width:100px" }),
-      pr: el("input", { type: "number", min: 0, max: 15, step: 0.5, value: 3, style: "width:80px" }) };
+      pr: el("input", { type: "number", min: 0, max: 15, step: 0.5, value: 3, style: "width:80px" }),
+      note: el("input", { type: "text", maxlength: 200, placeholder: "e.g. paid in full for two years", style: "width:220px" }) };
     box.replaceChildren(
       el("div", { class: "ch" }, el("h3", {}, "Fixed orders"), el("span", { class: "muted small" },
-        `a buyer who takes the same grade every cycle at the fair price plus a premium. Filled first by farmers with reputation ${d.threshold}+, ${Math.round(d.newcomer_share * 100)}% kept for farmers new to Dure`)),
+        `a buyer with reputation ${d.buyer_threshold}+ who takes the same grade every cycle at the fair price plus a premium. Filled first by farmers with reputation ${d.threshold}+, ${Math.round(d.newcomer_share * 100)}% kept for farmers new to Dure`)),
       live.length ? table([{ h: "Buyer", f: o => o.buyer }, { h: "Grade", f: o => gdot(o.grade) }, { h: "Kg per cycle", num: 1, f: o => n0(o.kg) },
         { h: "Rating", f: o => repMini(o.reputation, "pur") },
         { h: "Premium", num: 1, f: o => "+" + (o.premium * 100).toFixed(1).replace(/\.0$/, "") + "%" },
@@ -1263,8 +1264,9 @@ function standingOrders() {
         { h: "", f: o => o.status === "active" ? el("button", { class: "ghost small", onclick: (e) => { e.stopPropagation(); act(() => api(`/api/standing-orders/${o.id}/end`, {}), "Standing order ended"); } }, "End") : "" }],
         live, { click: o => openPerson(o.buyer_id) }) : el("p", { class: "muted small" }, "No fixed orders yet."),
       el("form", { class: "form row", onsubmit: (e) => { e.preventDefault(); if (!f.b.value) return;
-        act(() => api("/api/standing-orders", { buyer_id: +f.b.value, grade: f.g.value, kg: +f.kg.value, premium_pct: +f.pr.value }), "Sent to your tasks for approval"); } },
+        act(() => api("/api/standing-orders", { buyer_id: +f.b.value, grade: f.g.value, kg: +f.kg.value, premium_pct: +f.pr.value, note: f.note.value.trim() }), "Sent to your tasks for approval"); } },
         el("span", { class: "small" }, "New fixed order:"), f.b, f.g, el("label", { class: "small" }, "kg per cycle ", f.kg), el("label", { class: "small" }, "premium % ", f.pr),
+        el("label", { class: "small" }, `exception reason (only if the buyer is under ${d.buyer_threshold}) `, f.note),
         el("button", { class: "primary", type: "submit" }, "Propose")));
   })().catch(() => box.replaceChildren(el("p", { class: "muted small" }, "Fixed orders could not be loaded.")));
   return box;
