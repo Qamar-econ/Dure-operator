@@ -762,7 +762,7 @@ const PAGES_today = async function () {
       weatherPanel(h.weather)),
     el("div", { class: "grid2" },
       panel("Fair price today", "estimate per kg", priceBands(h.estimate), el("p", { class: "small muted" },
-        h.estimate.learned ? `Price response to supply learned from this market (${h.estimate.elasticity}).` : "From past clearing prices and buyers' survey answers. Hover a grade for the reasons.")),
+        h.estimate.learned ? `Price response to supply learned from this market (${h.estimate.elasticity}).` : "From past pool prices and buyers' survey answers. Hover a grade for the reasons.")),
       panel("Deals", "", dealCards(h.current.concat(h.recent)))),
     panel("Quality by village", "share of grade C at the intake check, last six weeks", qualityHeat(h.quality)),
     el("div", { class: "grid2" },
@@ -885,8 +885,8 @@ function planRing(book, mix, kgv, size = 132) {
       svg("title", {}, `Grade ${k}: ${kg(v)} (${Math.round(v / tot * 100)}%)`)));
     a0 += sw;
   }
-  g.append(svg("text", { x: c, y: c + 2, "text-anchor": "middle", "font-size": 17, "font-weight": 700, fill: INK }, compact(kgv)),
-    svg("text", { x: c, y: c + 18, "text-anchor": "middle", "font-size": 10.5, fill: MUTED }, "kg"));
+  g.append(svg("text", { x: c, y: c + 4, "text-anchor": "middle", "font-size": 21, "font-weight": 700, fill: INK }, compact(kgv)),
+    svg("text", { x: c, y: c + 21, "text-anchor": "middle", "font-size": 12.5, fill: MUTED }, "kg"));
   return g;
 }
 function bandSlider(st, onset) {
@@ -916,27 +916,30 @@ async function planEditor(aid) {
     const cards = books.map(b => {
       const bk = v.books[b], st = v.start[b] || {}, pl = v.plan[b] || {};
       st.aiPrice = ai[b];
-      const dem = st.demand_kg || 0, ratio = dem ? bk.kg / dem : null;
+      const dem = st.demand_kg || pl.demand_kg || 0, ratio = dem ? bk.kg / dem : null;
       const fit = dem ? (ratio > 1.3 ? ["more than asked for", "warn"] : ratio < 0.7 ? ["less than asked for", "warn"] : ["about what buyers asked for", "good"]) : ["no buyer asked for it", "warn"];
-      const g = b === "blended" ? null : b.slice(-1);
-      const kgCtl = g ? (() => {
+      const g = b.startsWith("grade-") ? b.slice(-1) : null;
+      const kgCtl = b.startsWith("contract-") ? el("div", { class: "small muted band" }, "Set aside for standing orders: farmers with a good record first, a fifth for farmers new to Dure. Not auctioned; paid the agreed price.")
+      : g ? (() => {
         const max = v.movable[g] || bk.kg, r = el("input", { type: "range", min: 0, max, step: 10, value: bk.kg, "aria-label": `kg in ${BOOKNAME(b)}` });
         const o = el("b", {}, kg(bk.kg));
         r.oninput = () => { o.textContent = kg(+r.value) + (+r.value < v.min_book_kg ? " (joins the mixed lot)" : ""); };
         r.onchange = () => save({ [b]: +r.value }, {});
-        return el("div", { class: "band" }, el("div", { class: "bandrow" }, el("span", { class: "muted small" }, `Grade ${g} in its own auction (of ${kg(max)})`), o), r,
+        return el("div", { class: "band" }, el("div", { class: "bandrow" }, el("span", { class: "muted small" }, `Grade ${g} in its own pool (of ${kg(max)})`), o), r,
           el("div", { class: "small muted" }, "What you take out goes to the mixed lot, and back."));
-      })() : el("div", { class: "small muted band" }, "Everything not in a grade auction. Paid by grade weight.");
+      })() : el("div", { class: "small muted band" }, "Grades too small for their own pool, sold together and paid by grade weight.");
       return el("section", { class: "pcard" },
         el("div", { class: "phead" }, planRing(b, bk.mix, bk.kg), el("div", {},
           el("h4", {}, BOOKNAME(b)), el("div", { class: "small muted" }, `${bk.lots} lots`),
+          b.startsWith("contract-") ? el("div", { class: "chips" }, tag(`${pl.orders || 1} standing order${pl.orders === 1 ? "" : "s"} for ${kg(dem)}`, "good"),
+            pl.newcomer_kg ? tag(`${kg(pl.newcomer_kg)} from farmers new to Dure`, "") : null) :
           el("div", { class: "chips" }, tag(fit[0], fit[1]), tag(`${st.buyers || 0} buyer${st.buyers === 1 ? "" : "s"}, ${st.competition || "no"} competition`, st.competition === "weak" ? "warn" : ""),
             st.accept_share !== null && st.accept_share !== undefined ? tag(`${Math.round(st.accept_share * 100)}% of kg asked at or under fair`, st.accept_share >= 0.7 ? "good" : "warn") : null))),
-        st.ai ? el("div", { class: "aifc small" }, el("b", {}, "AI forecast: "),
-          `clears about ${money(st.ai.p50)} (likely ${money(st.ai.p10)}-${money(st.ai.p90)}), ${st.ai.bidders} bidders, ${Math.round(st.ai.p_fair * 100)}% chance of reaching fair, about ${kg(st.ai.sold_kg)} sold.`,
+        b.startsWith("contract-") ? null : st.ai ? el("div", { class: "aifc small" }, el("b", {}, "AI forecast: "),
+          `farmers would get about ${money(st.ai.p50)} (likely ${money(st.ai.p10)}-${money(st.ai.p90)}), ${st.ai.bidders} bidders, ${Math.round(st.ai.p_fair * 100)}% chance of reaching fair, about ${kg(st.ai.sold_kg)} sold.`,
           null) : el("div", { class: "aifc small muted" }, "Opening price from the rules: Dure Mind forecasts after 2 deals of history."),
-        kgCtl, st.fair ? bandSlider(st, (p) => save({}, { [b]: p })) : el("p", { class: "small muted" }, "No price estimate yet for this product."),
-        el("div", { class: "why small" }, el("b", {}, "Why: "), [pl.reason, st.why].filter(Boolean).join("; ")));
+        kgCtl, b.startsWith("contract-") ? null : st.fair ? bandSlider(st, (p) => save({}, { [b]: p })) : el("p", { class: "small muted" }, "No price estimate yet for this product."),
+        el("div", { class: "why small" }, el("b", {}, "Why: "), [...new Set([pl.reason, st.why].filter(Boolean).join("; ").split("; "))].join("; ")));
     });
     const reqs = table([{ h: "Buyer", f: r => r.buyer }, { h: "Grade", f: r => gdot(r.grade || "any") }, { h: "Kg", num: 1, f: r => n0(r.kg) },
       { h: "Up to", num: 1, f: r => r.price ? money(r.price) : "open" }, { h: "Their words", wrap: 1, f: r => r.text || "" }], v.requests, { empty: "No buyer answered the survey." });
@@ -978,7 +981,7 @@ function dealSummary(d) {
         panel("Buyers' answers to the demand survey", "", table([{ h: "Buyer", f: r => r.buyer }, { h: "Grade", f: r => gdot(r.grade) },
           { h: "Kg", num: 1, f: r => n0(r.kg) }, { h: "Up to", num: 1, f: r => r.price ? money(r.price) : "open" }, { h: "Their words", wrap: 1, f: r => r.text || "" }],
           d.demand_rows, { empty: "No answers yet. Buyers get the survey on Monday and a reminder on Wednesday." }))),
-      panel("When this pool is auctioned", "", el("p", {}, `Bidding closes ${dayhm(d.times.round1_close)} (round 1) and ${dayhm(d.times.round2_close)} (round 2). Farmers decide by ${dayhm(d.times.vote_close)}.`)));
+      panel("When this pool is auctioned", "", el("p", {}, `Buyers send one sealed bid each until ${dayhm(d.times.round1_close)}. Whatever is left is offered at a fixed price, first come first served, until ${dayhm(d.times.round2_close)}, when the results go out. Farmers decide by ${dayhm(d.times.vote_close)}.`)));
   }
   const books = Object.entries(d.books);
   return el("div", { class: "page" },
@@ -1287,8 +1290,10 @@ async function openPerson(pid) {
   const p = d.profile;
   const initials = p.name.split(" ").map(w => w[0]).join("").slice(0, 2);
   const facts = p.role === "farmer" ? [fact(n0(p.lots), "offers"), fact(n0(p.sales), "sales"), fact(kg(p.offered_kg), "offered in total"), fact(money(p.earned), "earned"),
-    fact(money(p.unpaid), "not yet paid"), fact(Math.round(p.reputation), "reputation")] :
-    p.role === "buyer" ? [fact(n0(p.bids), "bids"), fact(kg(p.won_kg), "won"), fact(money(p.spend), "spent"), fact(Math.round(p.reputation), "reputation")] :
+    fact(money(p.unpaid), "not yet paid"), fact(Math.round(p.reputation), p.reputation >= 70 ? "reputation · standing-order level" : p.newcomer ? "reputation · new to Dure" : "reputation"),
+    fact(n0(p.standing_sales || 0), "sold on standing orders")] :
+    p.role === "buyer" ? [fact(n0(p.bids), "bids"), fact(kg(p.won_kg), "won"), fact(money(p.spend), "spent"), fact(Math.round(p.reputation), "reputation"),
+      ...(d.standing || []).map(o => fact(`${n0(o.kg)} kg ${o.grade}`, `standing order +${(o.premium * 100).toFixed(0)}%${o.status === "active" ? "" : " (waiting)"}`))] :
       p.role === "driver" ? [fact(n0(p.jobs), "jobs"), fact(n0(p.delivered), "delivered"), fact(money(p.earned), "earned"), fact(Math.round(p.reputation), "reputation")] : [];
   const actions = el("div", { class: "row" },
     p.role === "farmer" && !p.verified ? el("button", { onclick: () => act(() => api(`/api/people/${pid}/verify`, {}), "Approved; the selling code was texted", () => openPerson(pid)) }, "Approve registration") : null,
@@ -1297,7 +1302,9 @@ async function openPerson(pid) {
       const x = await act(() => api(`/api/participants/${pid}/pin`, {}), null, async () => { }); if (x) drawer(el("div", { class: "stack" }, el("h2", {}, "New PIN for " + p.name), el("p", {}, "Give it to them in person; it will not be shown again."), el("div", { class: "secret" }, x.pin))); } }, "New PIN") : null,
     el("button", { class: "ghost", onclick: () => confirm((p.active ? "Deactivate " : "Activate ") + p.name + "?") && act(() => api(`/api/participants/${pid}/active`, { on: !p.active }), "Saved", () => openPerson(pid)) }, p.active ? "Deactivate" : "Activate"));
   const hist = p.role === "farmer" ? table([{ h: "Week", f: l => l.week }, { h: "Lot", f: l => l.code }, { h: "Kg", num: 1, f: l => n0(l.kg) }, { h: "Said", f: l => gdot(l.stated_grade) },
-    { h: "Photo", f: l => gdot(l.photo_grade) }, { h: "Checked", f: l => gdot(l.final_grade) }, { h: "Price", num: 1, f: l => l.offered_price ? money(l.offered_price) : "-" },
+    { h: "Photo", f: l => gdot(l.photo_grade) }, { h: "Checked", f: l => gdot(l.final_grade) },
+    { h: "Sold in", f: l => ({ contract: "standing order", grade: "grade pool", blended: "mixed lot" })[l.pool] || "" },
+    { h: "Price", num: 1, f: l => l.offered_price ? money(l.offered_price) : "-" },
     { h: "Paid", num: 1, f: l => l.amount ? money(l.amount) : "" }, { h: "Status", f: l => tag(words(l.status)) }], d.lots, { empty: "No offers yet." }) :
     p.role === "buyer" ? el("div", { class: "stack" }, el("h3", {}, "Demand survey answers"), table([{ h: "Week", f: r => r.week }, { h: "Grade", f: r => gdot(r.grade) }, { h: "Kg", num: 1, f: r => n0(r.kg) },
       { h: "Up to", num: 1, f: r => r.price ? money(r.price) : "open" }], d.demand, { empty: "No answers yet." }),
@@ -1413,7 +1420,7 @@ function chatPane(pid, p) {
 // Like the website demo: what Dure makes of the data first (the brief), then the sheets it is built from.
 const REG_TABS = [["brief", "Brief"], ["market", "Market"], ["signals", "Field signals"], ["farmers", "Farmers"], ["trades", "Trades"]];
 const REG_NOTE = {
-  market: "One row per product per auction: supply, demand, opening and clearing price against the fair price.",
+  market: "One row per product per auction: supply, demand, opening price and the pool price farmers were paid, against the fair price.",
   signals: "One row per village and week. Shares are of that row's offers or checked lots; the brief compares rows with 5 or more offers.",
   farmers: "One row per farmer, by Dure code, not by name.",
   trades: "One row per offer, from the farmer's text to payment.",
@@ -1471,10 +1478,11 @@ function briefDoc(b) {
     el("span", { class: "ck", title: "every number in this line was checked against the registry rows" }, ` ✓ ${s.numbers.filter(n => n !== null).length}`));
   // prices per product, week by week, against the fair price
   const prods = [...new Set(b.price_series.map(r => r.product))];
-  const byW = {}; b.price_series.forEach(r => { const o = byW[r.week] = byW[r.week] || { week: r.week, fairs: [] }; o[r.product] = r.clearing; if (r.reference) o.fairs.push(r.reference); });
+  const byW = {}; b.price_series.forEach(r => { const o = byW[r.week] = byW[r.week] || { week: r.week, fairs: [] }; o[r.product] = r.pool_price; if (r.reference) o.fairs.push(r.reference); });
   const prow = Object.values(byW).sort((x, y) => x.week < y.week ? -1 : 1).map(o => ({ ...o, fair: o.fairs.length ? o.fairs.reduce((a, v) => a + v, 0) / o.fairs.length : null }));
-  const pcol = (p) => p === "blended" ? ACCENT : GC[p.slice(-1)] || MUTED;
-  const series = [{ key: "fair", label: "fair price", color: MUTED }, ...prods.map(p => ({ key: p, label: p === "blended" ? "mixed lot" : "grade " + p.slice(-1), color: pcol(p), emph: true }))];
+  const SOC = { A: "#8cc29a", B: "#ecc77a", C: "#cf9a80" };      // standing orders: the grade's colour, lighter
+  const pcol = (p) => p === "blended" ? ACCENT : p.startsWith("contract-") ? SOC[p.slice(-1)] || MUTED : GC[p.slice(-1)] || MUTED;
+  const series = [{ key: "fair", label: "fair price", color: MUTED }, ...prods.map(p => ({ key: p, label: p === "blended" ? "mixed lot" : p.startsWith("contract-") ? "standing orders " + p.slice(-1) : "grade " + p.slice(-1), color: pcol(p), emph: !p.startsWith("contract-") }))];
   let hk = "grade_C_pct";
   const heat = el("div");
   const seg = el("div", { class: "seg small" }, SIG.map(([k, l]) => el("button", { "aria-pressed": String(k === hk), onclick: (e) => { hk = k; seg.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === e.currentTarget))); heat.replaceChildren(sigHeat(b.signals, hk, b.min_n)); } }, l)));
@@ -1484,7 +1492,7 @@ function briefDoc(b) {
     el("section", { class: "bsec" }, el("h3", {}, "The numbers"),
       el("div", { class: "kpis" }, b.kpis.map(k => el("div", { class: "kpi" }, el("div", { class: "k" }, k.label), el("div", { class: "v" }, k.value), el("div", { class: "d" }, k.foot)))),
       el("div", { class: "bcharts" },
-        el("div", { class: "cbox" }, el("h4", {}, "Clearing price per product, $/kg"), lineChart(prow, series, (v) => "$" + v.toFixed(2), { w: 560, h: 220, label: "clearing prices by week" })),
+        el("div", { class: "cbox" }, el("h4", {}, "Price farmers were paid per product, $/kg"), lineChart(prow, series, (v) => "$" + v.toFixed(2), { w: 560, h: 220, label: "pool prices by week" })),
         el("div", { class: "cbox" }, el("div", { class: "hmh" }, el("h4", {}, "Field signals by village and week"), seg), heat,
           el("p", { class: "small muted" }, `Hatched cells have fewer than ${b.min_n} offers and are not compared.`)))),
     el("section", { class: "bsec" }, el("h3", {}, "What it means"),

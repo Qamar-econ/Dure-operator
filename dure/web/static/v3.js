@@ -121,7 +121,7 @@ function tvDraw(o) {
 }
 
 // ------------------------------------------------------------------ chart: each auction as a candle, with volume
-// open = Dure's opening price, high / low = the best and lowest bid, close = the clearing price; the bar under it is
+// open = Dure's opening price, high / low = the best and lowest accepted bid, close = the pool price farmers were paid; the bar under it is
 // the kg sold. A dash marks Dure's baseline for that product. Hover a candle for all of it.
 function candleChart(cs, o = {}) {
   if (!cs.length) return el("div", { class: "empty-chart" }, "Each finished auction appears here as a candle.");
@@ -146,11 +146,11 @@ function candleChart(cs, o = {}) {
     if (c.fair) g.append(svg("line", { x1: X(i) - cw / 2 - 3, x2: X(i) + cw / 2 + 3, y1: Y(c.fair), y2: Y(c.fair), class: "fairdash" }));
     const name = BOOKNAME(c.book);
     g.append(svg("rect", { x: X(i) - (W - L - R) / n / 2, y: T, width: (W - L - R) / n, height: H - T - B, fill: "transparent",
-      "data-tip": `${c.deal} · ${name}\nOpened ${money(c.open)} · closed ${money(c.close)}\nBids ${money(c.low)} to ${money(c.high)} (${c.bids})\n` +
+      "data-tip": `${c.deal} · ${name}\nOpened ${money(c.open)} · farmers paid ${money(c.close)}\nBids ${money(c.low)} to ${money(c.high)} (${c.bids})\n` +
         `Dure's baseline ${money(c.fair)} · ${kg(c.kg)} sold` }));
   });
-  return el("div", {}, g, el("div", { class: "legend" }, el("span", {}, el("i", { class: "sw up" }), "closed at or above the opening price"),
-    el("span", {}, el("i", { class: "sw down" }), "closed below it"), el("span", {}, el("i", { class: "sw fair" }), "Dure's baseline"),
+  return el("div", {}, g, el("div", { class: "legend" }, el("span", {}, el("i", { class: "sw up" }), "farmers paid at or above the opening price"),
+    el("span", {}, el("i", { class: "sw down" }), "below it"), el("span", {}, el("i", { class: "sw fair" }), "Dure's baseline"),
     el("span", {}, el("i", { class: "sw vol" }), "kg sold")));
 }
 
@@ -415,6 +415,51 @@ function bigDonut(parts, center, sub) {
 }
 function legendRows(items) { return el("div", { class: "lrows" }, items.map(([c, l, v]) => el("div", {}, el("i", { class: "dot", style: `background:${c}` }), el("span", {}, l), el("b", {}, v)))); }
 const BOOK_C = { "grade-A": "#3a8a4c", "grade-B": "#d0951c", "grade-C": "#9c4a28", "contract-A": "#3a8a4c", "contract-B": "#d0951c", "contract-C": "#9c4a28", blended: "#5b6b8c" };
+// A pool's sealed bids as a staircase (price down, kg across) against the kg on offer: what would sell right now,
+// at what prices, and the reserve under it. Drawn at its real width.
+function bidLadder(b) {
+  const box = el("div", { class: "ladder" });
+  const draw = (W) => {
+    const H = 170, L = 8, R = 64, T = 22, B = 22;
+    const bids = b.ladder.filter(x => x.kg > 0);
+    const tot = Math.max(b.kg, bids.reduce((s_, x) => s_ + x.kg, 0), 1);
+    const ps = bids.map(x => x.price).concat([b.reserve, b.open, b.baseline].filter(Boolean));
+    let lo = Math.min(...ps, b.open || 9e9), hi = Math.max(...ps, 0); if (!isFinite(lo) || !ps.length) { lo = 0; hi = 1; }
+    const pad = Math.max((hi - lo) * 0.2, 0.06); lo -= pad; hi += pad;      // never a scale so tight its labels repeat
+    const X = (k) => L + k / tot * (W - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+    const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "tv", role: "img", "aria-label": `${b.name}: sealed bids against ${n0(b.kg)} kg` });
+    for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3; g.append(svg("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), class: "grid" }), svg("text", { x: W - R + 8, y: Y(v) + 4, class: "ax" }, money(v))); }
+    // the pool: what is on offer
+    g.append(svg("rect", { x: X(0), y: T, width: X(b.kg) - X(0), height: H - T - B, fill: BOOK_C[b.book], opacity: 0.06 }),
+      svg("line", { x1: X(b.kg), x2: X(b.kg), y1: T - 6, y2: H - B, class: "mark" }),
+      svg("text", { x: X(b.kg) - 4, y: T - 9, class: "ax mk", "text-anchor": "end" }, `${kg(b.kg)} on offer`));
+    let x0 = 0;
+    bids.forEach((x, i) => {
+      const w_ = Math.max(1, X(x0 + x.kg) - X(x0)), won = x.got > 0, wx = X(x0 + x.got) - X(x0);
+      g.append(svg("g", { "data-tip": `${x.buyer}${x.last_call ? " (last call)" : ""}\n${n0(x.kg)} kg at ${money(x.price)}\n${won ? n0(x.got) + " kg would be theirs" : "outbid"}`,
+        style: "cursor:pointer", onclick: () => openPerson(x.buyer_id) },
+        svg("rect", { x: X(x0), y: Y(x.price), width: w_, height: H - B - Y(x.price), fill: "#c9d1de", opacity: 0.5 }),
+        won ? svg("rect", { x: X(x0), y: Y(x.price), width: Math.max(1, wx), height: H - B - Y(x.price), fill: BOOK_C[b.book], opacity: i % 2 ? 0.75 : 0.95 }) : null,
+        w_ > 46 ? svg("text", { x: X(x0) + 5, y: Y(x.price) - 5, class: "ax" }, money(x.price)) : null));
+      x0 += x.kg;
+    });
+    if (b.reserve) g.append(svg("line", { x1: L, x2: W - R, y1: Y(b.reserve), y2: Y(b.reserve), class: "mark", "stroke-dasharray": "2 3" }),
+      svg("text", { x: L + 4, y: Y(b.reserve) + 13, class: "ax" }, `reserve ${money(b.reserve)}`));
+    if (b.prov_price) g.append(svg("line", { x1: L, x2: X(b.prov_kg), y1: Y(b.prov_price), y2: Y(b.prov_price), stroke: INK, "stroke-width": 1.5, "stroke-dasharray": "6 3" }));
+    g.append(svg("text", { x: L, y: H - 6, class: "ax" }, "0 kg"), svg("text", { x: W - R, y: H - 6, class: "ax", "text-anchor": "end" }, kg(tot)));
+    return g;
+  };
+  const head = el("div", { class: "lh" }, el("i", { class: "dot", style: `background:${BOOK_C[b.book]}` }), el("b", {}, cap(b.name)),
+    el("span", { class: "muted small" }, b.prov_price ? `pool price now ${money(b.prov_price)} · ${kg(b.prov_kg)} would sell` : "no bids yet"));
+  const holder = el("div", {});
+  box.append(head, holder);
+  let last = 0;
+  const redraw = () => { const w = Math.round(holder.clientWidth); if (w > 80 && Math.abs(w - last) > 4) { last = w; holder.replaceChildren(draw(w)); } };
+  holder.append(draw(560));
+  requestAnimationFrame(redraw);
+  if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(redraw)).observe(box);
+  return box;
+}
 function stageCards(o, offered, pool) {
   const sv = o.stage || {}, au = sv.auction, W = Math.max(440, Math.round((window.innerWidth - 470) * 0.55));
   if (sv.stage === "offers" || !sv.stage) return [offered, pool];
@@ -426,20 +471,25 @@ function stageCards(o, offered, pool) {
         el("span", { class: "muted small" }, "If nobody changes it, bidding opens with Dure's plan."))), pool];
   }
   if (sv.stage === "auction" && au) {
-    const close = au.status === "round1" ? au.round1_close : au.round2_close;
-    const t0 = tOf(au.opens_at || au.books.flatMap(b => b.path.map(p => p.t))[0] || ST.now), t1 = tOf(au.round2_close || close);
-    const series = au.books.filter(b => b.path.length).map(b => ({ name: b.name, color: BOOK_C[b.book], step: true, w: 2.2,
-      pts: [...(b.open ? [{ t: t0, v: b.open }] : []), ...b.path.map(p => ({ t: tOf(p.t), v: p.v })), { t: Math.min(t1, tOf(ST.now)), v: b.path[b.path.length - 1].v }] }));
-    const bands = au.books.filter(b => b.baseline).slice(0, 1).map(b => ({ y: b.baseline, label: `baseline ${money(b.baseline)}` }));
-    return [card("Live bids", el("span", { class: "muted small" }, `${au.status === "round1" ? "first" : "second"} round closes in ${until(close)}`),
-      series.length ? tvChart({ series, fmt: (v) => money(v), w: W, h: 220, t0, t1, bands, marks: [{ t: tOf(au.round1_close), label: "round 1", kind: "" }, { t: tOf(ST.now), label: "now", kind: "now" }] })
-        : el("div", { class: "empty-chart" }, "No bids yet. Buyers were texted the products and starting prices.")),
-      card("Bid board", null, el("div", { class: "board" }, au.books.map(b => {
-        const d = b.best && b.baseline ? (b.best / b.baseline - 1) * 100 : null;
-        return el("div", { class: "bk" }, el("div", { class: "bkh" }, el("i", { class: "dot", style: `background:${BOOK_C[b.book]}` }), cap(b.name)), el("span", { class: "muted small" }, kg(b.kg) + " on offer"),
-          el("b", {}, b.best ? money(b.best) : "no bid"), el("span", { class: "small " + (d === null ? "muted" : d >= 0 ? "up" : "down") }, d === null ? `starts ${money(b.open)}` : `${d >= 0 ? "+" : ""}${d.toFixed(1)}% vs baseline`),
-          el("span", { class: "muted small" }, `${b.bidders} buyer${b.bidders === 1 ? "" : "s"}, ${b.bids} bid${b.bids === 1 ? "" : "s"}`));
-      })))];
+    const lastCall = au.status === "round2";
+    const close = lastCall ? au.round2_close : au.round1_close;
+    const open = au.books.filter(b => !b.contract), fixed = au.books.filter(b => b.contract);
+    const head = lastCall ? `sealed bids are in · last call ends in ${until(close)}` : `sealed bids close in ${until(close)} · only you see them`;
+    return [card("Sealed bids", el("span", { class: "muted small" }, head),
+      open.length ? el("div", { class: "ladders" }, open.map(b => bidLadder(b))) : el("div", { class: "empty-chart" }, "No products open for bids."),
+      el("p", { class: "muted small" }, "Each step is one buyer's bid: its height is the price, its width the kg. Coffee goes to the highest prices first, " +
+        "no buyer gets more than half of a pool in the first pass, and each pays its own bid. Farmers of a pool all get its average.")),
+      card("Bid board", null, el("div", { class: "board" }, open.map(b => {
+        const share = b.kg ? Math.round(b.prov_kg / b.kg * 100) : 0, d = b.prov_price && b.baseline ? (b.prov_price / b.baseline - 1) * 100 : null;
+        return el("div", { class: "bk" }, el("div", { class: "bkh" }, el("i", { class: "dot", style: `background:${BOOK_C[b.book]}` }), cap(b.name)),
+          el("span", { class: "muted small" }, `${kg(b.prov_kg)} of ${kg(b.kg)} would sell (${share}%)`),
+          el("b", {}, b.prov_price ? money(b.prov_price) : "no bid"),
+          el("span", { class: "small " + (d === null ? "muted" : d >= 0 ? "up" : "down") }, d === null ? `opens ${money(b.open)}` : `pool price now, ${d >= 0 ? "+" : ""}${d.toFixed(1)}% vs baseline`),
+          b.last_call ? el("span", { class: "small" }, `last call: ${kg(b.last_call.kg)} at ${money(b.last_call.price)}`) : null,
+          el("span", { class: "muted small" }, `${b.bidders} buyer${b.bidders === 1 ? "" : "s"}`));
+      }), fixed.map(b => el("div", { class: "bk so" }, el("div", { class: "bkh" }, el("i", { class: "dot", style: `background:${BOOK_C[b.book]}` }), cap(b.name)),
+        el("span", { class: "muted small" }, `${kg(b.kg)} set aside, no bidding`), el("b", {}, b.prov_price ? money(b.prov_price) : "fair + premium"),
+        el("span", { class: "muted small" }, "standing orders from good records")))))];
   }
   if (sv.stage === "decide" && au && au.status === "confirm" && (sv.confirms || []).length) {
     const cf = sv.confirms, okn = cf.filter(c => c.confirmed).length;
@@ -746,7 +796,7 @@ const fromLocalInput = (s) => s ? s.replace("T", " ").slice(0, 16) : "";
 // sit in the top lane as bars; steps inside a day are blocks at their hours, as in Google Calendar. Other cycles in
 // the same days are drawn faded, so a clash is visible.
 const PLAN_STEPS = [["intake_open", "intake_close", "Offers open", "k-pool"], ["intake_close", "bidding_open", "Review auction plan", "k-plan"],
-  ["bidding_open", "round1_close", "Bidding round 1", "k-auction"], ["round1_close", "round2_close", "Round 2", "k-confirm"],
+  ["bidding_open", "round1_close", "Sealed bids", "k-auction"], ["round1_close", "round2_close", "Last call", "k-confirm"],
   ["round2_close", "vote_close", "Farmers decide", "k-vote"], ["vote_close", "tender_close", "Book the truck", "k-truck"], ["pickup", null, "Pickup", "k-pickup"]];
 function planBlocks(c, mine) {
   const t = c.times;

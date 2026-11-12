@@ -1232,7 +1232,7 @@ class Market:
                     f"{n} buyer{'s' if n != 1 else ''} told me what they need this week.")
         if re.search(r"\b(discount|cheaper|negotiat|special price|better price|deal for me)\b", low):
             return ("Prices are set in the auction and are the same for every buyer of a product: there are no private "
-                    "discounts. Bid what the coffee is worth to you; if you win, you pay the clearing price.")
+                    "discounts. Send one sealed bid with what the coffee is worth to you; if you win, you pay the price you bid.")
         if re.search(r"\b(what do you have|how much (coffee|soy\w*)|supply|on offer|in the pool|coming this week|available)\b", low):
             pt = self.pool_totals(w["id"])
             tot = sum(v["kg"] for v in pt.values())
@@ -1750,7 +1750,7 @@ class Market:
                 if fc.get("p_sale"):
                     ai_start, ai_why = pl.opening_price(fair, fc, ask_mid)
                     if cap and ai_start > cap:
-                        ai_start, ai_why = cap, ai_why + f"; kept under buyers' stated prices ({money(cap)})"
+                        ai_start = cap                       # the rule line below already says why
                     o = out[book]
                     o.update(rule_price=o["price"], price=ai_start, ai=fc, by="Dure AI",
                              why=ai_why + "; " + o["why"],
@@ -1777,7 +1777,7 @@ class Market:
             b = books.setdefault(self.book_of(l), {"kg": 0.0, "mix": {"A": 0.0, "B": 0.0, "C": 0.0}, "lots": 0})
             b["kg"] += l["kg"]; b["mix"][l["prelim_grade"]] += l["kg"]; b["lots"] += 1
         # how much of each grade could go into its own product (eligible = any lot of that grade)
-        movable = {g: sum(l["kg"] for l in lots if l["prelim_grade"] == g) for g in GRADES}
+        movable = {g: sum(l["kg"] for l in lots if l["prelim_grade"] == g and l["pool"] != "contract") for g in GRADES}
         dem = self.db.q("SELECT p.name buyer, d.grade, d.kg, d.price, d.text FROM demand d JOIN participants p ON p.id=d.buyer_id "
                         "WHERE d.week_id=? AND d.kg>0 ORDER BY p.name", (au["week_id"],))
         return {"id": aid, "label": self.auction_label(au), "status": au["status"], "opens_at": au["opens_at"],

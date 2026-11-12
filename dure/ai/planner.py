@@ -177,7 +177,7 @@ class Planner:
         """Open at the 20th percentile of the forecast clearing price: buyers most likely compete upward from there
         (so Dure does not set the price, the bids do), never above fair, and not far under what most farmers asked."""
         start = min(fair, fc["p20"])
-        why = f"AI forecast: clears about ${fc['p50']:.2f} (likely ${fc['p10']:.2f}-${fc['p90']:.2f}) with {fc['bidders']:.1f} bidders"
+        why = f"AI forecast: pool price about ${fc['p50']:.2f} (likely ${fc['p10']:.2f}-${fc['p90']:.2f}) with {fc['bidders']:.1f} bidders"
         if ask_mid and ask_mid * 0.98 > start:
             start = min(ask_mid * 0.98, fair)
             why += "; raised towards farmers' middle ask"

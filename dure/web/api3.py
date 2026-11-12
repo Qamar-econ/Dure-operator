@@ -102,6 +102,7 @@ def register(app, ctx: dict) -> None:
                 books.setdefault(m.book_of(l), 0)
                 books[m.book_of(l)] += l["kg"]
             rows = []
+            wres = json.loads(db.val("SELECT reserve FROM weeks WHERE id=?", (au["week_id"],)) or "{}")
             for b, kg in sorted(books.items()):
                 bids = db.q("SELECT buyer_id, price, created_at FROM bids WHERE auction_id=? AND book=? ORDER BY id", (au["id"], b))
                 best, path = None, []
@@ -110,7 +111,25 @@ def register(app, ctx: dict) -> None:
                         best = x["price"]
                         path.append({"t": x["created_at"], "v": best})
                 r = res.get(b) if isinstance(res.get(b), dict) else {}
-                rows.append({"book": b, "name": m.book_words(b), "kg": kg, "open": ((plan.get("start") or {}).get(b) or {}).get("price"),
+                # the sealed bids as they stand (only the operator sees them), and what Dure would allocate right now
+                ladder, prov_kg, prov_val = [], 0.0, 0.0
+                if b.startswith("contract-"):           # standing orders: already sold at their agreed price
+                    for a_ in db.q("SELECT kg, price FROM allocations WHERE auction_id=? AND book=? AND dropped=0", (au["id"], b)):
+                        prov_kg += a_["kg"]; prov_val += a_["kg"] * a_["price"]
+                else:
+                    lb = m.latest_bids(au["id"], b)
+                    got = {}
+                    for bid_, k_, p_ in m.allocate(lb, kg):
+                        got[(bid_, p_)] = got.get((bid_, p_), 0) + k_
+                    for x in lb:
+                        g_ = got.pop((x["buyer_id"], x["price"]), 0)
+                        ladder.append({"buyer": (m.participant(x["buyer_id"]) or {}).get("name", "?"), "buyer_id": x["buyer_id"],
+                                       "price": x["price"], "kg": x["kg"], "got": g_, "last_call": x["round"] != 1})
+                        prov_kg += g_; prov_val += g_ * x["price"]
+                rows.append({"contract": b.startswith("contract-"), "ladder": ladder, "prov_kg": prov_kg,
+                             "prov_price": round(prov_val / prov_kg, 2) if prov_kg else None,
+                             "last_call": (plan.get("last_call") or {}).get(b),
+                             "reserve": r.get("reserve") or m.book_reserve(au["id"], b, wres), "book": b, "name": m.book_words(b), "kg": kg, "open": ((plan.get("start") or {}).get(b) or {}).get("price"),
                              "fair": ((plan.get("start") or {}).get(b) or {}).get("fair"), "baseline": base.get(b),
                              "best": best, "bidders": len({x["buyer_id"] for x in bids}), "bids": len(bids), "path": path,
                              "price": r.get("price"), "sold_kg": r.get("sold_kg"), "held": r.get("held"), "rejected": r.get("rejected")})
@@ -263,10 +282,19 @@ def register(app, ctx: dict) -> None:
                    f"{sum(b['kg'] for b in au['books']):,.0f} kg. Bidding opens {views_when(m, parse(au['opens_at']))}"
                    + ("; review it before then, or it opens as planned." if au.get("approval") else ".") if au.get("opens_at") else "")
         elif st == "auction" and au:
-            close = au["round1_close"] if au["status"] == "round1" else au["round2_close"]
-            bids = [f"{b['name']} {money(b['best'])}" for b in au["books"] if b["best"]]
-            say = (f"Bidding is open until {views_when(m, parse(close))}. "
-                   + (f"Best so far: {', '.join(bids)}." if bids else "No bids yet; buyers have the products and starting prices."))
+            op = [b for b in au["books"] if not b.get("contract")]
+            kg_on, kg_sell = sum(b["kg"] for b in op), sum(b.get("prov_kg") or 0 for b in op)
+            if au["status"] == "round1":
+                say = (f"Sealed bids close {views_when(m, parse(au['round1_close']))}. "
+                       + (f"As the bids stand, {kg_sell:,.0f} of {kg_on:,.0f} kg would sell"
+                          + "".join(f"; {b['name']} at {money(b['prov_price'])}" for b in op if b.get("prov_price")) + "."
+                          if kg_sell else "No bids yet; buyers have the products and opening prices."))
+            else:
+                lc = [b for b in op if b.get("last_call")]
+                say = (f"Sealed bids are in: {kg_sell:,.0f} of {kg_on:,.0f} kg would sell. "
+                       + (f"Last call until {views_when(m, parse(au['round2_close']))} for "
+                          + ", ".join(f"{b['last_call']['kg']:,.0f} kg of {b['name']} at {money(b['last_call']['price'])}" for b in lc) + "."
+                          if lc else f"Results go out {views_when(m, parse(au['round2_close']))}."))
         elif st == "decide":
             v = (sv.get("votes") or {}).get("counts") or {}
             if au and au["status"] == "confirm" and sv.get("confirms"):
@@ -331,8 +359,8 @@ def register(app, ctx: dict) -> None:
             res = json.loads(au["result"] or "{}")
             plan = json.loads(au["plan"] or "{}")
             for book, r in res.items():
-                if book.startswith("_") or not isinstance(r, dict):
-                    continue
+                if book.startswith("_") or not isinstance(r, dict) or r.get("contract"):
+                    continue                     # standing orders are not auctioned: no candle
                 bids = [b["price"] for b in db.q("SELECT price FROM bids WHERE auction_id=? AND book=?", (au["id"], book))]
                 st = (plan.get("start") or {}).get(book) or {}
                 if not bids and not r.get("price"):
@@ -340,7 +368,8 @@ def register(app, ctx: dict) -> None:
                 candles.append({"t": au["round2_close"] or au["round1_close"], "week": au["wk"], "deal": m.auction_label(au),
                                 "book": book, "open": st.get("price"), "high": max(bids) if bids else r.get("price"),
                                 "low": min(bids) if bids else r.get("price"), "close": r.get("price"),
-                                "kg": r.get("kg") or r.get("sold_kg") or 0, "bids": len(bids), "fair": st.get("fair")})
+                                "kg": r.get("kg") or r.get("sold_kg") or 0, "bids": len(bids),
+                                "fair": st.get("fair") or ((plan.get("books") or {}).get(book) or {}).get("fair")})
         refs = [dict(r) for r in db.q("SELECT date, source, price, note FROM market_prices ORDER BY date DESC, id DESC LIMIT 20")]
         from .. import price_formula as pf
         return {"estimate": est, "history": hist, "candles": candles, "references": refs, "now": m.nows(),

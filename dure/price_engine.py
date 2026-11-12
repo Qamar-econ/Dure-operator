@@ -68,8 +68,8 @@ class PriceEngine:
             res = json.loads(au["result"] or "{}")
             pr = res.get("_pricing", {})
             for book, r in res.items():
-                if book.startswith("_") or not isinstance(r, dict) or not r.get("price"):
-                    continue
+                if book.startswith("_") or not isinstance(r, dict) or not r.get("price") or r.get("contract"):
+                    continue          # standing orders are priced from the fair price, so they never feed it back
                 if book == "blended":
                     wavg = ((pr.get("books") or {}).get("blended") or {}).get("wavg") or w["B"]
                     beq, grade = r["price"] / wavg * w["B"], "mixed"

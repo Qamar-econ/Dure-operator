@@ -181,7 +181,8 @@ def _blocks(m, w) -> list[dict]:
         {"label": "Farmers offer", "kind": "pool", "start": t["intake_open"], "end": t["intake_close"]},
         {"label": "Buyer demand survey", "kind": "survey", "start": t["intake_open"], "end": t["intake_close"]},
         {"label": "Plan review", "kind": "plan", "start": t["intake_close"], "end": t["bidding_open"]},
-        {"label": "Bidding", "kind": "auction", "start": t["bidding_open"], "end": t["round2_close"]},
+        {"label": "Sealed bids", "kind": "auction", "start": t["bidding_open"], "end": t["round1_close"]},
+        {"label": "Last call", "kind": "auction", "start": t["round1_close"], "end": t["round2_close"]},
         {"label": "Buyers confirm", "kind": "confirm", "start": t["round2_close"],
          "end": t["round2_close"] + timedelta(minutes=sc.confirm_minutes)},
         {"label": "Farmers decide", "kind": "vote", "start": t["round2_close"] + timedelta(minutes=sc.confirm_minutes),
@@ -325,10 +326,14 @@ def person(m, pid: int) -> dict | None:
     if p["role"] == "farmer":
         out["lots"] = db.q("SELECT l.*, s.amount, s.status pay_status, (SELECT label FROM weeks w WHERE w.id=l.week_id) week "
                            "FROM lots l LEFT JOIN settlements s ON s.lot_id=l.id WHERE l.farmer_id=? ORDER BY l.id DESC", (pid,))
+        out["profile"]["standing_sales"] = sum(1 for l in out["lots"] if l.get("pool") == "contract"
+                                               and l["status"] in ("yes", "picked", "inspected", "settled"))
+        out["profile"]["newcomer"] = m.newcomer(pid)
     elif p["role"] == "buyer":
         out["bids"] = db.q("SELECT b.*, a.week_id FROM bids b JOIN auctions a ON a.id=b.auction_id WHERE b.buyer_id=? "
                            "ORDER BY b.id DESC LIMIT 200", (pid,))
         out["awards"] = db.q("SELECT * FROM allocations WHERE buyer_id=? ORDER BY id DESC", (pid,))
+        out["standing"] = db.q("SELECT * FROM standing_orders WHERE buyer_id=? AND status<>'ended' ORDER BY id", (pid,))
         out["demand"] = db.q("SELECT d.*, w.label week FROM demand d JOIN weeks w ON w.id=d.week_id WHERE d.buyer_id=? "
                              "ORDER BY d.id DESC LIMIT 50", (pid,))
     elif p["role"] == "driver":

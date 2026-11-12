@@ -100,6 +100,28 @@ def villages(m) -> list[dict]:
     return res
 
 
+def _so_kpi(rows: list[dict]) -> dict:
+    """What a good record earned: standing-order prices against the same grade in the open pool, last week."""
+    gaps = []
+    for r in rows:
+        if r["product"].startswith("contract-"):
+            spot = next((x for x in rows if x["product"] == "grade-" + r["product"][-1] and x["pool_price"]), None)
+            if spot:
+                gaps.append((r["product"][-1], r["pool_price"] / spot["pool_price"] - 1))
+    if not gaps:
+        return {"label": "Standing-order premium", "value": "-", "foot": "no standing order filled"}
+    avg = sum(g for _, g in gaps) / len(gaps)
+    return {"label": "Standing-order premium", "value": f"{avg * 100:+.1f}%",
+            "foot": "vs the open pool, " + ", ".join(f"grade {g} {v * 100:+.1f}%" for g, v in gaps)}
+
+
+def product_name(book: str) -> str:
+    """'grade-A' -> 'grade A', 'contract-B' -> 'standing orders B', 'blended' -> 'mixed lot'."""
+    if book.startswith("contract-"):
+        return "standing orders " + book[-1]
+    return book.replace("grade-", "grade ").replace("blended", "mixed lot")
+
+
 def market(m) -> list[dict]:
     db = m.db
     out = []
@@ -119,11 +141,11 @@ def market(m) -> list[dict]:
                         "bidders": db.val("SELECT COUNT(DISTINCT buyer_id) FROM bids WHERE auction_id=? AND book=?", (au["id"], book)),
                         "best_bid": db.val("SELECT MAX(price) FROM bids WHERE auction_id=? AND book=?", (au["id"], book)),
                         "opening": (starts.get(book) or {}).get("price"),
-                        "clearing": r.get("price"), "reference": ref["price"] if ref else None,
+                        "pool_price": r.get("price"), "reference": ref["price"] if ref else None,
                         "sold_kg": round(db.val("SELECT COALESCE(SUM(kg),0) FROM allocations WHERE auction_id=? AND book=? "
                                                 "AND dropped=0", (au["id"], book))),
-                        "median_ask": _median([l["ask_price"] for l in m.db.q("SELECT ask_price FROM lots WHERE auction_id=? AND pool=? "
-                                                                              "AND ask_price IS NOT NULL", (au["id"], book))])})
+                        "median_ask": _median([l["ask_price"] for l in m.db.q("SELECT * FROM lots WHERE auction_id=? "
+                                                                              "AND ask_price IS NOT NULL", (au["id"],)) if m.book_of(l) == book])})
     return out
 
 
@@ -257,18 +279,19 @@ def brief(m) -> dict:
     sat = sum(round((v["sat_out_pct"] or 0) * v["offers"] / 100) for v in cur)
     both = [r for r in tr if r["week"] == lw and r["grade_matched"]]
     agree = sum(1 for r in both if r["grade_matched"] == "yes")
-    lastm = [r for r in mk if r["week"] == lw and r["clearing"]]
+    lastm = [r for r in mk if r["week"] == lw and r["pool_price"]]
     fr = farmers(m)
     out["kpis"] = [
         {"label": f"Coffee offered, {lw}", "value": f"{kg_w:,} kg", "foot": f"{kg_p:,} kg the week before" if kg_p else "first week"},
         {"label": "Offers sold", "value": f"{off - sat} of {off}", "foot": f"{sat} not sold"},
-        {"label": "Products cleared", "value": str(len(lastm)), "foot": ", ".join(f"{r['product'].replace('grade-', 'grade ')} {money(r['clearing'])}" for r in lastm) or "none yet"},
+        {"label": "Products sold", "value": str(len(lastm)), "foot": ", ".join(f"{product_name(r['product'])} {money(r['pool_price'])}" for r in lastm) or "none yet"},
+        _so_kpi(lastm),
         {"label": "Photo = hand check", "value": f"{round(100 * agree / len(both))}%" if both else "-", "foot": f"{agree} of {len(both)} checked lots"},
         {"label": "Farmers in the registry", "value": str(len(fr)), "foot": f"{sum(1 for f in fr if f['active'] == 'yes')} active"},
     ]
     for w in weeks:
-        for r in [x for x in mk if x["week"] == w and x["clearing"]]:
-            out["price_series"].append({"week": w, "product": r["product"], "clearing": r["clearing"],
+        for r in [x for x in mk if x["week"] == w and x["pool_price"]]:
+            out["price_series"].append({"week": w, "product": r["product"], "pool_price": r["pool_price"],
                                         "reference": r["reference"], "opening": r["opening"]})
 
     # what changed: the ranked findings, one per village and metric, worst first
@@ -294,18 +317,24 @@ def brief(m) -> dict:
 
     # prices and buyers
     for r in lastm:
-        prev = next((x for x in reversed(mk) if x["product"] == r["product"] and x["week"] < lw and x["clearing"]), None)
-        bits = [f"{r['deal']} {r['product'].replace('grade-', 'grade ')} cleared at {money(r['clearing'])}/kg, "
+        prev = next((x for x in reversed(mk) if x["product"] == r["product"] and x["week"] < lw and x["pool_price"]), None)
+        if r["product"].startswith("contract-"):       # not auctioned: fair price plus the buyer's premium
+            bits, nums = [f"{r['deal']} {product_name(r['product'])}: farmers paid {money(r['pool_price'])}/kg (fair price plus premium)"], [r["pool_price"]]
+            if prev:
+                bits.append(f"last time {money(prev['pool_price'])}"); nums.append(prev["pool_price"])
+            say(out["prices"], "; ".join(bits) + ".", "market", {"deal": r["deal"]}, nums)
+            continue
+        bits = [f"{r['deal']} {product_name(r['product'])} farmers paid {money(r['pool_price'])}/kg, "
                 f"{r['bidders']} bidder{'s' if r['bidders'] != 1 else ''}"]
-        nums = [r["clearing"], r["bidders"]]
+        nums = [r["pool_price"], r["bidders"]]
         if r["opening"]:
             bits.append(f"opened at {money(r['opening'])}"); nums.append(r["opening"])
         if r["reference"]:
             bits.append(f"fair price {money(r['reference'])}"); nums.append(r["reference"])
         if prev:
-            bits.append(f"last time {money(prev['clearing'])}"); nums.append(prev["clearing"])
+            bits.append(f"last time {money(prev['pool_price'])}"); nums.append(prev["pool_price"])
         say(out["prices"], "; ".join(bits) + ".", "market", {"deal": r["deal"]}, nums)
-    one = [r for r in lastm if (r["bidders"] or 0) <= 1]
+    one = [r for r in lastm if (r["bidders"] or 0) <= 1 and not r["product"].startswith("contract-")]
     if one:
         say(out["review"], f"{len(one)} product(s) in {lw} had a single bidder. Can more buyers be invited before the next auction?",
             "market", {"week": lw}, [len(one)])

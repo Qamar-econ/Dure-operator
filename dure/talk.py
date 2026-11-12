@@ -131,8 +131,8 @@ class Talk:
                      " A photo of the beans would give buyers a first look at the grade.")
             return f"{d[0].upper() + d[1:]} is in this week's pool.{photo} {nxt} I'll text you the price."
         if st == "in_auction":
-            return (f"Buyers are bidding on {d} right now. Bidding closes {when(self.m, t['round2_close'])}; "
-                    f"I'll text you the best price right after.")
+            return (f"Buyers are bidding on {d} right now. The result comes {when(self.m, t['round2_close'])}; "
+                    f"I'll text you the price right after (the same for everyone with your grade).")
         if st == "priced":
             est = (l["offered_price"] or 0) * l["kg"]
             vc = self._vote_close(l)
@@ -449,7 +449,8 @@ class Talk:
         return ("Dure sells your coffee together with your neighbours' so buyers compete for it. "
                 "1) Tell me how much you have, e.g. '60 kg' (a photo helps). "
                 f"2) Offers close {when(self.m, t['intake_close'])}; buyers bid after that. "
-                "3) I text you the best price; reply YES to sell or NO to keep it. "
+                "3) I text you the price: every farmer with the same grade gets the same price per kg. "
+                "Reply YES to sell or NO to keep it. "
                 "4) A truck collects it; you're paid after the check. Farmers pay no fee.")
 
     def a_fees(self, p, text, seed):

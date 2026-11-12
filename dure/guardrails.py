@@ -21,7 +21,7 @@ ACTIONS: dict[str, dict] = {
     "send_vote_reminder":   {"level": "auto",    "params": {}, "desc": "Remind farmers who have not answered YES/NO."},
     "stale_price_alert":    {"level": "auto",  "params": {}, "desc": "Tell the operator the reference price is out of date."},
     # Raised by the engine itself, always decided by a person:
-    "accept_below_reserve": {"level": "approve", "params": {}, "desc": "Accept a clearing price below the reserve."},
+    "accept_below_reserve": {"level": "approve", "params": {}, "desc": "Accept a pool price below the reserve."},
     "award_truck_over_cap": {"level": "approve", "params": {}, "desc": "Award a truck job above the transport cap."},
     "apply_quality_penalty": {"level": "approve", "params": {}, "desc": "Apply the graduated quality penalty to a farmer."},
     "resolve_dispute":      {"level": "approve", "params": {}, "desc": "Order a re-test of the sealed sample."},

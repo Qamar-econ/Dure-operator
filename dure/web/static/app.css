@@ -423,7 +423,10 @@ html[data-theme="dark"] .pausebtn[aria-pressed="true"] { background: var(--cherr
 .pcard { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; box-shadow: var(--shadow); }
 .phead { display: grid; grid-template-columns: 132px 1fr; gap: 14px; align-items: center; }
 .phead h4 { margin: 0 0 2px; font-size: 16px; }
-.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pcard .chips .tag { font-size: 12.5px; line-height: 1.35; padding: 3px 9px; white-space: normal; margin-left: 0; }
+.pgrid { align-items: start; }
+.pcard .why { font-size: 13px; line-height: 1.5; }
 .band { display: flex; flex-direction: column; gap: 4px; }
 .bandrow { display: flex; justify-content: space-between; align-items: baseline; }
 .band .pv { font-size: 18px; }
@@ -959,11 +962,11 @@ html[data-theme="dark"] .fx-track i.band, html[data-theme="dark"] .fx-leg i.band
 .ringcard .rh { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 6px; }
 .ringcard .rh b { font-size: 15px; }
 .ringcard .rbody { display: grid; grid-template-columns: 200px 1fr; gap: 14px; align-items: center; }
-svg.ring { width: 200px; height: 200px; display: block; }
-svg.ring .slice { cursor: pointer; transition: opacity .15s; } svg.ring .slice:hover { opacity: .75; }
-svg.ring .rk { font-size: 19px; font-weight: 700; fill: var(--ink); }
-svg.ring .rs { font-size: 12px; fill: var(--muted); }
-svg.ring .rp { font-size: 14px; font-weight: 600; fill: #b07d14; }
+.ringcard svg.ring { width: 200px; height: 200px; display: block; }
+.ringcard svg.ring .slice { cursor: pointer; transition: opacity .15s; } .ringcard svg.ring .slice:hover { opacity: .75; }
+.ringcard svg.ring .rk { font-size: 19px; font-weight: 700; fill: var(--ink); }
+.ringcard svg.ring .rs { font-size: 12px; fill: var(--muted); }
+.ringcard svg.ring .rp { font-size: 14px; font-weight: 600; fill: #b07d14; }
 .rb { display: flex; flex-direction: column; gap: 8px; }
 .rbrow { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; text-align: left; background: none; border: 0; padding: 4px 6px; border-radius: 8px; cursor: pointer; font: inherit; color: inherit; }
 .rbrow:hover, .rbrow:focus-visible { background: var(--line2); }
@@ -971,3 +974,7 @@ svg.ring .rp { font-size: 14px; font-weight: 600; fill: #b07d14; }
 .rbbar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: #eef1f6; overflow: hidden; display: block; }
 .rbbar b { display: block; height: 100%; border-radius: 3px; }
 @media (max-width: 560px) { .rings { grid-template-columns: 1fr; } .ringcard .rbody { grid-template-columns: 1fr; justify-items: center; } }
+
+.ladders { display: grid; grid-template-columns: 1fr; gap: 14px; }
+.ladder .lh { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; } .ladder .lh .muted { margin-left: auto; }
+.bk.so { background: none; border: 1px dashed var(--line2); }

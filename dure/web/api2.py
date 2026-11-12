@@ -184,7 +184,7 @@ def register(app, ctx: dict) -> None:
         """The next deadline of any started or planned cycle, for the header ('Bidding in 5 h')."""
         from ..planning import STAGES
         short = {"intake_open": "Offers open", "intake_close": "Offers close", "bidding_open": "Bidding",
-                 "round1_close": "Round 1 ends", "round2_close": "Bidding ends", "vote_close": "Farmers' answers due",
+                 "round1_close": "Sealed bids close", "round2_close": "Results", "vote_close": "Farmers' answers due",
                  "tender_close": "Truck booked", "pickup": "Pickup"}
         best = None
         for w in db.q("SELECT * FROM weeks WHERE phase NOT IN ('closed','cancelled','postponed','draft','idle') ORDER BY anchor LIMIT 4"):

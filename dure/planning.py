@@ -23,8 +23,8 @@ STAGES = [
     ("intake_open", "Offers open", None),
     ("intake_close", "Offers close", 24),          # farmers need at least a day to offer
     ("bidding_open", "Bidding opens", 6),          # the operator gets at least 6 h to review Dure's plan
-    ("round1_close", "First round closes", 1),
-    ("round2_close", "Second round closes", 1),
+    ("round1_close", "Sealed bids close", 1),
+    ("round2_close", "Last call ends, results", 1),
     ("vote_close", "Farmers decide by", 3),        # confirmations (1 h) plus time for farmers to answer
     ("tender_close", "Truck booked by", 1),
     ("pickup", "Pickup day", 2),
