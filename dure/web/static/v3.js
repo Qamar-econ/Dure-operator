@@ -444,7 +444,7 @@ function bidLadder(b) {
       x0 += x.kg;
     });
     if (b.reserve) g.append(svg("line", { x1: L, x2: W - R, y1: Y(b.reserve), y2: Y(b.reserve), class: "mark", "stroke-dasharray": "2 3" }),
-      svg("text", { x: L + 4, y: Y(b.reserve) + 13, class: "ax" }, `reserve ${money(b.reserve)}`));
+      svg("text", { x: X(b.kg) - 6, y: Y(b.reserve) - 5, class: "ax mk", "text-anchor": "end" }, `reserve ${money(b.reserve)}`));
     if (b.prov_price) g.append(svg("line", { x1: L, x2: X(b.prov_kg), y1: Y(b.prov_price), y2: Y(b.prov_price), stroke: INK, "stroke-width": 1.5, "stroke-dasharray": "6 3" }));
     g.append(svg("text", { x: L, y: H - 6, class: "ax" }, "0 kg"), svg("text", { x: W - R, y: H - 6, class: "ax", "text-anchor": "end" }, kg(tot)));
     return g;
