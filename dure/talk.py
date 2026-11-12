@@ -478,7 +478,7 @@ class Talk:
         e = (self.prices().get("grades") or {}).get(g)
         if not e:
             return ""
-        bits = [f"this week grade {g} looks like {money(e['low'])}-{money(e['high'])}/kg"]
+        bits = [f"with the offers and buyers' answers so far, grade {g} looks like {money(e['low'])}-{money(e['high'])}/kg"]
         ps = self.past(p, 6)
         if len(ps) == 1:
             bits.append(f"your last sale got {money(ps[0]['price'])}")
@@ -486,7 +486,8 @@ class Talk:
             bits.append(f"your last {len(ps)} sales averaged {money(sum(x['price'] for x in ps) / len(ps))}")
         ask = offer.get("price")
         if ask:
-            bits.append("your minimum is inside that range, so it would likely sell" if ask <= e["high"] else
+            bits.append("your minimum is below that range, so it would very likely sell" if ask < e["low"] else
+                        "your minimum is inside that range, so it would likely sell" if ask <= e["high"] else
                         "your minimum is above that range, so it may not sell this week")
         else:
             bits.append(f"a minimum around {money(e['low'])} would likely sell")
