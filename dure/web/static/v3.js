@@ -443,7 +443,7 @@ function bidLadder(b) {
         onclick: () => openPerson(x.buyer_id) },
         svg("path", { d: bar(xa, w_, y), fill: col, opacity: won ? 0.2 : 0.14 }),
         won ? svg("path", { d: bar(xa, wx, y), fill: i % 3 === 2 ? `url(#${hid})` : col, opacity: i % 3 === 1 ? 0.68 : 1 }) : null,
-        w_ > 40 ? svg("text", { x: xa + w_ / 2, y: y - 6, class: "ax lbl", "text-anchor": "middle" }, money(x.price)) : null));
+        (i === 0 || i === bids.length - 1) && w_ > 24 ? svg("text", { x: xa + w_ / 2, y: y - 6, class: "ax lbl", "text-anchor": "middle" }, money(x.price)) : null));
       x0 += x.kg;
     });
     // what is on offer: the end of the pool
@@ -482,7 +482,7 @@ function stageCards(o, offered, pool) {
     const head = lastCall ? `sealed bids are in · last call ends in ${until(close)}` : `sealed bids close in ${until(close)} · only you see them`;
     return [card("Sealed bids", el("span", { class: "muted small" }, head),
       open.length ? el("div", { class: "ladders" }, open.map(b => bidLadder(b))) : el("div", { class: "empty-chart" }, "No products open for bids."),
-      el("p", { class: "muted small" }, "Each bar is one buyer's bid: its height is the price per kg, its width the kg they want. Solid, lighter and striped shades just tell neighbouring bars apart; a pale bar was outbid. The price axis starts under the lowest bid, not at zero. " +
+      el("p", { class: "muted small" }, "Each bar is one buyer's bid: its height is the price per kg, its width the kg they want. Solid, lighter and striped shades just tell neighbouring bars apart; a pale bar was outbid. Only the highest and lowest bids are labelled; hover a bar for the rest. The price axis starts under the lowest bid, not at zero. " +
         "The dashed line is the minimum price: Dure will not sell below it unless you approve. Coffee goes to the highest prices first, no buyer gets more than half of a pool in the first pass, " +
         "each pays its own bid, and the farmers of a pool all get its average.")),
       card("Bid board", null, el("div", { class: "board" }, open.map(b => {

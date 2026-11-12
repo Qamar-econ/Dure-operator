@@ -5,7 +5,7 @@ It learns, from this market's own history, how each buyer behaves:
   - where their final bid sits against the fair price (mean and spread, shrunk to the pool of all buyers),
   - how many kg they bid for, and how much of what they said in the demand survey they really buy.
 Then, for a product about to be auctioned, it runs the auction a few hundred times with those buyers (the same
-uniform-price rule the market uses) and reports the likely clearing price, its range, the kg likely to sell and the
+pay-as-bid allocation the market uses) and reports the likely pool price, its range, the kg likely to sell and the
 chance of reaching the fair price. The plan uses that to size the products and to set the opening price.
 
 It is advice inside fixed bounds: the guardrails (opening price between 60% and 110% of fair, products of at least
