@@ -333,14 +333,14 @@ function widgets(o) {
   const tot = Math.max(k.farmers_total || 0, k.farms), dots = Math.min(tot, 80), on = Math.round(k.farms / Math.max(1, tot) * dots);
   const cols = dots > 60 ? 10 : 10;
   const w3 = T("w-farms", `${k.farms} of ${tot} registered farmers have coffee on offer this week` + (k.new_farms ? `\n${k.new_farms} selling for the first time` : ""),
-    el("div", { class: "wrowt" }, head("Farms selling"), el("b", {}, `${k.farms}`, el("small", {}, `/${tot}`))),
+    el("div", { class: "wrowt" }, head(last ? "Farms" : "Farms selling"), el("b", {}, `${k.farms}`, el("small", {}, `/${tot}`))),
     el("div", { class: "dots", style: `grid-template-columns:repeat(${cols}, 1fr)` }, Array.from({ length: dots }, (_, i) => el("i", { class: i < on ? "on" : "" }))));
   // owed: the tile fills with what has been paid this week
   const paid = k.paid_week + k.owed ? k.paid_week / (k.paid_week + k.owed) : 1;
   const w4 = T("w-owed level", `Checked at pickup and not yet paid: ${money(k.owed)}` + (k.owed_farmers ? ` to ${k.owed_farmers} farmer(s)` : "") + `\nPaid this week: ${money(k.paid_week)}`,
     el("div", { class: "fill", style: `height:${Math.round(paid * 100)}%` }),
     head("Owed to farmers"), el("b", { class: "big" }, money(k.owed)), el("span", { class: "ws" }, k.owed ? `${k.owed_farmers} farmer${k.owed_farmers === 1 ? "" : "s"} waiting` : k.paid_week ? "everyone paid" : "nothing owed"),
-    el("span", { class: "ws foot" }, `${money(k.paid_week)} paid this week`));
+    el("span", { class: "ws foot" }, `${money(k.paid_week)} paid`));
   // money held: a bar of buyers' money against what is owed
   const cov = k.owed > 0 ? k.escrow / k.owed : null;
   const w5 = T("w-esc", `Buyers' money Dure holds until farmers are paid: ${money(k.escrow)}\n` + (cov === null ? "Nothing is owed right now." : `Covers ${Math.round(cov * 100)}% of what is owed.`),

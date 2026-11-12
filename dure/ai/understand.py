@@ -19,6 +19,9 @@ from .reader import english_amounts, sack_count
 
 SYSTEM = "Read this SMS to Dure, a coffee market. Reply with one line of JSON."
 UNSURE = float(__import__("os").environ.get("DURE_UNSURE", "0.75"))
+# "unsure": the Small AI reads only the messages the intent model is unsure about (the tested default: the 3B fine-tune
+# beat the other readers on fresh messages but not on the familiar ones). "all": it reads every message.
+SMALL_AI_MODE = __import__("os").environ.get("DURE_SMALL_AI_MODE", "unsure")
 # For the Llama 3.2 3B Instruct model as released (no Dure fine-tune): the same task, spelled out with examples.
 SYSTEM_BASE = """You read SMS sent by smallholder coffee farmers in Timor-Leste to Dure, a coffee market that pools farmers' coffee and auctions it to buyers. Reply with ONE line of compact JSON and nothing else.
 Fields: "act" (required), "topic" (only for question/complaint, or an offer that also asks something), "kg", "bags", "ask" (the farmer's minimum price per kg in US$), "any" (true if any price is fine), "grade" (A good, B normal, C poor; only if the farmer describes quality).
@@ -204,9 +207,9 @@ class Understander:
         ai = None
         ia, it, ic = self.intent.predict(msg, ctx)
         fine_tuned = "reader-v4" in str(getattr(self.llm, "model_path", ""))
-        # The released Llama 3.2 3B (few-shot) scored below Dure's own intent model on the test messages, so it only
-        # settles the messages the intent model is unsure about; a Dure fine-tune reads every message.
-        if self.llm is not None and getattr(self.llm, "available", False) and (fine_tuned or ic < UNSURE):
+        # The Small AI settles the messages the intent model is unsure about (SMALL_AI_MODE "all": a fine-tune reads all).
+        if self.llm is not None and getattr(self.llm, "available", False) and \
+                ((fine_tuned and SMALL_AI_MODE == "all") or ic < UNSURE):
             if fine_tuned:
                 ai = clean(self.llm.complete(llama_prompt(SYSTEM, f"ctx={ctx}\n{msg}"), max_tokens=48))
             else:                                       # the released instruct model: the task spelled out
