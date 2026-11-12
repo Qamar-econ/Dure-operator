@@ -178,8 +178,10 @@ def register(app, ctx: dict) -> None:
 
     # ---------------------------------------------------------------- the Overview (one screen)
     def intraday(week_id: int, anchor, until) -> list[dict]:
-        """Kg offered so far, hour by hour from Monday 00:00 (cancelled offers left out)."""
-        rows = db.q("SELECT kg, created_at FROM lots WHERE week_id=? AND status<>'cancelled' ORDER BY created_at", (week_id,))
+        """Kg newly offered in this cycle, hour by hour from the moment its offers opened (cancelled offers and coffee
+        carried over unsold from an earlier cycle left out, so two cycles compare like for like)."""
+        rows = db.q("SELECT kg, created_at FROM lots WHERE week_id=? AND status<>'cancelled' AND created_at>=? ORDER BY created_at",
+                    (week_id, iso(anchor)))
         out, acc, i = [], 0.0, 0
         h = anchor
         while h <= until:
@@ -195,13 +197,16 @@ def register(app, ctx: dict) -> None:
         w = m.week()
         t = m.times(w)
         now = m.now
-        a = parse(w["anchor"])
-        prev = db.one("SELECT * FROM weeks WHERE id<? ORDER BY id DESC LIMIT 1", (w["id"],))
+        a = t["intake_open"]                  # each cycle is read from the moment its offers opened
+        # the cycle to compare with: the last one before this that had an auction, not a placeholder or a cancelled plan
+        prev = db.one("SELECT w.* FROM weeks w WHERE w.id<? AND w.phase NOT IN ('cancelled','draft','idle','planned') "
+                      "AND EXISTS (SELECT 1 FROM auctions u WHERE u.week_id=w.id AND u.kind='main') ORDER BY w.id DESC LIMIT 1", (w["id"],))
         cur_series = intraday(w["id"], a, min(now, a + timedelta(days=7)))
         last_series = []
         if prev:
-            pa = parse(prev["anchor"])
+            pa = m.times(prev)["intake_open"]
             last_series = intraday(prev["id"], pa, pa + timedelta(days=7))
+        carried = db.val("SELECT COALESCE(SUM(kg),0) FROM lots WHERE week_id=? AND status<>'cancelled' AND created_at<?", (w["id"], iso(a)))
         same_time_last = next((x["kg"] for x in reversed(last_series) if parse(x["t"]) - parse(last_series[0]["t"]) <= now - a), 0) if last_series else 0
         lots_now = db.q("SELECT * FROM lots WHERE week_id=? AND status<>'cancelled'", (w["id"],))
         offered = sum(l["kg"] for l in lots_now)
@@ -220,10 +225,10 @@ def register(app, ctx: dict) -> None:
         tasks = db.q("SELECT id, action, reason, created_at FROM approvals WHERE status='pending' "
                      "ORDER BY action<>'approve_auction_plan', id LIMIT 6")
         n_tasks = db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'")
-        feed = db.q("SELECT m.id, m.direction, m.phone, m.text, m.parser, m.created_at, m.media, p.name, p.role FROM messages m "
+        feed = db.q("SELECT m.id, m.direction, m.phone, m.text, m.parser, m.created_at, m.media, p.id pid, p.name, p.role FROM messages m "
                     "LEFT JOIN participants p ON p.phone=m.phone ORDER BY m.id DESC LIMIT 14")
         # what is happening now, and what is next
-        cal = views.calendar(m)
+        cal = views.calendar(m, rolling=True)
         nxt = sorted([(parse(b["end"]), "ends", b["label"]) for b in cal["blocks"] if parse(b["end"]) > now] +
                      [(parse(b["start"]), "starts", b["label"]) for b in cal["blocks"] if parse(b["start"]) > now])
         nowb = [b["label"] for b in cal["blocks"] if parse(b["start"]) <= now < parse(b["end"])]
@@ -235,9 +240,11 @@ def register(app, ctx: dict) -> None:
             brief.append(f"Offers are open for another {hrs} h. {offered:,.0f} kg from {farms} farm{'s' if farms != 1 else ''} so far"
                          + (f", {offered / demand * 100:.0f}% of the {demand:,.0f} kg {buyers} buyer{'s' if buyers != 1 else ''} asked for."
                             if demand else ", and no buyer has said what they need yet."))
-            if same_time_last:
-                d = (offered / same_time_last - 1) * 100 if same_time_last else 0
-                brief.append(f"That is {abs(d):.0f}% {'more' if d >= 0 else 'less'} than at this point last week.")
+            new_kg = cur_series[-1]["kg"] if cur_series else 0
+            if same_time_last and new_kg:
+                d = (new_kg / same_time_last - 1) * 100
+                brief.append(f"New offers are {abs(d):.0f}% {'ahead of' if d >= 0 else 'behind'} the last cycle at the same point."
+                             if abs(d) >= 5 else "New offers are on pace with the last cycle.")
         elif nowb:
             brief.append(f"Now: {', '.join(nowb).lower()}.")
         if nxt:
@@ -301,7 +308,7 @@ def register(app, ctx: dict) -> None:
                             "SELECT p.name, SUM(d.kg) kg FROM demand d JOIN participants p ON p.id=d.buyer_id "
                             "WHERE d.week_id=? AND d.kg>0 GROUP BY d.buyer_id ORDER BY kg DESC", (w["id"],))],
                         "owed_farmers": db.val("SELECT COUNT(DISTINCT farmer_id) FROM settlements WHERE status<>'paid'")},
-                "series": {"this": cur_series, "last": last_series},
+                "series": {"this": cur_series, "last": last_series, "carried": round(carried)},
                 "grades": by_grade, "price": {g: e for g, e in (est.get("grades") or {}).items()},
                 "tasks": tasks, "n_tasks": n_tasks, "feed": feed, "weather": db.flag("weather"),
                 "problems": db.q("SELECT id, level, text, created_at FROM alerts WHERE seen=0 AND level IN ('critical','warn') "

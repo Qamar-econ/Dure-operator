@@ -553,7 +553,7 @@ def test_trucks_are_booked_from_the_driver_database():
 
 def test_credit_approval_is_not_asked_again():
     from dure.sim import Simulator
-    s = Simulator(seed=7, db_path=":memory:")
+    s = Simulator(seed=7, db_path=":memory:", settings=Settings.for_profile("coffee-tl"))   # coffee buyers sometimes pay late
     s.rt.settings.trucks.auto_book = True
     for _ in range(4 * 24 * 6):
         s.step(15, operator=False)
@@ -704,12 +704,16 @@ def test_a_buyer_not_prepaid_alert_clears_once_the_buyer_pays():
 def test_a_reminded_buyer_is_texted_once_and_pays_in_the_simulation():
     """Remind by SMS: one text to the buyer (not again within six hours), and the simulated buyer then pays."""
     from dure import ledger
-    s = Simulator(seed=7)
+    s = Simulator(seed=7, settings=Settings.for_profile("coffee-tl"))
     s.LATE_PAYER = 1.0                               # every buyer lets it slip this week
-    s.run_week(operator=False)
     m, db, op = s.m, s.rt.db, s.rt.operator
-    au = db.one("SELECT * FROM auctions WHERE status='done' ORDER BY id DESC LIMIT 1")
-    inv = next(i for i in ledger.invoices(m, au["id"]))
+    inv = au = None
+    for _ in range(7 * 96):                          # until a deal is done and a buyer still owes for it
+        s.step(15, operator=False)
+        au = db.one("SELECT * FROM auctions WHERE status='done' ORDER BY id DESC LIMIT 1")
+        inv = next((i for i in ledger.invoices(m, au["id"]) if i["balance"] > 0.01), None) if au else None
+        if inv:
+            break
     params = json.dumps({"auction_id": au["id"], "buyer_id": inv["buyer_id"]}, sort_keys=True)
     aid = db.x("INSERT INTO approvals(created_at,action,params,reason) VALUES(?,?,?,?)", (m.nows(), "buyer_not_prepaid", params, "x"))
     assert inv["balance"] > 0.01
@@ -746,3 +750,19 @@ def test_a_win_held_below_the_reserve_cannot_be_confirmed():
     last = db.one("SELECT text FROM messages WHERE direction='out' AND phone=? ORDER BY id DESC LIMIT 1", (phone,))["text"]
     assert "nothing waiting" in last
     assert db.val("SELECT confirmed FROM allocations WHERE id=?", (a["id"],)) == 0
+
+
+def test_a_message_naming_a_lot_is_read_as_about_that_lot():
+    """'cancel S-0001, I need the money now' withdraws (not a payment complaint); 'S-0001 ok to sell at 3.10' changes
+    the minimum (not a new offer)."""
+    from dure.config import Settings
+    rt, clock, gw = small_market(Settings.for_profile("coffee-tl"), ref=3.0)
+    rt.market.add_participant("farmer", "A", "+67071000001", "X")
+    clock.advance(90); rt.step()
+    say(rt, gw, "+67071000001", "I have 200 kg coffee grade A, minimum 3.40"); clock.advance(5); say(rt, gw, "+67071000001", "yes")
+    clock.advance(5)
+    assert "minimum $3.10" in say(rt, gw, "+67071000001", "S-0001 ok to sell at 3.10 now")
+    assert rt.db.one("SELECT ask_price FROM lots")["ask_price"] == 3.1
+    clock.advance(5)
+    assert "out of the pool" in say(rt, gw, "+67071000001", "cancel S-0001, I need the money now")
+    assert rt.db.one("SELECT status FROM lots")["status"] == "cancelled"

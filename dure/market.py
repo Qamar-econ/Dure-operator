@@ -704,6 +704,19 @@ class Market:
                 return Intent("not_received", {}, 1.0, "rules")
             if re.fullmatch(r"\s*(received|got it|yes,? (i )?(got|received) it|yes)\W*", low):
                 return Intent("received", {}, 1.0, "rules")
+        # a message that names one of the farmer's own lots and says what to do with it is read by rules first:
+        # "cancel S-0086, I need the money now" is a withdrawal, not a payment complaint, and
+        # "S-0081 ok to sell at 2.45 now" changes that lot's minimum, it is not a new offer
+        low = text.lower()
+        mcode = re.search(r"\bs-?(\d{3,5})\b", low)
+        if mcode:
+            code = f"S-{int(mcode.group(1)):04d}"
+            if re.search(r"\b(cancel|withdraw|remove|delete|take\b.{0,20}\bout|pull\b.{0,12}\bout)\b", low) and "?" not in low:
+                return Intent("cancel", {"lot": code}, 1.0, "rules")
+            pm = re.search(r"(?:\$\s*)?\b(\d{1,2}\.\d{1,2})\b", low)
+            if pm and re.search(r"\b(min|minimum|lowest|price|sell at|ok at|lower|change)\b", low) and \
+                    not re.search(r"\d\s*(kg|kilo|bags?|sacks?)\b", low):
+                return Intent("edit", {"lot": code, "price": float(pm.group(1))}, 1.0, "rules")
         ctx = {"kg": "kg", "confirm": "confirm", "vote": "vote"}.get(expect or "", "none")
         u = self.understander.read(text, ctx)
         act, by = u["act"], u.get("by", {})

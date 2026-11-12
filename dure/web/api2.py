@@ -17,7 +17,7 @@ from fastapi import Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from .. import ledger, net
-from ..clock import iso
+from ..clock import iso, parse
 from datetime import timedelta
 from ..security import csv_safe
 from . import registry, views
@@ -77,7 +77,7 @@ class NetworkIn(BaseModel):
 
 
 class Speed(BaseModel):
-    multiplier: Literal[0, 1, 60, 360, 1440, 4320]          # market seconds per real second (0 = paused)
+    multiplier: Literal[0, 1, 60, 120, 240, 480]      # market minutes per real minute (0 = paused); 480 runs a 3-day cycle in 9 minutes
 
 
 class Mode(BaseModel):
@@ -120,7 +120,24 @@ def register(app, ctx: dict) -> None:
     rt, data_dir, port, sim = ctx["rt"], ctx["data_dir"], ctx["port"], ctx["sim"]
     session, write_lock, audit = ctx["session"], ctx["write_lock"], ctx["audit"]
     db, m, op = rt.db, rt.market, rt.operator
-    state = {"speed": 0}
+    state = {"speed": 0, "boost": 1, "quiet_checked": None}
+    QUIET_BOOST = 4      # hours with nothing scheduled run this many times faster in the simulation
+
+    def quiet_now() -> bool:
+        """Nothing is scheduled now or in the next hour (no offers window, auction, vote, truck, pickup or payment
+        step under way), or it is night and only an offers window is open: time can pass faster."""
+        from . import views
+        now = m.now
+        try:
+            blocks = views.calendar(m, rolling=True, days=3)["blocks"]
+        except Exception:
+            return False
+        soon = now + timedelta(hours=1)
+        live = [b for b in blocks if parse(b["start"]) <= soon and parse(b["end"]) > now]
+        if not live:
+            return True
+        night = now.hour >= 22 or now.hour < 5
+        return night and all(parse(b["end"]) - parse(b["start"]) >= timedelta(hours=24) for b in live)
 
     # ---------------------------------------------------------------- simulation clock runner
     if sim is not None:
@@ -136,8 +153,12 @@ def register(app, ctx: dict) -> None:
                 if sp <= 0:
                     acc = 0.0
                     continue
-                acc += sp * dt
-                step = 1 if sp <= 120 else 5 if sp <= 720 else 15
+                if sp > 1 and (state["quiet_checked"] is None or abs((m.now - state["quiet_checked"]).total_seconds()) >= 900):
+                    state["boost"] = QUIET_BOOST if quiet_now() else 1     # looked at again every 15 market minutes
+                    state["quiet_checked"] = m.now
+                boost = state["boost"] if sp > 1 else 1
+                acc += sp * boost * dt
+                step = 1 if sp * boost <= 60 else 5 if sp * boost <= 480 else 15
                 guard = 0
                 while acc >= step * 60 and guard < 8:          # catch up a little, never run away
                     acc -= step * 60
@@ -177,7 +198,7 @@ def register(app, ctx: dict) -> None:
     @app.get("/api/state")
     def state_(s=Depends(session)):
         w = m.week()
-        return {"mode": "sim" if sim is not None else "live", "now": m.nows(), "speed": state["speed"],
+        return {"mode": "sim" if sim is not None else "live", "now": m.nows(), "speed": state["speed"], "boost": state["boost"] if state["speed"] > 1 else 1,
                 "paused": bool(db.flag("paused")), "theme": db.flag("theme") or "light", "market": rt.settings.market_name, "crop": rt.settings.crop,
                 "currency": rt.settings.currency, "profile": rt.settings.profile, "week": w["label"], "phase": w["phase"], "timezone": rt.settings.timezone, "needs_plan": needs_plan(), "next": next_step(),
                 "tasks": db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'"),

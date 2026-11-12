@@ -2,7 +2,7 @@
 # Run from the repository root:  pyinstaller packaging/dure.spec
 from PyInstaller.utils.hooks import collect_all, collect_data_files
 
-datas = collect_data_files("dure", includes=["web/static/*", "ai/*.json", "ai/samples/*.jpg", "icon.png"])
+datas = collect_data_files("dure", includes=["web/static/*", "web/katex-LICENSE.txt", "ai/*.json", "ai/samples/*.jpg", "ai/samples/bank/*", "icon.png", "weather_ermera.json"])
 binaries, hiddenimports = [], ["dure.brain", "dure.ai.planner", "dure.web.xlsx", "uvicorn.logging", "uvicorn.loops.auto", "uvicorn.protocols.http.auto",
                                "uvicorn.lifespan.on", "clr", "webview.platforms.winforms",
                                "webview.platforms.edgechromium"]

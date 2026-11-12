@@ -192,8 +192,9 @@ class Simulator:
         t, r = p.traits, p.rng
         mult = {"A": 1.12, "B": 1.0, "C": 0.76, "any": 0.95}
         parts = []
+        need = t["need"] * r.uniform(0.75, 1.2)          # a buyer's order moves a little from cycle to cycle
         for g, share in t["want"].items():
-            kg = int(round(t["need"] * share / 100) * 100)
+            kg = max(100, int(round(need * share / 100) * 100))
             price = round(self.ref * mult[g] * t["aggr"] * r.uniform(1.0, 1.06), 2)
             unit = f"{kg}kg" if self.coffee else f"{kg / 1000:g}t"
             name = "any grade" if g == "any" else f"grade {g}"
@@ -214,10 +215,13 @@ class Simulator:
         if w["phase"] == "intake" and t["declares"] and ("demand", w["id"]) not in done and \
                 not m.db.val("SELECT 1 FROM demand WHERE week_id=? AND buyer_id=?", (w["id"], p.pid)):
             done.add(("demand", w["id"]))
+            close = m.times(w)["intake_close"]
+            room = max(90, int((close - self.clock.now()).total_seconds() // 60) - 120)
+            later = int(r.triangular(60, room, 60 + 0.3 * (room - 60)))   # buyers answer over hours and days, not at once
             if r.random() < 0.15 and m.db.val("SELECT 1 FROM demand WHERE buyer_id=? AND week_id<?", (p.pid, w["id"])):
-                self.say(p, "same as last week", r.randint(30, 600))
+                self.say(p, "same as last week", later)
             else:
-                self.say(p, self.demand_text(p), r.randint(30, 900))
+                self.say(p, self.demand_text(p), later)
             return
         au = m.db.one("SELECT * FROM auctions WHERE status IN ('round1','round2') ORDER BY id DESC LIMIT 1")
         if au:
@@ -256,9 +260,12 @@ class Simulator:
                     continue
                 self.say(p, txt, r.randint(1, max(1, min(120, room))))
                 return
-        waiting = m.db.val(
-                "SELECT GROUP_CONCAT(a.id) FROM allocations a JOIN auctions u ON u.id=a.auction_id WHERE a.buyer_id=? "
+        rows = m.db.q(
+                "SELECT a.id, a.book, u.result FROM allocations a JOIN auctions u ON u.id=a.auction_id WHERE a.buyer_id=? "
                 "AND a.confirmed=0 AND a.dropped=0 AND u.status='confirm'", (p.pid,))
+        # only wins the buyer has been told about: a product held for the Operator (below the reserve) is not announced yet
+        waiting = ",".join(str(x["id"]) for x in rows
+                           if not ((json.loads(x["result"] or "{}").get(x["book"]) or {}).get("held")))
         if t["confirms"] and waiting and ("ok", waiting) not in done:
             done.add(("ok", waiting))
             self.say(p, r.choice(["ok", "OK confirmed", "yes, confirmed", "ok thanks"]), r.randint(2, 25))
@@ -314,6 +321,8 @@ class Simulator:
             self.say(p, m.participant(p.pid)["pickup_point"] or "Letefoho church", r.randint(1, 30)); return
         if ask == "confirm":
             self.say(p, r.choice(self.CONFIRM), r.randint(1, 25)); return
+        if ask == "withdraw":                      # Dure asked to confirm taking the coffee out
+            self.say(p, r.choice(["yes", "yes take it out", "YES"]), r.randint(2, 40)); return
         lots = m.db.q("SELECT id, code, status, offered_price, kg, prelim_grade FROM lots WHERE farmer_id=? ORDER BY id DESC LIMIT 6",
                       (p.pid,))
         for l in lots:
@@ -332,17 +341,39 @@ class Simulator:
             done.add(("cash", now.date()))
             self.say(p, "received, thank you" if r.random() < 0.95 else "I did not get the money", r.randint(10, 120)); return
         w = m.week()
+        # coffee that did not sell last time and was carried into this pool: a real farmer does something about it
+        if w["phase"] == "intake":
+            opened = m.times(w)["intake_open"]
+            for l in lots:
+                if l["status"] != "offered" or ("carried", l["id"], w["id"]) in done:
+                    continue
+                created = m.db.val("SELECT created_at FROM lots WHERE id=?", (l["id"],))
+                if not created or parse(created) >= opened:
+                    continue
+                done.add(("carried", l["id"], w["id"]))
+                x = r.random()
+                if t["ask"] and x < 0.45:
+                    t["ask"] = round(t["ask"] * r.uniform(0.9, 0.95), 2)
+                    self.say(p, r.choice([f"lower my minimum to {t['ask']:.2f} for {l['code']}",
+                                          f"{l['code']} ok to sell at {t['ask']:.2f} now"]), r.randint(30, 600))
+                elif x < 0.7:
+                    self.say(p, r.choice([f"please take {l['code']} out, I will sell to the trader",
+                                          f"cancel {l['code']}, I need the money now"]), r.randint(30, 900))
+                else:
+                    self.say(p, r.choice(["why did nobody buy my coffee last week?", f"is {l['code']} still in the pool?",
+                                          "will my coffee sell this time?"]), r.randint(30, 900))
+                return
         has_open = any(l["status"] in ("offered", "unsold", "in_auction", "priced") for l in lots)
         if w["phase"] == "intake" and t["sells"] and ("offer", w["id"]) not in done and not has_open:
             done.add(("offer", w["id"]))
             close = m.times(w)["intake_close"]
             room = max(30, int((close - now).total_seconds() // 60) - 120)
-            if r.random() < 0.85:
-                self.say(p, self.offer_text(p), r.randint(20, room))
+            if r.random() < 0.85:     # offers trickle in over the window: a few at once, most over the next day or two
+                self.say(p, self.offer_text(p), int(r.triangular(30, room, 30 + 0.35 * (room - 30))) if self.coffee else r.randint(20, room))
             return
         # now and then, a question (most about their own coffee), small talk, or a complaint
         per_step = self.step_minutes / (24 * 60)
-        if r.random() < 0.06 * per_step and 7 <= now.hour <= 20:
+        if r.random() < 0.2 * per_step and 7 <= now.hour <= 20:     # about one question a farmer every five days
             stt = lots[0]["status"] if lots else None
             pool = self.QUESTIONS.get(stt) if stt in self.QUESTIONS and r.random() < 0.6 else self.QUESTIONS["any"]
             self.say(p, r.choice(pool), r.randint(1, 30))
@@ -491,7 +522,14 @@ class Simulator:
                     self.events.append(f"{now:%a %H:%M} operator allowed a buyer credit")
                 continue
             if now - parse(a["created_at"]) >= timedelta(minutes=30):
-                approve = a["action"] != "accept_below_reserve" or self.rng.random() < 0.5
+                approve = True
+                if a["action"] == "accept_below_reserve":
+                    # like a real operator: a price a little under the reserve is taken, a much lower one is refused
+                    # and the coffee waits for the next auction (a coin flip here made supply swing week to week)
+                    pa = json.loads(a["params"])
+                    au = self.rt.db.one("SELECT result FROM auctions WHERE id=?", (pa["auction_id"],))
+                    r = (json.loads(au["result"] or "{}") if au else {}).get(pa["book"]) or {}
+                    approve = bool(r.get("price") and r.get("reserve") and r["price"] >= 0.94 * r["reserve"])
                 op.resolve(a["id"], approve, "operator (simulated)")
                 self.events.append(f"{now:%a %H:%M} operator {'approved' if approve else 'rejected'} {a['action']}")
         # a truck job nobody took: the operator phones the big-truck driver and assigns it (as on the Deals page)
@@ -521,15 +559,15 @@ class Simulator:
             for inv in ledger.invoices(self.m, au["id"]):
                 if inv["balance"] <= 0.01:
                     continue
-                late = random.Random(f"{self.seed}:{au['id']}:{inv['buyer_id']}").random() < self.LATE_PAYER
+                late = self.coffee and random.Random(f"{self.seed}:{au['id']}:{inv['buyer_id']}").random() < self.LATE_PAYER
                 if late and db.flag(f"reminded:{au['id']}:{inv['buyer_id']}"):
                     chance = 0.5                                  # the reminder works
                 elif late:
                     credit = db.val("SELECT 1 FROM approvals WHERE action='buyer_not_prepaid' AND status='approved' AND params=?",
                                     (json.dumps({"auction_id": au["id"], "buyer_id": inv["buyer_id"]}, sort_keys=True),))
-                    chance = 0.05 if credit else 0.0
+                    chance = 0.05 if credit else 0.01        # pays in the end, but late, unless reminded
                 else:
-                    chance = 0.6
+                    chance = 0.6 if self.coffee else 0.25
                 if self.rng.random() < chance:
                     ledger.record_receipt(self.m, au["id"], inv["buyer_id"], inv["balance"], "bank transfer (simulated)")
 

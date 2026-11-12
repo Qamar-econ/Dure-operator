@@ -225,26 +225,26 @@ async function loadState() {
   // clock and simulation speed: market time runs at a multiple of real time; the clock only ever moves forward
   const clock = $("clock");
   // speed, as in the website demo: slower · play/pause · faster, and the current multiple of real time
-  const SP = [1, 60, 360, 1440], cur = ST.mode === "sim" ? ST.speed : 0;
+  const SP = [1, 60, 120, 240, 480], cur = ST.mode === "sim" ? ST.speed : 0;
   if (cur) CLK.last = cur;
   const setSp = (v) => act(() => api("/api/sim/speed", { multiplier: v }));
   const i = Math.max(0, SP.indexOf(cur || CLK.last || 60));
-  const spdTip = { 1: "real time", 60: "1 real minute = 1 market hour", 360: "1 real minute = 6 market hours", 1440: "1 real minute = 1 market day" };
+  const spdTip = { 1: "real time", 60: "1 real minute = 60 market minutes", 120: "1 real minute = 120 market minutes", 240: "1 real minute = 240 market minutes", 480: "1 real minute = 480 market minutes: a 3-day cycle in 9 minutes" };
   {
-    const srv = dt(ST.now).getTime(), sp = cur;
+    const srv = dt(ST.now).getTime(), sp = cur * (cur > 1 ? (ST.boost || 1) : 1);
     if (!CLK.shown || srv > CLK.shown || sp !== CLK.speed) { CLK.base = Math.max(srv, CLK.shown || 0); CLK.at = performance.now(); }
     CLK.server = srv; CLK.speed = sp;
   }
   clock.classList.toggle("running", CLK.speed > 0);
   clock.replaceChildren(...[el("span", { class: "pulse", "aria-hidden": "true" }),
-    el("span", { class: "t", id: "clockt", title: ST.mode === "sim" ? "simulated market time" : "market time" }, clockText(new Date(CLK.base))),
+    el("span", { class: "t", id: "clockt", title: ST.mode === "sim" ? "simulated market time" : "market time" }, clockText(new Date(Math.max(CLK.base, CLK.shown)))),
     ST.next ? el("span", { class: "nx", title: `${ST.next.what}: ${dayhm(ST.next.at)}` }, (() => { const u = until(ST.next.at); return u === "now" ? `${ST.next.what} now` : `${ST.next.what} in ${u}`; })()) : null,
     ST.mode === "sim" ? el("div", { class: "spd", role: "group", "aria-label": "simulation speed" },
       el("button", { title: "slower", "aria-label": "slower", disabled: cur && i === 0 ? true : null, onclick: () => setSp(SP[Math.max(0, i - 1)]) }, "‹"),
       el("button", { class: "pp" + (cur ? " on" : ""), title: cur ? "pause" : "play", "aria-label": cur ? "pause" : "play",
         onclick: () => setSp(cur ? 0 : (CLK.last || 60)) }, cur ? "❚❚" : "▶"),
       el("button", { title: "faster", "aria-label": "faster", disabled: cur && i === SP.length - 1 ? true : null, onclick: () => setSp(SP[Math.min(SP.length - 1, cur ? i + 1 : i)]) }, "›"),
-      el("span", { class: "lbl", title: spdTip[cur || CLK.last || 60] }, cur ? `×${cur}` : "paused")) : el("span", { class: "tag good" }, "live")].filter(Boolean));
+      el("span", { class: "lbl", title: spdTip[cur || CLK.last || 60] }, cur ? (cur === 1 ? "real time" : `1 min = ${cur} min` + (ST.boost > 1 ? ` · quiet hours ×${ST.boost}` : "")) : "paused")) : el("span", { class: "tag good" }, "live")].filter(Boolean));
   const b = [];
   if (ST.paused) b.push(el("div", { class: "banner paused" }, "The market is paused. No automatic decisions are made until you resume it."));
   if (ST.critical && ROUTE[0] !== "overview") b.push(el("div", { class: "banner crit" }, `${ST.critical} problem(s) need attention now.`,
@@ -258,12 +258,30 @@ const CLK = { base: 0, at: 0, speed: 0, shown: 0, server: 0 };
 function clockText(d) { return d ? `${DAYS[(d.getDay() + 6) % 7]} ${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })} ${d.toTimeString().slice(0, 5)}` : ""; }
 setInterval(() => {
   if (!CLK.base) return;
-  const step = CLK.speed <= 120 ? 60000 : CLK.speed <= 720 ? 300000 : 900000;
+  const step = CLK.speed <= 60 ? 60000 : CLK.speed <= 480 ? 300000 : 900000;
   const ahead = CLK.speed ? (performance.now() - CLK.at) * CLK.speed : 0;
   const t = Math.max(CLK.shown, Math.min(CLK.base + ahead, CLK.server + step));
   CLK.shown = t;
   const e = document.getElementById("clockt"); if (e) e.textContent = clockText(new Date(t));
 }, 250);
+// Scroll positions of the scrolling boxes inside the page (tables, the message feed, the calendar), keyed by their
+// class and order, so the page can be rebuilt with fresh numbers without throwing the reader back to the top.
+function innerScroll(saved) {
+  const boxes = [...$("main").querySelectorAll("*")].filter(e => e.scrollHeight > e.clientHeight + 2 || e.scrollWidth > e.clientWidth + 2);
+  const seen = {};
+  const keyOf = (e) => { const k = e.tagName + "." + [...e.classList].sort().join("."); seen[k] = (seen[k] || 0) + 1; return k + "#" + seen[k]; };
+  if (!saved) {
+    const out = {};
+    for (const e of boxes) { const k = keyOf(e); if (e.scrollTop || e.scrollLeft) out[k] = [e.scrollTop, e.scrollLeft, e.scrollHeight]; }
+    return out;
+  }
+  for (const e of boxes) {
+    const k = keyOf(e), v = saved[k];
+    if (!v) continue;
+    e.scrollTop = v[0] + (e.classList.contains("feed-list") ? Math.max(0, e.scrollHeight - v[2]) : 0);   // newest-first lists grow at the top
+    e.scrollLeft = v[1];
+  }
+}
 let rendering = false;
 async function render(fresh) {
   if (rendering) return; rendering = true;
@@ -271,10 +289,12 @@ async function render(fresh) {
     await loadState();
     const page = PAGES[ROUTE[0]] || PAGES.overview;
     const y = window.scrollY;
+    const kept = fresh ? null : innerScroll();       // a refresh keeps every inner list where the reader left it
     const content = await page(ROUTE.slice(1));
     $("main").replaceChildren(el("div", { class: "page" }, content));
     requestAnimationFrame(syncWx);
-    if (!fresh) window.scrollTo(0, y); else window.scrollTo(0, 0);
+    if (!fresh) { window.scrollTo(0, y); innerScroll(kept); } else window.scrollTo(0, 0);
+    if (typeof feedDot === "function") feedDot();
   } catch (e) { if (!String(e.message).includes("sign in")) toast(e.message, true); }
   finally { rendering = false; }
 }

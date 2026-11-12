@@ -150,12 +150,12 @@ const KCOL = { pool: "k-pool", survey: "k-survey", plan: "k-plan", auction: "k-a
   truck: "k-truck", pickup: "k-pickup", pay: "k-pay", express: "k-express" };
 function gcal(cal, o = {}) {
   const start = dt(cal.start).getTime(), now = dt(cal.now).getTime();
-  const today = Math.floor((now - start) / DAY);
+  const today = Math.floor((now - start) / DAY), N = cal.days.length;
   const multi = [], timed = [];
   for (const b of cal.blocks) {
     const s = tOf(b.start), e = tOf(b.end);
     const ds = Math.floor((s - start) / DAY), de = Math.floor((e - 1 - start) / DAY);
-    (de > ds ? multi : timed).push({ ...b, s, e, ds: Math.max(0, ds), de: Math.min(6, de) });
+    (de > ds ? multi : timed).push({ ...b, s, e, ds: Math.max(0, ds), de: Math.min(N - 1, de) });
   }
   // the hours shown stretch to fit any step outside the usual day (a night-time quick sale)
   const hrs = timed.map(b => [(b.s - (start + b.ds * DAY)) / HOUR, (b.e - (start + b.ds * DAY)) / HOUR]);
@@ -170,7 +170,8 @@ function gcal(cal, o = {}) {
   }
   const head = el("div", { class: "gc-head" }, el("div", { class: "gc-gut" }),
     cal.days.map((d, i) => { const dd = dt(d.date); return el("div", { class: "gc-dh" + (i === today ? " today" : "") },
-      el("span", { class: "dw" }, DAYS[i]), el("span", { class: "dn" }, dd.getDate())); }));
+      el("span", { class: "dw" }, DAYS[(dd.getDay() + 6) % 7] + (cal.rolling && (i === 0 || dd.getDate() === 1) ? " " + dd.toLocaleString("en-GB", { month: "short" }) : "")),
+      el("span", { class: "dn" }, dd.getDate())); }));
   const lane = el("div", { class: "gc-lane", style: `grid-template-rows: repeat(${Math.max(1, rows.length)}, 22px)` }, el("div", { class: "gc-gut small muted" }, ""),
     multi.map(b => el("button", { class: "gc-bar " + (KCOL[b.kind] || "") + (b.e <= now ? " past" : b.s <= now ? " now" : ""),
       style: `grid-column: ${b.ds + 2} / ${b.de + 3}; grid-row: ${b.row + 1}`, onclick: (e) => gcPop(e, b, cal) },
@@ -179,7 +180,7 @@ function gcal(cal, o = {}) {
   const gutter = el("div", { class: "gc-gut gc-times", style: `height:${H}px` },
     Array.from({ length: h1 - h0 }, (_, k) => { const every = hpx < 11 ? 3 : hpx < 15 ? 2 : 1;
       return k && (h0 + k) % every === 0 ? el("span", { style: `top:${k * hpx - 6}px` }, `${String(h0 + k).padStart(2, "0")}:00`) : null; }).filter(Boolean));
-  const cols = Array.from({ length: 7 }, (_, i) => {
+  const cols = Array.from({ length: N }, (_, i) => {
     const c = el("div", { class: "gc-col" + (i === today ? " today" : i < today ? " past" : ""), style: `height:${H}px` });
     for (let k = 1; k < h1 - h0; k++) c.append(el("i", { class: "hr", style: `top:${k * hpx}px` }));
     const evs = timed.filter(b => b.ds === i).sort((a, b) => a.s - b.s);
@@ -198,7 +199,11 @@ function gcal(cal, o = {}) {
     return c;
   });
   const body = el("div", { class: "gc-body" + (o.compact ? " compact" : "") }, gutter, cols);
-  return el("div", { class: "gcal" }, head, lane, body);
+  if (N === 7) return el("div", { class: "gcal" }, head, lane, body);
+  // longer strips scroll sideways, seven days at a time in view; the hours stay pinned on the left
+  const inner = el("div", { class: "gc-inner", style: `--n:${N}` }, head, lane, body);
+  const wrap = el("div", { class: "gcal roll" }, inner);
+  return wrap;
 }
 function gcUrl(b, cal) {
   const f = (s) => { const d = dt(s); const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}T${p(d.getHours())}${p(d.getMinutes())}00`; };
@@ -223,9 +228,20 @@ function gcPop(e, b, cal) {
 }
 
 // ------------------------------------------------------------------ Overview: today on one screen
+// the newest message the operator has seen at the top of Live messages; newer ones while scrolled down show a red dot
+const FEED = { seen: 0 };
+function feedDot() {
+  const list = document.querySelector(".feed-list"), dot = document.querySelector(".newdot");
+  if (!list || !dot) return;
+  const top = +list.dataset.top || 0;
+  if (list.scrollTop < 4) { FEED.seen = Math.max(FEED.seen, top); dot.hidden = true; }
+  else dot.hidden = !(top > FEED.seen);
+}
 function feedRow(m) {
   const who = m.name || fmtPhone(m.phone);
-  return el("div", { class: "feed-row " + m.direction },
+  return el("div", { class: "feed-row " + m.direction + (m.pid ? " click" : ""), role: m.pid ? "button" : null, tabindex: m.pid ? "0" : null,
+      title: m.pid ? "Open the conversation" : null, onclick: m.pid ? () => openPerson(m.pid) : null,
+      onkeydown: m.pid ? (e) => { if (e.key === "Enter") openPerson(m.pid); } : null },
     el("div", { class: "fh" }, el("b", {}, m.direction === "in" ? who : "Dure → " + who), el("span", { class: "muted" }, hm(m.created_at))),
     m.media ? el("img", { class: "thumb", src: "/api/photos/" + m.media, alt: "photo the farmer sent", loading: "lazy" }) : null,
     el("div", { class: "fx" }, m.text.length > 150 ? m.text.slice(0, 150) + "…" : m.text),
@@ -479,9 +495,10 @@ const PAGES_overview = async function () {
   const a0 = ser.this.length ? tOf(ser.this[0].t) : 0;
   const lastShift = ser.last.length ? a0 - tOf(ser.last[0].t) : 0;
   const offered = el("section", { class: "card" },
-    el("div", { class: "ch" }, el("h3", {}, "Coffee offered this week"), el("span", { class: "muted small" }, "kg, as offers came in · dashed: last week")),
-    tvChart({ series: [{ name: "this week", color: ACCENT, area: true, step: true, pts: ser.this.map(p => ({ t: tOf(p.t), v: p.kg })) },
-      { name: "last week", color: MUTED, dash: true, step: true, pts: ser.last.map(p => ({ t: tOf(p.t) + lastShift, v: p.kg })) }],
+    el("div", { class: "ch" }, el("h3", {}, "Coffee offered this cycle"), el("span", { class: "muted small" },
+      "new offers · dashed: last cycle" + (ser.carried ? ` · +${ser.carried.toLocaleString("en")} kg carried over` : ""))),
+    tvChart({ series: [{ name: "this cycle", color: ACCENT, area: true, step: true, pts: ser.this.map(p => ({ t: tOf(p.t), v: p.kg })) },
+      { name: "last cycle", color: MUTED, dash: true, step: true, pts: ser.last.map(p => ({ t: tOf(p.t) + lastShift, v: p.kg })) }],
       fmt: (v) => compact(Math.max(0, v)) + " kg", zero: true, w: Math.max(440, Math.round((window.innerWidth - 470) * 0.55)), h: 220, t0: a0, t1: a0 + 7 * DAY,
       marks: [{ t: tOf(o.now), label: "now", kind: "now" }], empty: "Offers will appear here as they come in." }));
   const pool = el("section", { class: "card" },
@@ -490,7 +507,7 @@ const PAGES_overview = async function () {
     el("div", { class: "legend small" }, el("span", {}, el("i", { class: "sw off" }), "offered"), el("span", {}, el("i", { class: "sw ask" }), "asked for"),
       el("span", { class: "muted" }, "Price: Dure's baseline, the auction decides")));
   const week = el("section", { class: "card wk" },
-    el("div", { class: "ch" }, el("h3", {}, `This week · ${o.week}`),
+    el("div", { class: "ch" }, el("h3", {}, `Calendar · ${o.week}`),
       el("div", { class: "row" }, el("a", { class: "btn small", href: "/api/calendar.ics", download: `dure-${o.week}.ics` }, "Export .ics"))),
     gcal(o.calendar, { compact: true, h0: 6, h1: 21, hpx: 13, fit: true }));
   const alerts = el("section", { class: "card alerts", id: "alerts" },
@@ -500,9 +517,14 @@ const PAGES_overview = async function () {
     o.problems.length ? el("div", { class: "stack probs" }, o.problems.map(a => el("div", { class: "alert " + a.level }, el("span", { class: "muted small" }, dayhm(a.created_at) + " "), a.text)),
       el("button", { class: "ghost small", onclick: () => act(() => api("/api/alerts/seen", {}), "Marked as seen") }, "Mark as seen")) : null,
     !o.tasks.length && !o.problems.length ? el("div", { class: "empty-rail" }, "Nothing waits for you. Dure puts decisions that need a person here.") : null);
+  const top = o.feed.length ? o.feed[0].id : 0;
+  const list = el("div", { class: "feed-list", "data-top": top }, o.feed.map(feedRow));
+  const dot = el("button", { class: "newdot", hidden: true, title: "New messages above", "aria-label": "New messages: go to the newest",
+    onclick: () => list.scrollTo({ top: 0, behavior: "smooth" }) }, "New");
+  list.addEventListener("scroll", () => { if (list.scrollTop < 4) { FEED.seen = Math.max(FEED.seen, top); dot.hidden = true; } });
   const feed = el("section", { class: "card feed" },
-    el("div", { class: "ch" }, el("h3", {}, "Live messages"), el("span", { class: "muted small" }, "newest first")),
-    el("div", { class: "feed-list" }, o.feed.map(feedRow)));
+    el("div", { class: "ch" }, el("h3", {}, "Live messages", dot), el("span", { class: "muted small", title: "Tap a message to open the conversation" }, "newest first")),
+    list);
   return el("div", { class: "ov" }, brief, el("div", { class: "ov-main" }, el("div", { class: "ov-l" }, el("div", { class: "ov-row" }, ...stageCards(o, offered, pool)), week),
     el("div", { class: "ov-r" }, alerts, feed)));
 };

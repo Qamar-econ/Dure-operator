@@ -195,10 +195,25 @@ def _blocks(m, w) -> list[dict]:
     return blocks
 
 
-def calendar(m) -> dict:
+def calendar(m, rolling: bool = False, days: int = 14) -> dict:
     """The current Monday-to-Sunday strip with the steps of every cycle that falls in it, plus where 'now' is.
-    With planning on, the strip is the calendar week of now (cycles can be longer or start any day)."""
+    With planning on, the strip is the calendar week of now (cycles can be longer or start any day).
+    rolling: a strip that moves with time instead, starting yesterday (so today is the second column) and running
+    `days` days ahead, for the Overview, where the next steps must always be in view."""
     w = m.week()
+    if rolling:
+        a = m.now.replace(hour=0, minute=0) - timedelta(days=1)
+        end = a + timedelta(days=days)
+        blocks = []
+        rows = m.db.q("SELECT * FROM weeks WHERE phase NOT IN ('cancelled','draft','idle') ORDER BY anchor")
+        many = len({r["id"] for r in rows if any(b["end"] > a and b["start"] < end for b in _blocks(m, r))}) > 1
+        for r in rows:
+            for b in _blocks(m, r):
+                if b["end"] > a and b["start"] < end:
+                    blocks.append({**b, "label": (f"{r['label']}: " if many else "") + b["label"], "planned": r["phase"] == "planned"})
+        out = [{"date": iso(a + timedelta(days=i)), "name": (a + timedelta(days=i)).strftime("%a %d %b")} for i in range(days)]
+        return {"week": w["label"], "phase": w["phase"], "start": iso(a), "end": iso(end), "now": m.nows(), "rolling": True,
+                "days": out, "blocks": [{**b, "start": iso(b["start"]), "end": iso(b["end"])} for b in blocks]}
     if m.planning():
         from ..clock import week_anchor
         a = week_anchor(m.now)
