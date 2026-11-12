@@ -64,7 +64,7 @@ class Runtime:
         return isinstance(self.clock, SimClock)
 
 
-KNOWN_MODELS = json.loads((Path(__file__).parent / "ai" / "known_models.json").read_text())
+KNOWN_MODELS = json.loads((Path(__file__).parent / "ai" / "known_models.json").read_text(encoding="utf-8"))
 
 
 def model_dirs() -> list[Path]:

@@ -48,7 +48,7 @@ class IntentModel:
     def __init__(self, path: Path = MODEL):
         self.available = False
         try:
-            j = json.loads(path.read_text())
+            j = json.loads(path.read_text(encoding="utf-8"))
             dec = lambda s: np.frombuffer(base64.b64decode(s), dtype=np.int8).astype(np.float32)
             self.B, self.D, self.labels = j["B"], j["D"], j["labels"]
             self.E = dec(j["E"]).reshape(self.B, self.D) * j["es"]

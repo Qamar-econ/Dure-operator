@@ -172,10 +172,10 @@ def test_csv_export_neutralises_formulas(tmp_path):
 
 
 def test_dashboard_never_renders_html_from_data():
-    js = (STATIC / "app.js").read_text()
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "innerHTML" not in js and "outerHTML" not in js and "insertAdjacentHTML" not in js
     assert "eval(" not in js and "new Function" not in js and "document.write" not in js
-    html = (STATIC / "index.html").read_text()
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
     assert "<script>" not in html and "onclick=" not in html     # no inline code: CSP forbids it
 
 

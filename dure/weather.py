@@ -69,7 +69,7 @@ def climate() -> dict:
     if CLIMATE is None:
         import json
         from pathlib import Path
-        CLIMATE = json.loads((Path(__file__).with_name("weather_ermera.json")).read_text())
+        CLIMATE = json.loads((Path(__file__).with_name("weather_ermera.json")).read_text(encoding="utf-8"))
     return CLIMATE
 
 

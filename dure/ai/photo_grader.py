@@ -52,7 +52,7 @@ class PhotoGrader:
             o = ort.SessionOptions()
             o.intra_op_num_threads = threads
             self._sess = ort.InferenceSession(str(p), o, providers=["CPUExecutionProvider"])
-            h = json.loads(HEAD_FILE.read_text())
+            h = json.loads(HEAD_FILE.read_text(encoding="utf-8"))
             assert h["classes"] == CLASSES
             self._kind, self._grade = h["kind"], h["grade"]
             self.available = True

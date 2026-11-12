@@ -133,7 +133,7 @@ def setup_code(data_dir: Path) -> str:
     if not f.exists():
         f.write_text(new_token(18))
         restrict_file(f)
-    return f.read_text().strip()
+    return f.read_text(encoding="utf-8").strip()
 
 
 class Reauth(BaseModel):
@@ -606,7 +606,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
         audit(s["username"], "ai_mode", body.model_dump())
         return {"ok": True}
 
-    KNOWN = json.loads((Path(__file__).parents[1] / "ai" / "known_models.json").read_text())
+    KNOWN = json.loads((Path(__file__).parents[1] / "ai" / "known_models.json").read_text(encoding="utf-8"))
     models_dir = data_dir / "models"
     models_dir.mkdir(exist_ok=True)
 

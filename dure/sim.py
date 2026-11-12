@@ -110,7 +110,7 @@ class Simulator:
         self.truth: dict[str, dict] = {}   # lot code -> real quality
         self.step_minutes = 15
         try:
-            self.bank = json.loads((BANK / "bank.json").read_text())["photos"]
+            self.bank = json.loads((BANK / "bank.json").read_text(encoding="utf-8"))["photos"]
         except (OSError, ValueError, KeyError):
             self.bank = []
         self.bank_owner: dict[str, int] = {}

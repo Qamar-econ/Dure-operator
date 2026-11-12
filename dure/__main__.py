@@ -180,7 +180,7 @@ def ask_running_to_show(data_dir: Path, port: int) -> bool:
     """One Dure at a time: a second launch asks the running Dure to show its window, then exits."""
     import json, urllib.request
     try:
-        info = json.loads((data_dir / "instance.json").read_text())
+        info = json.loads((data_dir / "instance.json").read_text(encoding="utf-8"))
         if info.get("port") != port:
             return False
         req = urllib.request.Request(f"http://{HOST}:{port}/api/window/show", data=b"{}", method="POST",
@@ -315,7 +315,7 @@ def main() -> None:
             return                        # the running Dure came to the front; nothing else to do
         code_file = live_dir / "setup-code.txt"
         if code_file.exists():
-            url += f"?setup={code_file.read_text().strip()}"
+            url += f"?setup={code_file.read_text(encoding="utf-8").strip()}"
         print(f"Dure is already running at {url}")
         if a.no_window or not open_window(url, a.data_dir / "window-error.txt"):
             webbrowser.open(url)
@@ -387,7 +387,7 @@ def main() -> None:
 
     from .hub import Hub
     mode_file = a.data_dir / "mode.txt"
-    start_mode = "sim" if a.demo else (mode_file.read_text().strip() if mode_file.exists() else "live")
+    start_mode = "sim" if a.demo else (mode_file.read_text(encoding="utf-8").strip() if mode_file.exists() else "live")
     if not rt.db.val("SELECT COUNT(*) FROM users"):
         start_mode = "live"               # the first account is made on the live market
     app = Hub(a.port, live_app, rt, make_sim, make_sim_app, start_mode=start_mode, mode_file=mode_file)

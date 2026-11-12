@@ -200,7 +200,7 @@ class Settings:
         """Settings from path; a new market (no file yet) starts from `profile`."""
         s = cls.for_profile(profile)
         if path.exists():
-            raw = json.loads(path.read_text())
+            raw = json.loads(path.read_text(encoding="utf-8"))
             if raw.get("profile") in PROFILES:
                 s = cls.for_profile(raw["profile"])
             for section, klass in (("schedule", Schedule), ("grades", Grades),
@@ -221,6 +221,6 @@ class Settings:
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(self.to_json())
+        path.write_text(self.to_json(), encoding="utf-8")
         from .security import restrict_file      # holds phone relay tokens
         restrict_file(path)
