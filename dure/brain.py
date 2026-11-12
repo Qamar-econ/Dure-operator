@@ -68,7 +68,7 @@ class Brain:
             score -= 1; reasons.append(f"learned from only {pl.n_deals} deals")
         for book, st in (plan.get("start") or {}).items():
             ai = st.get("ai") or {}
-            name = book.replace("grade-", "grade ").replace("contract-", "standing orders, grade ").replace("blended", "mixed lot")
+            name = book.replace("grade-", "grade ").replace("contract-", "fixed buyers, grade ").replace("blended", "mixed lot")
             if ai and ai.get("bidders", 9) < 1.5:
                 score -= 1; reasons.append(f"{name}: about {ai['bidders']:g} bidder expected, so little competition")
             if ai and st.get("kg") and ai.get("sold_kg") is not None and ai["sold_kg"] < 0.6 * st["kg"]:

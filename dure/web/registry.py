@@ -109,16 +109,16 @@ def _so_kpi(rows: list[dict]) -> dict:
             if spot:
                 gaps.append((r["product"][-1], r["pool_price"] / spot["pool_price"] - 1))
     if not gaps:
-        return {"label": "Standing-order premium", "value": "-", "foot": "no standing order filled"}
+        return {"label": "Fixed-order premium", "value": "-", "foot": "no fixed order filled"}
     avg = sum(g for _, g in gaps) / len(gaps)
-    return {"label": "Standing-order premium", "value": f"{avg * 100:+.1f}%",
+    return {"label": "Fixed-order premium", "value": f"{avg * 100:+.1f}%",
             "foot": "vs the open pool, " + ", ".join(f"grade {g} {v * 100:+.1f}%" for g, v in gaps)}
 
 
 def product_name(book: str) -> str:
     """'grade-A' -> 'grade A', 'contract-B' -> 'standing orders B', 'blended' -> 'mixed lot'."""
     if book.startswith("contract-"):
-        return "standing orders " + book[-1]
+        return "fixed buyers " + book[-1]
     return book.replace("grade-", "grade ").replace("blended", "mixed lot")
 
 

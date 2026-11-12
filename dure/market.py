@@ -1417,7 +1417,7 @@ class Market:
         if book.startswith("grade-"):
             return f"grade {book.split('-')[1]} {self.s.crop}"
         if book.startswith("contract-"):
-            return f"grade {book.split('-')[1]} {self.s.crop} on standing order"
+            return f"grade {book.split('-')[1]} {self.s.crop} for fixed buyers"
         return f"mixed-grade {self.s.crop}"
 
     def sale_words(self, au: dict) -> str:
@@ -1500,7 +1500,7 @@ class Market:
                         (buyer_id, grade, kg, premium, "proposed", self.nows(), (note or "")[:200]))
         self.operator.request_approval(
             "approve_standing_order", {"order_id": oid},
-            f"{b['name']} wants a standing order: {kg:,.0f} kg of grade {grade} {self.s.crop} every cycle at Dure's fair "
+            f"{b['name']} wants a fixed order: {kg:,.0f} kg of grade {grade} {self.s.crop} every cycle at Dure's fair "
             f"price +{premium * 100:.0f}%. Approve to start it from the next deal; it is filled first by farmers with a "
             f"reputation of {self.s.guardrails.premium_reputation:.0f}+, with {self.s.guardrails.newcomer_share * 100:.0f}% "
             f"kept for farmers new to Dure.", "rules")
@@ -1513,11 +1513,11 @@ class Market:
         self.db.x("UPDATE standing_orders SET status=?, approved_by=? WHERE id=?",
                   ("active" if active else "ended", by[:40], oid))
         if active:
-            self.send_to(o["buyer_id"], f"Your standing order is on: {o['kg']:,.0f} kg of grade {o['grade']} {self.s.crop} "
+            self.send_to(o["buyer_id"], f"Your fixed order is on: {o['kg']:,.0f} kg of grade {o['grade']} {self.s.crop} "
                                         f"every cycle at Dure's fair price +{o['premium'] * 100:.0f}%. No bidding needed; "
                                         f"I'll text you the kg and price when each deal opens.")
         elif o["status"] == "active":
-            self.send_to(o["buyer_id"], f"Your standing order for grade {o['grade']} {self.s.crop} has ended. "
+            self.send_to(o["buyer_id"], f"Your fixed order for grade {o['grade']} {self.s.crop} has ended. "
                                         f"You can still bid in every auction.")
 
     def newcomer(self, farmer_id: int) -> bool:
@@ -1575,7 +1575,7 @@ class Market:
                 self.db.x("UPDATE lots SET pool='contract' WHERE id=?", (l["id"],))
             out[f"contract-{gr}"] = {"kg": cum, "supply_kg": cum, "demand_kg": want, "orders": len(ords),
                                      "newcomer_kg": cum_new, "fair": round(fair, 2),
-                                     "reason": f"{len(ords)} standing order(s) for {want:,.0f} kg; filled by reputation "
+                                     "reason": f"{len(ords)} fixed order(s) for {want:,.0f} kg; filled by reputation "
                                                f"{g.premium_reputation:.0f}+ first, {cum_new:,.0f} kg from farmers new to Dure"}
         return out
 
@@ -1664,7 +1664,7 @@ class Market:
         exg = "" if len(supply) == 1 else (" mixed" if ex == "blended" else " " + ex.split("-")[1])
         exp = f"{(starts.get(ex) or {}).get('price') or self.reference_price() or 2.85:.2f}"
         for a in self.db.q("SELECT * FROM allocations WHERE auction_id=? AND book LIKE 'contract-%' AND dropped=0", (aid,)):
-            self.send_to(a["buyer_id"], f"Your standing order this cycle: {a['kg']:,.0f} kg of grade {a['book'][-1]} "
+            self.send_to(a["buyer_id"], f"Your fixed order this cycle: {a['kg']:,.0f} kg of grade {a['book'][-1]} "
                                         f"{self.s.crop} at {money(a['price'])}/kg (Dure's fair price plus your premium). "
                                         f"Nothing to do; the farmers confirm by Friday and I'll text you the final kg.")
         if supply:

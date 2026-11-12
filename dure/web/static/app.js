@@ -870,7 +870,7 @@ function stepper(stage) {
 // ------------------------------------------------------------------ auction plan review
 // Dure proposes the products (one ring per auction), their kg and opening prices. The operator moves kg between a
 // grade product and the mixed lot (the total never changes), sets opening prices inside the allowed band, and approves.
-const BOOKNAME = (b) => b === "blended" ? "Mixed lot" : b.startsWith("contract-") ? "Grade " + b.slice(-1) + " · standing orders" : "Grade " + b.slice(-1);
+const BOOKNAME = (b) => b === "blended" ? "Mixed lot" : b.startsWith("contract-") ? "Grade " + b.slice(-1) + " · fixed buyers" : "Grade " + b.slice(-1);
 function planRing(book, mix, kgv, size = 132) {
   const c = size / 2, R = size / 2 - 6, r = R - 18, tot = Object.values(mix).reduce((a, v) => a + v, 0) || 1;
   const g = svg("svg", { viewBox: `0 0 ${size} ${size}`, width: size, height: size, class: "ring" });
@@ -880,9 +880,9 @@ function planRing(book, mix, kgv, size = 132) {
     const v = mix[k] || 0; if (!v) continue;
     const sw = v / tot * Math.PI * 2, a = a0, b = a0 + sw - (sw < Math.PI * 2 - 0.01 ? 0.03 : 0), large = b - a > Math.PI ? 1 : 0;
     const P = (t, rad) => `${c + rad * Math.cos(t)} ${c + rad * Math.sin(t)}`;
-    g.append(svg("path", { d: sw >= Math.PI * 2 - 0.01 ? `M${c} ${c - R}A${R} ${R} 0 1 1 ${c - 0.01} ${c - R}Z M${c} ${c - r}A${r} ${r} 0 1 0 ${c + 0.01} ${c - r}Z`
-      : `M${P(a, R)}A${R} ${R} 0 ${large} 1 ${P(b, R)}L${P(b, r)}A${r} ${r} 0 ${large} 0 ${P(a, r)}Z`, fill: GC[k], "fill-rule": "evenodd" },
-      svg("title", {}, `Grade ${k}: ${kg(v)} (${Math.round(v / tot * 100)}%)`)));
+    const tl = svg("title", {}, `Grade ${k}: ${kg(v)} (${Math.round(v / tot * 100)}%)`);
+    g.append(sw >= Math.PI * 2 - 0.01 ? svg("circle", { cx: c, cy: c, r: (R + r) / 2, fill: "none", stroke: GC[k], "stroke-width": R - r }, tl)
+      : svg("path", { d: `M${P(a, R)}A${R} ${R} 0 ${large} 1 ${P(b, R)}L${P(b, r)}A${r} ${r} 0 ${large} 0 ${P(a, r)}Z`, fill: GC[k] }, tl));
     a0 += sw;
   }
   g.append(svg("text", { x: c, y: c + 4, "text-anchor": "middle", "font-size": 21, "font-weight": 700, fill: INK }, compact(kgv)),
@@ -919,7 +919,7 @@ async function planEditor(aid) {
       const dem = st.demand_kg || pl.demand_kg || 0, ratio = dem ? bk.kg / dem : null;
       const fit = dem ? (ratio > 1.3 ? ["more than asked for", "warn"] : ratio < 0.7 ? ["less than asked for", "warn"] : ["about what buyers asked for", "good"]) : ["no buyer asked for it", "warn"];
       const g = b.startsWith("grade-") ? b.slice(-1) : null;
-      const kgCtl = b.startsWith("contract-") ? el("div", { class: "small muted band" }, "Set aside for standing orders: farmers with a good record first, a fifth for farmers new to Dure. Not auctioned; paid the agreed price.")
+      const kgCtl = b.startsWith("contract-") ? el("div", { class: "small muted band" }, "Set aside for fixed orders: farmers with a good record first, a fifth for farmers new to Dure. Not auctioned; paid the agreed price.")
       : g ? (() => {
         const max = v.movable[g] || bk.kg, r = el("input", { type: "range", min: 0, max, step: 10, value: bk.kg, "aria-label": `kg in ${BOOKNAME(b)}` });
         const o = el("b", {}, kg(bk.kg));
@@ -931,7 +931,7 @@ async function planEditor(aid) {
       return el("section", { class: "pcard" },
         el("div", { class: "phead" }, planRing(b, bk.mix, bk.kg), el("div", {},
           el("h4", {}, BOOKNAME(b)), el("div", { class: "small muted" }, `${bk.lots} lots`),
-          b.startsWith("contract-") ? el("div", { class: "chips" }, tag(`${pl.orders || 1} standing order${pl.orders === 1 ? "" : "s"} for ${kg(dem)}`, "good"),
+          b.startsWith("contract-") ? el("div", { class: "chips" }, tag(`${pl.orders || 1} fixed order${pl.orders === 1 ? "" : "s"} for ${kg(dem)}`, "good"),
             pl.newcomer_kg ? tag(`${kg(pl.newcomer_kg)} from farmers new to Dure`, "") : null) :
           el("div", { class: "chips" }, tag(fit[0], fit[1]), tag(`${st.buyers || 0} buyer${st.buyers === 1 ? "" : "s"}, ${st.competition || "no"} competition`, st.competition === "weak" ? "warn" : ""),
             st.accept_share !== null && st.accept_share !== undefined ? tag(`${Math.round(st.accept_share * 100)}% of kg asked at or under fair`, st.accept_share >= 0.7 ? "good" : "warn") : null))),
@@ -987,7 +987,7 @@ function dealSummary(d) {
   return el("div", { class: "page" },
     books.length ? panel("From farmers to buyers", "every farmer of a product is paid its pool price, whichever buyer took the sack", dealFlow(d)) : null,
     el("div", { class: "grid2" },
-      panel("Products sold in this deal", "one open pool per grade, plus standing orders", productChart(d)),
+      panel("Products sold in this deal", "one open pool per grade, plus fixed orders", productChart(d)),
       panel("How the price compares", "best execution", bestExecution(d))),
     el("div", { class: "grid2" },
       panel("Farmers' answers", "", segBar([{ label: "sold", v: (d.votes.yes || 0) + (d.votes.sold || 0), color: "#3a8a4c" }, { label: "deciding", v: d.votes.priced || 0, color: "#d0951c", dark: true },
@@ -1009,9 +1009,9 @@ function productChart(d) {
     return el("div", { class: "stack", style: "gap:4px;padding-bottom:8px;border-bottom:1px solid #efe8da" },
       el("div", { class: "row", style: "justify-content:space-between" }, el("b", {}, r.b === "blended" ? "Mixed lot (all grades)" : BOOKNAME(r.b)),
         el("span", { class: "num" }, r.clear ? `farmers paid ${money(r.clear)}/kg` : top ? `best bid ${money(top)}` : r.contract ? "" : "no bids")),
-      el("div", { class: "small muted" }, r.contract ? `${kg(r.supply)} set aside for standing orders (fair price plus the buyer's premium)` :
+      el("div", { class: "small muted" }, r.contract ? `${kg(r.supply)} set aside for fixed orders (fair price plus the buyer's premium)` :
         `${kg(r.supply)} offered, ${r.demand ? kg(r.demand) + " asked for" : "no survey demand"}, ${new Set(r.bids.map(b => b.buyer_id)).size} bidder(s)` +
-        (r.low && r.high && r.high > r.low ? `, bids taken ${money(r.low)} to ${money(r.high)}` : "") + (r.reserve ? `, reserve ${money(r.reserve)}` : "")),
+        (r.low && r.high && r.high > r.low ? `, bids taken ${money(r.low)} to ${money(r.high)}` : "") + (r.reserve ? `, minimum price ${money(r.reserve)}` : "")),
       r.reason ? el("div", { class: "small" }, r.reason) : null);
   }));
 }
@@ -1020,7 +1020,7 @@ function bestExecution(d) {
   if (!rows.length) return el("p", { class: "muted" }, "Prices appear when bidding closes.");
   return table([{ h: "Product", f: ([b]) => BOOKNAME(b) }, { h: "Farmers paid", num: 1, f: ([, x]) => money(x.clearing) },
     { h: "Sold", num: 1, f: ([, x]) => x.sold_kg !== null && x.sold_kg !== undefined ? Math.round(x.sold_kg / (x.supply_kg || 1) * 100) + "%" : "-" },
-    { h: "vs reserve", num: 1, f: ([, x]) => x.reserve ? signedPct(x.clearing / x.reserve - 1) : "-" },
+    { h: "vs minimum price", num: 1, f: ([, x]) => x.reserve ? signedPct(x.clearing / x.reserve - 1) : "-" },
     { h: "Top buyer", num: 1, f: ([, x]) => x.top_share ? Math.round(x.top_share * 100) + "%" : "-" }], rows);
 }
 function lotsTable(lots, withPhoto) {
@@ -1031,11 +1031,11 @@ function lotsTable(lots, withPhoto) {
     { h: "Price", num: 1, f: l => l.offered_price ? money(l.offered_price) : "-" }, { h: "Status", f: l => tag(words(l.status), { yes: "good", settled: "good", no: "", rejected: "bad", unsold: "warn" }[l.status]) },
   ], lots, { max: 560, click: l => l.farmer_id && openPerson(l.farmer_id) });
 }
-// reputation as a short bar and the number; gold from the standing-order level (70) up
-function repMini(r) {
+// reputation as a short bar and the number; gold from the fixed-order level (70) up
+function repMini(r, kind) {
   if (r === null || r === undefined) return "-";
   const v = Math.max(0, Math.min(100, Math.round(r)));
-  return el("span", { class: "repmini" + (v >= 70 ? " hi" : v < 40 ? " lo" : ""), title: `Reputation ${v} of 100` }, el("i", {}, el("b", { style: `width:${v}%` })), String(v));
+  return el("span", { class: "repmini" + (kind ? " " + kind : v >= 70 ? " hi" : v < 40 ? " lo" : ""), title: `Reputation ${v} of 100` }, el("i", {}, el("b", { style: `width:${v}%` })), String(v));
 }
 function photoButton(code) {
   const inp = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "hidden", onchange: async () => {
@@ -1050,7 +1050,7 @@ function photoButton(code) {
 function dealLots(d) { return lotsTable(d.lots, true); }
 function dealBids(d) {
   return el("div", { class: "page" }, Object.entries(d.books).map(([b, x]) => panel(BOOKNAME(b),
-    x.contract ? `${kg(x.supply_kg)} for standing orders` : `${kg(x.supply_kg)} offered${x.clearing ? `, farmers paid ${money(x.clearing)}/kg (each buyer pays its own bid)` : ""}`,
+    x.contract ? `${kg(x.supply_kg)} for fixed orders` : `${kg(x.supply_kg)} offered${x.clearing ? `, farmers paid ${money(x.clearing)}/kg (each buyer pays its own bid)` : ""}`,
     table([{ h: "Kind", f: r => r.round === 1 ? "sealed bid" : "last call" }, { h: "Buyer", f: r => r.buyer }, { h: "Price", num: 1, f: r => money(r.price) }, { h: "Kg", num: 1, f: r => n0(r.kg) },
       { h: "Time", f: r => dayhm(r.created_at) }], x.bids, { empty: "No bids.", click: r => r.buyer_id && openPerson(r.buyer_id) }))),
     panel("Awards", "", table([{ h: "Buyer", f: a => a.buyer }, { h: "Product", f: a => a.book }, { h: "Kg", num: 1, f: a => n0(a.kg) }, { h: "Price", num: 1, f: a => money(a.price) },
@@ -1114,8 +1114,11 @@ function dealFlow(d) {
       const span = l.kg / tot * Math.PI * 2, ok = sold.includes(l.status), no = l.status === "no" || l.status === "unsold" || l.status === "rejected";
       const grade = l.final_grade || l.photo_grade || l.prelim_grade || l.stated_grade || "B";
       const a1 = a + span - (span > gap * 2 ? gap : 0);
-      g.append(svg("path", { d: mine.length === 1 ? arc(a, a + Math.PI * 2 - 0.0001, R, r0) : arc(a, a1, R, r0), fill: no ? "#dde2ea" : GC[grade] || "#8592a8",
-        opacity: ok || no ? 1 : 0.55, class: "slice", "data-tip": `${l.farmer}\n${n0(l.kg)} kg, grade ${grade}\n${words(l.status)}`, onclick: () => l.farmer_id && openPerson(l.farmer_id) }));
+      const col = no ? "#dde2ea" : GC[grade] || "#8592a8", tip = `${l.farmer}\n${n0(l.kg)} kg, grade ${grade}\n${words(l.status)}`, go = () => l.farmer_id && openPerson(l.farmer_id);
+      // a lone slice is a whole ring: a stroked circle (an arc that closes on itself draws nothing and the ring fills in)
+      g.append(mine.length === 1
+        ? svg("circle", { cx: c, cy: c, r: (R + r0) / 2, fill: "none", stroke: col, "stroke-width": R - r0, opacity: ok || no ? 1 : 0.55, class: "slice", "data-tip": tip, onclick: go })
+        : svg("path", { d: arc(a, a1, R, r0), fill: col, opacity: ok || no ? 1 : 0.55, class: "slice", "data-tip": tip, onclick: go }));
       a += span;
     });
     g.append(svg("text", { x: c, y: c - 8, "text-anchor": "middle", class: "rk" }, kg(soldKg)),
@@ -1203,7 +1206,7 @@ async function PAGES_people(args) {
   const shown = cols.filter(c => c.f);
   const FILTERS = {
     farmer: [["all", "All", () => true], ["selling", "Selling now", r => r.open > 0], ["check", "Needs check", r => !r.verified], ["unpaid", "Unpaid", r => r.unpaid > 0],
-      ["falling", "Reputation falling", r => r.rep_change < -0.5], ["low", "Below 50", r => r.reputation < 50], ["premium", "Standing-order level (70+)", r => r.reputation >= 70],
+      ["falling", "Reputation falling", r => r.rep_change < -0.5], ["low", "Below 50", r => r.reputation < 50], ["premium", "Fixed-order level (70+)", r => r.reputation >= 70],
       ["quiet", "Quiet 3+ weeks", r => !r.last_offer || now - tOf(r.last_offer) > 21 * DAY], ["paused", "Paused", r => r.suspended_until && tOf(r.suspended_until) > now], ["inactive", "Deactivated", r => !r.active]],
     buyer: [["all", "All", () => true], ["noanswer", "No answer this week", r => !r.demand.length], ["sub", "Subscription unpaid", r => !r.subscription_ok],
       ["lapsed", "Missed a confirmation", r => r.lapsed > 0], ["falling", "Reputation falling", r => r.rep_change < -0.5], ["inactive", "Deactivated", r => !r.active]],
@@ -1238,10 +1241,10 @@ async function PAGES_people(args) {
     role === "buyer" ? standingOrders() : null,
     holder);
 }
-// Standing orders: a buyer's order for the same coffee every cycle at the fair price plus a premium. Filled first by
+// Fixed orders: a buyer's order for the same coffee every cycle at the fair price plus a premium. Filled first by
 // farmers with a good record (and partly by farmers new to Dure). Starting one is a task a person approves.
 function standingOrders() {
-  const box = el("section", { class: "card so" }, el("p", { class: "muted small" }, "Loading standing orders…"));
+  const box = el("section", { class: "card so" }, el("p", { class: "muted small" }, "Loading fixed orders…"));
   (async () => {
     const d = await api("/api/standing-orders");
     const buyers = await api("/api/people?role=buyer").catch(() => []) || [];
@@ -1251,18 +1254,19 @@ function standingOrders() {
       kg: el("input", { type: "number", min: 25, max: 5000, step: 25, value: 200, style: "width:100px" }),
       pr: el("input", { type: "number", min: 0, max: 15, step: 0.5, value: 3, style: "width:80px" }) };
     box.replaceChildren(
-      el("div", { class: "ch" }, el("h3", {}, "Standing orders"), el("span", { class: "muted small" },
-        `filled first by farmers with reputation ${d.threshold}+, ${Math.round(d.newcomer_share * 100)}% kept for farmers new to Dure`)),
+      el("div", { class: "ch" }, el("h3", {}, "Fixed orders"), el("span", { class: "muted small" },
+        `a buyer who takes the same grade every cycle at the fair price plus a premium. Filled first by farmers with reputation ${d.threshold}+, ${Math.round(d.newcomer_share * 100)}% kept for farmers new to Dure`)),
       live.length ? table([{ h: "Buyer", f: o => o.buyer }, { h: "Grade", f: o => gdot(o.grade) }, { h: "Kg per cycle", num: 1, f: o => n0(o.kg) },
+        { h: "Rating", f: o => repMini(o.reputation, "pur") },
         { h: "Premium", num: 1, f: o => "+" + (o.premium * 100).toFixed(1).replace(/\.0$/, "") + "%" },
         { h: "Status", f: o => tag(o.status === "active" ? "running" : "waiting for approval", o.status === "active" ? "good" : "warn") },
         { h: "", f: o => o.status === "active" ? el("button", { class: "ghost small", onclick: (e) => { e.stopPropagation(); act(() => api(`/api/standing-orders/${o.id}/end`, {}), "Standing order ended"); } }, "End") : "" }],
-        live, { click: o => openPerson(o.buyer_id) }) : el("p", { class: "muted small" }, "No standing orders yet."),
+        live, { click: o => openPerson(o.buyer_id) }) : el("p", { class: "muted small" }, "No fixed orders yet."),
       el("form", { class: "form row", onsubmit: (e) => { e.preventDefault(); if (!f.b.value) return;
         act(() => api("/api/standing-orders", { buyer_id: +f.b.value, grade: f.g.value, kg: +f.kg.value, premium_pct: +f.pr.value }), "Sent to your tasks for approval"); } },
-        el("span", { class: "small" }, "New standing order:"), f.b, f.g, el("label", { class: "small" }, "kg per cycle ", f.kg), el("label", { class: "small" }, "premium % ", f.pr),
+        el("span", { class: "small" }, "New fixed order:"), f.b, f.g, el("label", { class: "small" }, "kg per cycle ", f.kg), el("label", { class: "small" }, "premium % ", f.pr),
         el("button", { class: "primary", type: "submit" }, "Propose")));
-  })().catch(() => box.replaceChildren(el("p", { class: "muted small" }, "Standing orders could not be loaded.")));
+  })().catch(() => box.replaceChildren(el("p", { class: "muted small" }, "Fixed orders could not be loaded.")));
   return box;
 }
 function repBar(v) {
@@ -1290,10 +1294,10 @@ async function openPerson(pid) {
   const p = d.profile;
   const initials = p.name.split(" ").map(w => w[0]).join("").slice(0, 2);
   const facts = p.role === "farmer" ? [fact(n0(p.lots), "offers"), fact(n0(p.sales), "sales"), fact(kg(p.offered_kg), "offered in total"), fact(money(p.earned), "earned"),
-    fact(money(p.unpaid), "not yet paid"), fact(Math.round(p.reputation), p.reputation >= 70 ? "reputation · standing-order level" : p.newcomer ? "reputation · new to Dure" : "reputation"),
-    fact(n0(p.standing_sales || 0), "sold on standing orders")] :
+    fact(money(p.unpaid), "not yet paid"), fact(Math.round(p.reputation), p.reputation >= 70 ? "reputation · fixed-order level" : p.newcomer ? "reputation · new to Dure" : "reputation"),
+    fact(n0(p.standing_sales || 0), "sold on fixed orders")] :
     p.role === "buyer" ? [fact(n0(p.bids), "bids"), fact(kg(p.won_kg), "won"), fact(money(p.spend), "spent"), fact(Math.round(p.reputation), "reputation"),
-      ...(d.standing || []).map(o => fact(`${n0(o.kg)} kg ${o.grade}`, `standing order +${(o.premium * 100).toFixed(0)}%${o.status === "active" ? "" : " (waiting)"}`))] :
+      ...(d.standing || []).map(o => fact(`${n0(o.kg)} kg ${o.grade}`, `fixed order +${(o.premium * 100).toFixed(0)}%${o.status === "active" ? "" : " (waiting)"}`))] :
       p.role === "driver" ? [fact(n0(p.jobs), "jobs"), fact(n0(p.delivered), "delivered"), fact(money(p.earned), "earned"), fact(Math.round(p.reputation), "reputation")] : [];
   const actions = el("div", { class: "row" },
     p.role === "farmer" && !p.verified ? el("button", { onclick: () => act(() => api(`/api/people/${pid}/verify`, {}), "Approved; the selling code was texted", () => openPerson(pid)) }, "Approve registration") : null,
@@ -1303,7 +1307,7 @@ async function openPerson(pid) {
     el("button", { class: "ghost", onclick: () => confirm((p.active ? "Deactivate " : "Activate ") + p.name + "?") && act(() => api(`/api/participants/${pid}/active`, { on: !p.active }), "Saved", () => openPerson(pid)) }, p.active ? "Deactivate" : "Activate"));
   const hist = p.role === "farmer" ? table([{ h: "Week", f: l => l.week }, { h: "Lot", f: l => l.code }, { h: "Kg", num: 1, f: l => n0(l.kg) }, { h: "Said", f: l => gdot(l.stated_grade) },
     { h: "Photo", f: l => gdot(l.photo_grade) }, { h: "Checked", f: l => gdot(l.final_grade) },
-    { h: "Sold in", f: l => ({ contract: "standing order", grade: "grade pool", blended: "mixed lot" })[l.pool] || "" },
+    { h: "Sold in", f: l => ({ contract: "fixed order", grade: "grade pool", blended: "mixed lot" })[l.pool] || "" },
     { h: "Price", num: 1, f: l => l.offered_price ? money(l.offered_price) : "-" },
     { h: "Paid", num: 1, f: l => l.amount ? money(l.amount) : "" }, { h: "Status", f: l => tag(words(l.status)) }], d.lots, { empty: "No offers yet." }) :
     p.role === "buyer" ? el("div", { class: "stack" }, el("h3", {}, "Demand survey answers"), table([{ h: "Week", f: r => r.week }, { h: "Grade", f: r => gdot(r.grade) }, { h: "Kg", num: 1, f: r => n0(r.kg) },
@@ -1327,7 +1331,7 @@ function repChart(ev, cur) {
   const W = 600, H = 90, xs = (i) => 10 + i / Math.max(1, pts.length - 1) * (W - 20), ys = (r) => H - 10 - (Math.max(0, Math.min(100, r)) / 100) * (H - 20);
   return svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart" }, svg("line", { x1: 0, x2: W, y1: ys(70), y2: ys(70), stroke: "#e2ede2", "stroke-dasharray": "4 4" }),
     svg("polyline", { points: pts.map((p, i) => `${xs(i)},${ys(p[1])}`).join(" "), fill: "none", stroke: "#4e8b5c", "stroke-width": 2.5 }),
-    svg("text", { x: W - 4, y: ys(70) - 4, "text-anchor": "end", "font-size": 11, fill: "#8a97ad" }, "standing orders from 70"));
+    svg("text", { x: W - 4, y: ys(70) - 4, "text-anchor": "end", "font-size": 11, fill: "#8a97ad" }, "fixed orders from 70"));
 }
 function truckProfileForm(pid, t) {
   t = t || { truck: "", capacity_kg: "", routes: [], rate_per_kg: "", min_charge: "", days: [] };
@@ -1480,9 +1484,9 @@ function briefDoc(b) {
   const prods = [...new Set(b.price_series.map(r => r.product))];
   const byW = {}; b.price_series.forEach(r => { const o = byW[r.week] = byW[r.week] || { week: r.week, fairs: [] }; o[r.product] = r.pool_price; if (r.reference) o.fairs.push(r.reference); });
   const prow = Object.values(byW).sort((x, y) => x.week < y.week ? -1 : 1).map(o => ({ ...o, fair: o.fairs.length ? o.fairs.reduce((a, v) => a + v, 0) / o.fairs.length : null }));
-  const SOC = { A: "#8cc29a", B: "#ecc77a", C: "#cf9a80" };      // standing orders: the grade's colour, lighter
+  const SOC = { A: "#8cc29a", B: "#ecc77a", C: "#cf9a80" };      // fixed orders: the grade's colour, lighter
   const pcol = (p) => p === "blended" ? ACCENT : p.startsWith("contract-") ? SOC[p.slice(-1)] || MUTED : GC[p.slice(-1)] || MUTED;
-  const series = [{ key: "fair", label: "fair price", color: MUTED }, ...prods.map(p => ({ key: p, label: p === "blended" ? "mixed lot" : p.startsWith("contract-") ? "standing orders " + p.slice(-1) : "grade " + p.slice(-1), color: pcol(p), emph: !p.startsWith("contract-") }))];
+  const series = [{ key: "fair", label: "fair price", color: MUTED }, ...prods.map(p => ({ key: p, label: p === "blended" ? "mixed lot" : p.startsWith("contract-") ? "fixed orders " + p.slice(-1) : "grade " + p.slice(-1), color: pcol(p), emph: !p.startsWith("contract-") }))];
   let hk = "grade_C_pct";
   const heat = el("div");
   const seg = el("div", { class: "seg small" }, SIG.map(([k, l]) => el("button", { "aria-pressed": String(k === hk), onclick: (e) => { hk = k; seg.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x === e.currentTarget))); heat.replaceChildren(sigHeat(b.signals, hk, b.min_n)); } }, l)));

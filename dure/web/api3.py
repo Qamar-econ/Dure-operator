@@ -301,7 +301,7 @@ def register(app, ctx: dict) -> None:
                 okn = sum(c["confirmed"] for c in sv["confirms"])
                 say = f"Bidding is done. Buyers are confirming their wins: {okn} of {len(sv['confirms'])} so far."
             elif au and any(b.get("held") for b in au["books"]):
-                say = "Some prices came in below the reserve: accept them or keep the coffee for the next auction."
+                say = "Some prices came in below the minimum price: accept them or keep the coffee for the next auction."
             else:
                 yes, tot = (v.get("yes") or {}).get("n", 0), sum(x["n"] for x in v.values())
                 vc = (sv.get("votes") or {}).get("vote_close")

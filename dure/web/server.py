@@ -468,7 +468,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
 
     @app.get("/api/standing-orders")
     def standing_orders(s=Depends(session)):
-        return {"orders": db.q("SELECT o.id, o.buyer_id, p.name buyer, o.grade, o.kg, o.premium, o.status, o.created_at, "
+        return {"orders": db.q("SELECT o.id, o.buyer_id, p.name buyer, p.reputation, o.grade, o.kg, o.premium, o.status, o.created_at, "
                                "o.approved_by FROM standing_orders o JOIN participants p ON p.id=o.buyer_id ORDER BY o.status, o.id"),
                 "threshold": m.s.guardrails.premium_reputation, "newcomer_share": m.s.guardrails.newcomer_share}
 
@@ -487,7 +487,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
     def end_standing_order(oid: int, s=Depends(session), _l=Depends(write_lock)):
         o = db.one("SELECT * FROM standing_orders WHERE id=?", (oid,))
         if not o or o["status"] == "ended":
-            raise HTTPException(409, "This standing order is not running")
+            raise HTTPException(409, "This fixed order is not running")
         m.set_standing_order(oid, False, s["username"])
         audit(s["username"], "standing_order_ended", {"id": oid})
         return {"result": "ended"}

@@ -415,42 +415,47 @@ function bigDonut(parts, center, sub) {
 }
 function legendRows(items) { return el("div", { class: "lrows" }, items.map(([c, l, v]) => el("div", {}, el("i", { class: "dot", style: `background:${c}` }), el("span", {}, l), el("b", {}, v)))); }
 const BOOK_C = { "grade-A": "#3a8a4c", "grade-B": "#d0951c", "grade-C": "#9c4a28", "contract-A": "#3a8a4c", "contract-B": "#d0951c", "contract-C": "#9c4a28", blended: "#5b6b8c" };
-// A pool's sealed bids as a staircase (price down, kg across) against the kg on offer: what would sell right now,
-// at what prices, and the reserve under it. Drawn at its real width.
+// A pool's sealed bids as a staircase: each bar is one buyer, its width the kg it asked for and its height the price per kg
+// (the price axis is zoomed on the bids so a few cents are visible, and its start is printed). Solid = would sell now, pale = outbid.
+// The only line is the minimum price. Drawn at its real width.
+function niceStep(v) { const mag = Math.pow(10, Math.floor(Math.log10(v))); return [1, 2, 2.5, 5, 10].map(m => m * mag).find(x => x >= v) || mag; }
 function bidLadder(b) {
   const box = el("div", { class: "ladder" });
   const draw = (W) => {
-    const H = 170, L = 8, R = 64, T = 22, B = 22;
+    const H = 200, L = 44, R = 78, T = 28, B = 28, PW = W - L - R, PH = H - T - B;
     const bids = b.ladder.filter(x => x.kg > 0);
     const tot = Math.max(b.kg, bids.reduce((s_, x) => s_ + x.kg, 0), 1);
-    const ps = bids.map(x => x.price).concat([b.reserve, b.open, b.baseline].filter(Boolean));
-    let lo = Math.min(...ps, b.open || 9e9), hi = Math.max(...ps, 0); if (!isFinite(lo) || !ps.length) { lo = 0; hi = 1; }
-    const pad = Math.max((hi - lo) * 0.2, 0.06); lo -= pad; hi += pad;      // never a scale so tight its labels repeat
-    const X = (k) => L + k / tot * (W - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+    // the price axis is zoomed on the bids (it starts under the lowest of them) so a few cents are visible; its start is printed
+    const ps = bids.map(x => x.price).concat(b.reserve ? [b.reserve] : []), pmin = Math.min(...ps, 1e9), pmax = Math.max(...ps, 0.01);
+    const span = Math.max(pmax - pmin, pmax * 0.08), step = niceStep(span * 1.9 / 3);
+    const lo = Math.max(0, Math.floor((pmin - span * 0.9) / step) * step), top = Math.ceil((pmax + span * 0.25) / step) * step;
+    const X = (k) => L + k / tot * PW, Y = (v) => T + (1 - (v - lo) / (top - lo)) * PH, col = BOOK_C[b.book], hid = "hat-" + b.book;
     const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "tv", role: "img", "aria-label": `${b.name}: sealed bids against ${n0(b.kg)} kg` });
-    for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3; g.append(svg("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), class: "grid" }), svg("text", { x: W - R + 8, y: Y(v) + 4, class: "ax" }, money(v))); }
-    // the pool: what is on offer
-    g.append(svg("rect", { x: X(0), y: T, width: X(b.kg) - X(0), height: H - T - B, fill: BOOK_C[b.book], opacity: 0.06 }),
-      svg("line", { x1: X(b.kg), x2: X(b.kg), y1: T - 6, y2: H - B, class: "mark" }),
-      svg("text", { x: X(b.kg) - 4, y: T - 9, class: "ax mk", "text-anchor": "end" }, `${kg(b.kg)} on offer`));
+    g.append(svg("defs", {}, svg("pattern", { id: hid, width: 7, height: 7, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" },
+      svg("rect", { width: 7, height: 7, fill: col, opacity: 0.32 }), svg("rect", { width: 3, height: 7, fill: col }))));
+    for (let v = lo; v <= top + 1e-9; v += step) g.append(svg("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), class: v === lo ? "base" : "grid" }), svg("text", { x: L - 8, y: Y(v) + 4, class: "ax", "text-anchor": "end" }, money(v)));
+    // a bar with rounded top corners
+    const bar = (x, w, y, r = 4) => { r = Math.min(r, w / 2, H - B - y); return `M${x} ${H - B}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${H - B}Z`; };
     let x0 = 0;
     bids.forEach((x, i) => {
-      const w_ = Math.max(1, X(x0 + x.kg) - X(x0)), won = x.got > 0, wx = X(x0 + x.got) - X(x0);
-      g.append(svg("g", { "data-tip": `${x.buyer}${x.last_call ? " (last call)" : ""}\n${n0(x.kg)} kg at ${money(x.price)}\n${won ? n0(x.got) + " kg would be theirs" : "outbid"}`,
-        style: "cursor:pointer", onclick: () => openPerson(x.buyer_id) },
-        svg("rect", { x: X(x0), y: Y(x.price), width: w_, height: H - B - Y(x.price), fill: "#c9d1de", opacity: 0.5 }),
-        won ? svg("rect", { x: X(x0), y: Y(x.price), width: Math.max(1, wx), height: H - B - Y(x.price), fill: BOOK_C[b.book], opacity: i % 2 ? 0.75 : 0.95 }) : null,
-        w_ > 46 ? svg("text", { x: X(x0) + 5, y: Y(x.price) - 5, class: "ax" }, money(x.price)) : null));
+      const xa = X(x0) + 1, w_ = Math.max(2, X(x0 + x.kg) - X(x0) - 2), y = Y(x.price), won = x.got > 0, wx = Math.max(2, Math.min(w_, X(x0 + x.got) - X(x0) - 2));
+      g.append(svg("g", { class: "bid", "data-tip": `${x.buyer}${x.last_call ? " (last call)" : ""}\n${n0(x.kg)} kg at ${money(x.price)}\n${won ? n0(x.got) + " kg would be theirs" : "outbid for now"}`,
+        onclick: () => openPerson(x.buyer_id) },
+        svg("path", { d: bar(xa, w_, y), fill: col, opacity: won ? 0.2 : 0.14 }),
+        won ? svg("path", { d: bar(xa, wx, y), fill: i % 3 === 2 ? `url(#${hid})` : col, opacity: i % 3 === 1 ? 0.68 : 1 }) : null,
+        w_ > 40 ? svg("text", { x: xa + w_ / 2, y: y - 6, class: "ax lbl", "text-anchor": "middle" }, money(x.price)) : null));
       x0 += x.kg;
     });
-    if (b.reserve) g.append(svg("line", { x1: L, x2: W - R, y1: Y(b.reserve), y2: Y(b.reserve), class: "mark", "stroke-dasharray": "2 3" }),
-      svg("text", { x: X(b.kg) - 6, y: Y(b.reserve) - 5, class: "ax mk", "text-anchor": "end" }, `reserve ${money(b.reserve)}`));
-    if (b.prov_price) g.append(svg("line", { x1: L, x2: X(b.prov_kg), y1: Y(b.prov_price), y2: Y(b.prov_price), stroke: INK, "stroke-width": 1.5, "stroke-dasharray": "6 3" }));
-    g.append(svg("text", { x: L, y: H - 6, class: "ax" }, "0 kg"), svg("text", { x: W - R, y: H - 6, class: "ax", "text-anchor": "end" }, kg(tot)));
+    // what is on offer: the end of the pool
+    g.append(svg("line", { x1: X(b.kg), x2: X(b.kg), y1: T - 4, y2: H - B, class: "edge" }),
+      svg("text", { x: X(b.kg), y: T - 10, class: "ax", "text-anchor": b.kg / tot > 0.7 ? "end" : "middle" }, `${kg(b.kg)} on offer`));
+    if (b.reserve) g.append(svg("line", { x1: L, x2: W - R, y1: Y(b.reserve), y2: Y(b.reserve), class: "floor" }),
+      svg("text", { x: W - R + 8, y: Y(b.reserve) + 4, class: "ax mk" }, `min ${money(b.reserve)}`));
+    [0, 0.5, 1].forEach(f => g.append(svg("text", { x: X(tot * f), y: H - 8, class: "ax", "text-anchor": f === 0 ? "start" : f === 1 ? "end" : "middle" }, f === 0 ? "0 kg" : kg(tot * f))));
     return g;
   };
   const head = el("div", { class: "lh" }, el("i", { class: "dot", style: `background:${BOOK_C[b.book]}` }), el("b", {}, cap(b.name)),
-    el("span", { class: "muted small" }, b.prov_price ? `pool price now ${money(b.prov_price)} · ${kg(b.prov_kg)} would sell` : "no bids yet"));
+    el("span", { class: "muted small" }, b.prov_price ? `pool price ${money(b.prov_price)} · ${kg(b.prov_kg)} would sell` : "no bids yet"));
   const holder = el("div", {});
   box.append(head, holder);
   let last = 0;
@@ -477,8 +482,9 @@ function stageCards(o, offered, pool) {
     const head = lastCall ? `sealed bids are in · last call ends in ${until(close)}` : `sealed bids close in ${until(close)} · only you see them`;
     return [card("Sealed bids", el("span", { class: "muted small" }, head),
       open.length ? el("div", { class: "ladders" }, open.map(b => bidLadder(b))) : el("div", { class: "empty-chart" }, "No products open for bids."),
-      el("p", { class: "muted small" }, "Each step is one buyer's bid: its height is the price, its width the kg. Coffee goes to the highest prices first, " +
-        "no buyer gets more than half of a pool in the first pass, and each pays its own bid. Farmers of a pool all get its average.")),
+      el("p", { class: "muted small" }, "Each bar is one buyer's bid: its height is the price per kg, its width the kg they want. Solid, lighter and striped shades just tell neighbouring bars apart; a pale bar was outbid. The price axis starts under the lowest bid, not at zero. " +
+        "The dashed line is the minimum price: Dure will not sell below it unless you approve. Coffee goes to the highest prices first, no buyer gets more than half of a pool in the first pass, " +
+        "each pays its own bid, and the farmers of a pool all get its average.")),
       card("Bid board", null, el("div", { class: "board" }, open.map(b => {
         const share = b.kg ? Math.round(b.prov_kg / b.kg * 100) : 0, d = b.prov_price && b.baseline ? (b.prov_price / b.baseline - 1) * 100 : null;
         return el("div", { class: "bk" }, el("div", { class: "bkh" }, el("i", { class: "dot", style: `background:${BOOK_C[b.book]}` }), cap(b.name)),
@@ -489,7 +495,7 @@ function stageCards(o, offered, pool) {
           el("span", { class: "muted small" }, `${b.bidders} buyer${b.bidders === 1 ? "" : "s"}`));
       }), fixed.map(b => el("div", { class: "bk so" }, el("div", { class: "bkh" }, el("i", { class: "dot", style: `background:${BOOK_C[b.book]}` }), cap(b.name)),
         el("span", { class: "muted small" }, `${kg(b.kg)} set aside, no bidding`), el("b", {}, b.prov_price ? money(b.prov_price) : "fair + premium"),
-        el("span", { class: "muted small" }, "standing orders from good records")))))];
+        el("span", { class: "muted small" }, "fixed orders from good records")))))];
   }
   if (sv.stage === "decide" && au && au.status === "confirm" && (sv.confirms || []).length) {
     const cf = sv.confirms, okn = cf.filter(c => c.confirmed).length;
@@ -509,7 +515,7 @@ function stageCards(o, offered, pool) {
       el("p", {}, "Some prices came in below the lowest price farmers should get. Accept them or keep the coffee for the next auction; farmers are asked once you decide."),
       el("a", { class: "btn primary", href: "#", onclick: (e) => { e.preventDefault(); openTasks(); } }, "Decide now"))),
       card("Auction result", null, table([{ h: "Product", f: b => cap(b.name) }, { h: "Kg", num: 1, f: b => n0(b.sold_kg ?? b.kg) },
-        { h: "Price", num: 1, f: b => b.price ? money(b.price) : "-" }, { h: "", f: b => b.held ? tag("below reserve", "warn") : "" },
+        { h: "Price", num: 1, f: b => b.price ? money(b.price) : "-" }, { h: "", f: b => b.held ? tag("below minimum price", "warn") : "" },
         { h: "vs baseline", num: 1, f: b => b.price && b.baseline ? el("span", { class: b.price >= b.baseline ? "up" : "down" }, `${b.price >= b.baseline ? "+" : ""}${((b.price / b.baseline - 1) * 100).toFixed(1)}%`) : "" }], au.books))];
     return [card("Farmers deciding", sv.votes && sv.votes.vote_close ? el("span", { class: "muted small" }, `answers close in ${until(sv.votes.vote_close)}`) : null,
       el("div", { class: "split" }, bigDonut([{ c: "#3a8a4c", v: yes.n, tip: "Sold" }, { c: "#a8452a", v: no.n, tip: "Keeping it" }, { c: GRID, v: wait.n, tip: "No answer yet" }], `${yes.n}/${tot}`, "said yes"),
@@ -772,7 +778,7 @@ function repPanel(ev, cur) {
   if (pts.length) pts.unshift({ t: pts[0].t - DAY, v: Math.max(0, Math.min(100, v)) });
   if (pts.length) pts.push({ t: Math.max(pts[pts.length - 1].t, tOf(ST.now)), v: cur });
   const chart = pts.length > 1 ? tvChart({ series: [{ name: "reputation", color: ACCENT, step: true, area: true, pts }],
-    fmt: (x) => Math.round(x), w: 560, h: 150, min: 0, max: 100, marks: [], bands: [{ y: 70, label: "standing orders from 70" }] }) : null;
+    fmt: (x) => Math.round(x), w: 560, h: 150, min: 0, max: 100, marks: [], bands: [{ y: 70, label: "fixed orders from 70" }] }) : null;
   return panel("Reputation", `${Math.round(cur)} now · ${real.length} change${real.length === 1 ? "" : "s"}`,
     chart, real.length ? table([{ h: "When", f: e => dayhm(e.created_at) }, { h: "What happened", f: e => REP_WORDS[e.kind] || words(e.kind) },
       { h: "About", f: e => e.note || "" }, { h: "Change", num: 1, f: e => el("b", { class: e.delta > 0 ? "up" : "down" }, (e.delta > 0 ? "+" : "") + e.delta) }],
