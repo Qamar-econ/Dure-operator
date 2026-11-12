@@ -723,3 +723,26 @@ def test_a_reminded_buyer_is_texted_once_and_pays_in_the_simulation():
     paid = next(i for i in ledger.invoices(m, au["id"]) if i["buyer_id"] == inv["buyer_id"])
     assert paid["balance"] <= 0.01
     assert db.val("SELECT status FROM approvals WHERE id=?", (aid,)) in ("pending", "cleared")
+
+
+def test_a_win_held_below_the_reserve_cannot_be_confirmed():
+    """A buyer is never asked to pay for coffee they were not told they won: while the Operator decides on a
+    price below the reserve, 'ok' gets 'nothing waiting', not a total and a deposit request."""
+    s = Simulator(seed=7, settings=Settings.for_profile("coffee-tl"))
+    while not s.rt.db.one("SELECT 1 FROM auctions WHERE status='confirm'"):
+        s.step(15, operator=False)
+    db, m = s.rt.db, s.m
+    au = db.one("SELECT * FROM auctions WHERE status='confirm'")
+    res = json.loads(au["result"])
+    a = db.one("SELECT * FROM allocations WHERE auction_id=? AND confirmed=0 AND dropped=0", (au["id"],))
+    assert a, "no award to test with"
+    db.x("UPDATE allocations SET confirmed=1 WHERE auction_id=? AND buyer_id=? AND book<>?", (au["id"], a["buyer_id"], a["book"]))
+    res[a["book"]]["held"] = True
+    db.x("UPDATE auctions SET result=? WHERE id=?", (json.dumps(res), au["id"]))
+    phone = m.participant(a["buyer_id"])["phone"]
+    pin = next(x.traits["pin"] for x in s.people if x.pid == a["buyer_id"])
+    s.gw.inject(m.s.buy_channel, phone, f"ok thanks #{pin}")
+    s.rt.step(); m.pump_outbox()
+    last = db.one("SELECT text FROM messages WHERE direction='out' AND phone=? ORDER BY id DESC LIMIT 1", (phone,))["text"]
+    assert "nothing waiting" in last
+    assert db.val("SELECT confirmed FROM allocations WHERE id=?", (a["id"],)) == 0

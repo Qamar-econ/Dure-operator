@@ -1125,8 +1125,10 @@ class Market:
         if it.intent == "bid" and it.fields.get("book"):
             return self._bid(p, it.fields)
         if it.intent == "confirm":
-            rows = self.db.q("SELECT a.* FROM allocations a JOIN auctions u ON u.id=a.auction_id "
+            rows = self.db.q("SELECT a.*, u.result FROM allocations a JOIN auctions u ON u.id=a.auction_id "
                              "WHERE a.buyer_id=? AND a.confirmed=0 AND a.dropped=0 AND u.status='confirm'", (p["id"],))
+            # a win still held for the Operator (price below the reserve) was never announced: it cannot be confirmed yet
+            rows = [a for a in rows if not ((json.loads(a["result"] or "{}").get(a["book"]) or {}).get("held"))]
             if not rows:
                 self.send(ph, "You have nothing waiting for your OK right now.")
                 return
