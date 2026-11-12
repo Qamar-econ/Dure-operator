@@ -127,7 +127,7 @@ def load_coffee_models(settings: Settings):
     return (_LOADED.get(key_r) if p["reader"]["path"] else None), (_LOADED.get(key_g) if p["photo"]["path"] else None)
 
 
-SMALL_AI_FILES = ("dure-reader-v4-3b-q4_k_m.gguf", "dure-reader-v4-1b-q4_k_m.gguf", "Llama-3.2-3B-Instruct-Q4_K_M.gguf")
+SMALL_AI_FILES = ("dure-reader-v4-3b-q4_k_m.gguf", "Llama-3.2-3B-Instruct-Q4_K_M.gguf")   # the 1B fine-tune scored below the intent model
 
 
 def load_small_ai(settings: Settings):

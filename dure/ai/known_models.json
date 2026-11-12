@@ -36,5 +36,13 @@
     "source": "Built from Qwen/Qwen2.5-0.5B-Instruct + Dure LoRA v3 (farmer replay + buyer demand), merged, Q8_0",
     "license": "Apache-2.0",
     "note": "Reads farmers' offers and buyers' demand answers. Farmer test 6: with rules 54/64. Held-out buyer set: model alone 19/20 (v2: 0/20)."
+  },
+  "dure-reader-v4-3b-q4_k_m.gguf": {
+    "tier": "small_ai",
+    "crop": "coffee",
+    "sha256": "5f0ddd82640d24b8c7072e11286cd60c45eebc27562e2f3375b3d3813fec810a",
+    "source": "Built from meta-llama/Llama-3.2-3B-Instruct + Dure LoRA (r16, QLoRA, 9,927 synthetic SMS), merged, Q4_K_M (Qamar-econ/Dure-operator release reader-v4-build)",
+    "license": "Llama 3.2 Community License",
+    "note": "Small AI reader. All fields correct with rules and guards: set A 92%, set B 95%, fresh set C 95% (intent model alone 93/98/75%)."
   }
 }

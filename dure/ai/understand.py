@@ -19,9 +19,10 @@ from .reader import english_amounts, sack_count
 
 SYSTEM = "Read this SMS to Dure, a coffee market. Reply with one line of JSON."
 UNSURE = float(__import__("os").environ.get("DURE_UNSURE", "0.75"))
-# "unsure": the Small AI reads only the messages the intent model is unsure about (the tested default: the 3B fine-tune
-# beat the other readers on fresh messages but not on the familiar ones). "all": it reads every message.
-SMALL_AI_MODE = __import__("os").environ.get("DURE_SMALL_AI_MODE", "unsure")
+# "all" (default): Dure's fine-tuned 3B reads every message; the intent model is its second opinion and its stand-in.
+# On fresh test messages the 3B read 95% fully right against the intent model's 75%. "unsure": it only reads the
+# messages the intent model is unsure about (faster, but it cannot fix a confident mistake).
+SMALL_AI_MODE = __import__("os").environ.get("DURE_SMALL_AI_MODE", "all")
 # For the Llama 3.2 3B Instruct model as released (no Dure fine-tune): the same task, spelled out with examples.
 SYSTEM_BASE = """You read SMS sent by smallholder coffee farmers in Timor-Leste to Dure, a coffee market that pools farmers' coffee and auctions it to buyers. Reply with ONE line of compact JSON and nothing else.
 Fields: "act" (required), "topic" (only for question/complaint, or an offer that also asks something), "kg", "bags", "ask" (the farmer's minimum price per kg in US$), "any" (true if any price is fine), "grade" (A good, B normal, C poor; only if the farmer describes quality).
@@ -250,6 +251,9 @@ class Understander:
             out["any"] = True
         if r.get("grade") and out["act"] in ("offer", "change"):
             out["grade"], by["grade"] = r["grade"], "rules"
+        elif out.get("grade") is not None and not re.search(
+                r"\bgrade\b|\b[abc]\b|\b(good|best|fine|excellent|premium|high|top|poor|bad|low|normal|average|ok)\b", msg.lower()):
+            out.pop("grade")                              # a grade the message does not describe is never recorded
         if out.get("ask") is not None and not (0.2 <= float(out["ask"]) <= 25):
             out.pop("ask")                                 # not a price per kg of coffee
             by.pop("ask", None)
