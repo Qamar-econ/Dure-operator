@@ -19,7 +19,7 @@ From source:
 
 ```
 python -m pip install -r requirements.txt
-python -m dure --demo          # simulation: 40 farmers, 4 buyers, 6 drivers, three past weeks
+python -m dure --demo          # simulation: 40 farmers, 10 buyers, 6 drivers, three past weeks
 python -m dure                 # live market
 ```
 

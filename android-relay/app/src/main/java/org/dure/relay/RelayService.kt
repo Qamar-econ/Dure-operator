@@ -194,5 +194,5 @@ class RelayService : Service() {
         return bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
     }
 
-    companion object { const val PORT = 8765; const val VERSION = "0.2.0" }
+    companion object { const val PORT = 8765; const val VERSION = "3.0.0" }
 }

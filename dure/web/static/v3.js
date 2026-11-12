@@ -593,7 +593,7 @@ function simWait(onReady) {
   const bar = el("i"), line = el("div", { class: "small muted" }, ""), pctT = el("b", {}, "0%");
   const box = el("div", { class: "simwait" }, el("div", { class: "card" },
     el("h2", {}, "Preparing the simulation"),
-    el("p", {}, "Dure is playing out five past weeks with 60 virtual farmers, 4 buyers and 6 drivers, so the charts, the price engine and Dure Mind have a history. Every message goes through the same Dure you will use."),
+    el("p", {}, "Dure is playing out five past weeks with 60 virtual farmers, 10 buyers and 6 drivers, so the charts, the price engine and Dure Mind have a history. Every message goes through the same Dure you will use."),
     el("div", { class: "pbar" }, bar), el("div", { class: "row" }, pctT, line),
     el("button", { class: "ghost", onclick: () => { clearInterval(iv); switchModeTo("live"); } }, "Go to the live market instead")));
   $("auth").classList.add("hidden"); $("app").classList.add("hidden");

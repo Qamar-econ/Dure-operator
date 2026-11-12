@@ -63,7 +63,7 @@ class MainActivity : Activity() {
     private val MINE = Color.parseColor("#D3E3FD")
     private val MINE_INK = Color.parseColor("#041E49")
     private val BLUE = Color.parseColor("#3E7BFA")
-    private val AVATAR = mapOf("farmer" to "#6B8E4E", "buyer" to "#A8452A", "driver" to "#4E6E8E", "dure" to "#1F3A40")
+    private val AVATAR = mapOf("farmer" to "#4E8B5C", "buyer" to "#C98A2B", "driver" to "#2B4A80", "dure" to "#1D3461")
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)

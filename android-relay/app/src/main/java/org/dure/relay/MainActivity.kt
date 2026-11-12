@@ -31,8 +31,8 @@ class MainActivity : Activity() {
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var status: LinearLayout
     private lateinit var sims: LinearLayout
-    private val ink = Color.parseColor("#1F3A40")
-    private val paper = Color.parseColor("#F7F2E8")
+    private val ink = Color.parseColor("#1D3461")
+    private val paper = Color.parseColor("#F4F6FA")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,17 +48,17 @@ class MainActivity : Activity() {
         startForegroundService(Intent(this, RelayService::class.java))
         Token.load(this, adopt = true)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(36), dp(22), dp(22)); setBackgroundColor(paper) }
-        root.addView(TextView(this).apply { text = "Dure Relay"; textSize = 28f; setTypeface(Typeface.SERIF, Typeface.BOLD); setTextColor(ink) })
+        root.addView(TextView(this).apply { text = "Dure Relay"; textSize = 28f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); setTextColor(ink) })
         root.addView(TextView(this).apply { text = "Passes SMS and photos between this phone's SIM and the Dure laptop, over the USB cable only."
-            textSize = 15f; setTextColor(Color.parseColor("#5B5345")); setPadding(0, dp(4), 0, dp(14)) })
+            textSize = 15f; setTextColor(Color.parseColor("#4A5873")); setPadding(0, dp(4), 0, dp(14)) })
         status = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(status)
         root.addView(TextView(this).apply { text = "Which SIM sends Dure's texts"; textSize = 17f; setTypeface(null, Typeface.BOLD); setTextColor(ink); setPadding(0, dp(18), 0, dp(6)) })
         sims = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(sims)
-        root.addView(TextView(this).apply { textSize = 14f; setTextColor(Color.parseColor("#7B7466")); setPadding(0, dp(18), 0, 0)
+        root.addView(TextView(this).apply { textSize = 14f; setTextColor(Color.parseColor("#66728A")); setPadding(0, dp(18), 0, 0)
             text = "Keep this phone plugged in and charging. Do not uninstall or force-stop this app. " +
-                "To pair: on the laptop, double-click \"Pair sell phone\" or \"Pair buy phone\"." })
+                "To pair: on the laptop, open \"Pair sell phone\" or \"Pair buy phone\" from the Start menu." })
         setContentView(ScrollView(this).apply { addView(root) })
         drawSims()
         tick()
@@ -76,12 +76,12 @@ class MainActivity : Activity() {
         val paired = Token.load(this) != null
         status.removeAllViews()
         status.addView(row(if (!paired) "Not paired yet" else if (fresh) "Connected to the Dure laptop" else "Paired, waiting for the laptop",
-            if (!paired) "#A8452A" else if (fresh) "#3A8A4C" else "#C98A2B",
+            if (!paired) "#A8452A" else if (fresh) "#4E8B5C" else "#C98A2B",
             if (last > 0) "last contact " + SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(last)) else "no contact yet"))
-        status.addView(row("Today", "#2C4F57", "${t["sms_in"] ?: 0} received, ${t["photos_in"] ?: 0} photos, ${t["sms_out"] ?: 0} sent" +
+        status.addView(row("Today", "#2B4A80", "${t["sms_in"] ?: 0} received, ${t["photos_in"] ?: 0} photos, ${t["sms_out"] ?: 0} sent" +
             ((t["sms_failed"] ?: 0).let { if (it > 0) ", $it failed" else "" })))
         val photosOk = checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
-        status.addView(row(if (photosOk) "Photos (MMS) are passed on" else "Photos are not passed on", if (photosOk) "#3A8A4C" else "#C98A2B",
+        status.addView(row(if (photosOk) "Photos (MMS) are passed on" else "Photos are not passed on", if (photosOk) "#4E8B5C" else "#C98A2B",
             if (photosOk) "farmers can send a photo of their beans" else "allow 'SMS' permission for this app"))
         ui.postDelayed({ tick() }, 2000)
     }
@@ -95,7 +95,7 @@ class MainActivity : Activity() {
             sims.addView(Button(this).apply {
                 text = (if (c.id == chosen) "✓ " else "") + c.label; isAllCaps = false; gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 setTextColor(if (c.id == chosen) Color.WHITE else ink)
-                background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(if (c.id == chosen) ink else Color.WHITE); setStroke(dp(1), Color.parseColor("#E4DCCB")) }
+                background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(if (c.id == chosen) ink else Color.WHITE); setStroke(dp(1), Color.parseColor("#DCE2EC")) }
                 setOnClickListener { Sim.choose(this@MainActivity, c.id); drawSims() }
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         }
@@ -103,13 +103,13 @@ class MainActivity : Activity() {
 
     private fun row(title: String, color: String, sub: String) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; setPadding(dp(14), dp(12), dp(14), dp(12)); gravity = Gravity.CENTER_VERTICAL
-        background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.WHITE); setStroke(dp(1), Color.parseColor("#E4DCCB")) }
+        background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.WHITE); setStroke(dp(1), Color.parseColor("#DCE2EC")) }
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
         addView(TextView(context).apply { text = "●"; textSize = 18f; setTextColor(Color.parseColor(color)); setPadding(0, 0, dp(12), 0) })
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(TextView(context).apply { text = title; textSize = 16f; setTypeface(null, Typeface.BOLD); setTextColor(ink) })
-            addView(TextView(context).apply { text = sub; textSize = 13.5f; setTextColor(Color.parseColor("#7B7466")) })
+            addView(TextView(context).apply { text = sub; textSize = 13.5f; setTextColor(Color.parseColor("#66728A")) })
         })
     }
 

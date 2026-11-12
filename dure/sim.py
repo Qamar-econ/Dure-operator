@@ -27,7 +27,9 @@ COFFEE = {"villages": ["Letefoho church", "Hatugau school", "Haupu market", "Era
           "first": ["Maria", "Joao", "Ana", "Domingos", "Teresa", "Francisco", "Lucia", "Agostinho", "Rosa", "Mateus",
                     "Noor", "Jacinta", "Armando", "Filomena", "Celestino", "Joana", "Manuel", "Isabel", "Tomas", "Ermelinda"],
           "last": ["da Costa", "Soares", "Pereira", "Ximenes", "Guterres", "Amaral", "Belo", "dos Santos", "Martins", "Fernandes"],
-          "cc": "+670", "buyers": ["Dili Export Co", "Highland Roasters", "Tasi Coffee Trading", "Kafe Uma Exports"], "ref": 2.80}
+          "cc": "+670", "buyers": ["Dili Export Co", "Highland Roasters", "Tasi Coffee Trading", "Kafe Uma Exports",
+                                       "Lorosae Bean Co", "Maubisse Roastery", "Ermera Green Traders", "Atauro Coffee House",
+                                       "Baucau Specialty", "Tais Coffee Imports"], "ref": 2.80}
 SAMPLES = Path(__file__).parent / "ai" / "samples"
 BANK = SAMPLES / "bank"            # real coffee photos (Wikimedia Commons) the grader never trained on, graded beforehand
 
@@ -45,7 +47,7 @@ class Person:
 
 class Simulator:
     def __init__(self, seed: int = 7, start: datetime | None = None, db_path: str = ":memory:",
-                 settings: Settings | None = None, farmers: int = 40, buyers: int = 4, drivers: int = 6,
+                 settings: Settings | None = None, farmers: int = 40, buyers: int | None = None, drivers: int = 6,
                  reference_price: float | None = None, history_weeks: int = 0, progress=None, plan_first: bool = False,
                  rescue_trucks: bool = False):
         self.rng = random.Random(seed)
@@ -82,13 +84,16 @@ class Simulator:
                 "dry": r.random() < 0.8, "honest": r.random() < 0.9,
                 "ask": r.choice([None, 8.5, 9.0, 9.5, 10.5]) if not self.coffee else r.choice([None, None, 2.4, 2.6, 2.8, 3.0]),
                 "answers": r.random() < 0.93, "shows_up": r.random() < 0.95, "style": r.randint(0, 6)}))
+        if buyers is None:
+            buyers = 10 if self.coffee else 4       # coffee: ten Dili buyers of a few hundred kg to a tonne each
+        SIZES = [500, 700, 900, 1100, 1400]  # kg a coffee buyer asks for in a cycle (ten together ask about 9 t)
         for i in range(buyers):
             phone = f"{cc}6{2000000 + i:07d}"
             pid = self.m.add_participant("buyer", P["buyers"][i % len(P["buyers"])], phone)
             r = random.Random(seed * 2000 + i)
             want = [{"A": 0.7, "B": 0.3}, {"B": 0.8, "any": 0.2}, {"B": 0.5, "C": 0.5}, {"any": 1.0}][i % 4]
             self.people.append(Person(pid, phone, "buyer", rng=r, traits={"pin": self.m.issue_pin(pid),
-                "need": r.choice([8000, 12000, 15000, 20000]) if not self.coffee else r.choice([1200, 1800, 2200, 2800]),
+                "need": r.choice([8000, 12000, 15000, 20000]) if not self.coffee else r.choice(SIZES),
                 "want": want, "aggr": r.uniform(0.93, 1.07),
                 "confirms": r.random() < 0.9, "declares": r.random() < 0.9}))
         for i in range(drivers):
