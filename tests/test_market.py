@@ -665,3 +665,20 @@ def test_registry_brief_checks_every_number_and_workbook_is_text_safe(tmp_path):
     b = workbook([("Trades", [{"village": "=HYPERLINK(\"x\")", "kg": 50}])])
     xml = zipfile.ZipFile(io.BytesIO(b)).read("xl/worksheets/sheet1.xml").decode()
     assert "<f>" not in xml and 't="inlineStr"' in xml and "&lt;" not in xml.split("HYPERLINK")[0][-5:]
+
+
+def test_a_loosely_read_withdrawal_is_confirmed_first():
+    from dure.config import Settings
+    rt, clock, gw = small_market(Settings.for_profile("coffee-tl"), ref=3.0)
+    rt.market.add_participant("farmer", "A", "+2609710001", "X")
+    clock.advance(90); rt.step()
+    say(rt, gw, "+2609710001", "I have 200 kg of coffee"); say(rt, gw, "+2609710001", "yes")
+    assert rt.db.one("SELECT status FROM lots")["status"] == "offered"
+    real = rt.market.understander.read
+    rt.market.understander.read = lambda text, ctx="none": {"act": "withdraw", "by": {"act": "intent model"}}
+    assert "Reply YES to withdraw" in say(rt, gw, "+2609710001", "was my offer received?")
+    assert rt.db.one("SELECT status FROM lots")["status"] == "offered"
+    rt.market.understander.read = real
+    assert "stays in the pool" in say(rt, gw, "+2609710001", "no")
+    assert rt.db.one("SELECT status FROM lots")["status"] == "offered"
+    assert "out of the pool" in say(rt, gw, "+2609710001", "please withdraw my offer")

@@ -784,6 +784,17 @@ class Market:
         if i == "status":
             self.send(ph, self.talk.a_my_offer(p, state.get("_text", ""), ""))
             return
+        if i in ("yes", "no") and state.get("ask") == "withdraw":
+            self.set_convo(ph, {})
+            l = self.lot(state.get("lot") or "")
+            if i == "yes" and l and l["farmer_id"] == p["id"] and l["status"] in ("offered", "unsold"):
+                self.db.x("UPDATE lots SET status='cancelled', updated_at=? WHERE id=?", (self.nows(), l["id"]))
+                self.send(ph, self.tr(p, "withdrawn", code=l["code"]))
+            elif i == "yes":
+                self.send(ph, self.tr(p, "lot_not_found"))
+            else:
+                self.send(ph, "Fine, it stays in the pool. Nothing has changed.")
+            return
         if i in ("yes", "no"):
             if state.get("ask") == "confirm" and i == "yes":
                 return self._confirm_offer(p, state)
@@ -812,6 +823,15 @@ class Market:
             if not l or l["farmer_id"] != p["id"]:
                 self.send(ph, self.tr(p, "lot_not_found"))
             elif l["status"] in ("offered", "unsold"):
+                txt = state.get("_text", "")
+                plain = re.search(r"\b(withdraw|cancel|remove|delete|take (it |my \w+ )?(out|back)|pull (it )?out|"
+                                  r"(do not|don'?t|not) (want to )?sell|keep (it|my coffee))\b", txt.lower())
+                if not plain or "?" in txt:
+                    # a withdrawal read from a looser message is confirmed first: an offer is never dropped by mistake
+                    self.set_convo(ph, {"ask": "withdraw", "lot": l["code"]})
+                    self.send(ph, f"Do you want to take {self.talk.describe(l)} out of this week's pool? "
+                                  f"Reply YES to withdraw it, or NO to keep it in.")
+                    return
                 self.db.x("UPDATE lots SET status='cancelled', updated_at=? WHERE id=?", (self.nows(), l["id"]))
                 self.send(ph, self.tr(p, "withdrawn", code=l["code"]))
             else:
