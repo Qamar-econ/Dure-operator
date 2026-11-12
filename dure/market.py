@@ -363,7 +363,7 @@ class Market:
                 res[gr] = round(ref * self.s.grades.reserve_factor[gr] - haul, 2)
         past = [r["price"] for r in self.db.q(
             "SELECT a.price FROM allocations a JOIN auctions u ON u.id=a.auction_id "
-            "WHERE a.book='premium-B' AND a.dropped=0 ORDER BY a.id DESC LIMIT 4")]
+            "WHERE a.book='grade-B' AND a.dropped=0 ORDER BY a.id DESC LIMIT 4")]
         if past:
             floor_b = statistics.median(past)
             w = self.grade_weights()
@@ -557,10 +557,17 @@ class Market:
             self.send(phone, self.tr(p, "photo_no_lot"))
             return
         try:
-            if precomputed:
+            if precomputed or not self.grader or not getattr(self.grader, "available", False):
                 import hashlib
                 import secrets
-                self.record_photo(l, data, precomputed, True, mid, hashlib.sha256(data).hexdigest()[:32], secrets.token_hex(6))
+                # without the photo grader the photo is still kept for the inspector, and the farmer is thanked
+                res = precomputed or {"kind": "kept", "reason": "kept for the inspector (photo grader not loaded)"}
+                if len(data) > 8 * 1024 * 1024 or not (data[:3] == b"\xff\xd8\xff" or data[:8] == b"\x89PNG\r\n\x1a\n"
+                                                        or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")):
+                    raise ValueError("not a photo")          # only real JPEG, PNG or WebP files are kept
+                self.record_photo(l, data, res, not res["kind"] == "kept", mid, hashlib.sha256(data).hexdigest()[:32], secrets.token_hex(6))
+                if res["kind"] == "kept":
+                    self.send(phone, self.tr(p, "photo_kept"))
             else:
                 self.grade_photo(l["code"], data, msg_id=mid)
         except ValueError:
@@ -1006,7 +1013,7 @@ class Market:
                                       others=f", with {others:,.0f} kg from your neighbours so far" if others else
                                       " - you're the first this week",
                                       bid=when(self, self.times(w)["bidding_open"]))
-                  + (self.tr(p, "saved_photo") if self.s.coffee and self.grader and not l.get("photo_grade") else ""))
+                  + (self.tr(p, "saved_photo") if self.s.coffee and not l.get("photo_grade") and not l.get("photo_file") else ""))
 
     def _vote_open(self, l: dict) -> datetime | None:
         """The vote close time if this lot's vote is still open, else None."""
@@ -1065,6 +1072,15 @@ class Market:
             return it
         if it.intent == "bid" and it.fields.get("book"):
             return it
+        if au["status"] == "round2":
+            mt = re.search(r"\b(?:take|buy|want|yes|ok)\b[^\d]*(\d+(?:\.\d+)?)\s*(?:kg|kgs|kilos?)?(?:\s*(?:of\s*)?(?:grade\s*)?([abc]\b|mixed|mix))?", low)
+            if mt:
+                last = (json.loads(au["plan"] or "{}").get("last_call") or {})
+                g = (mt.group(2) or "").lower()
+                book = ("blended" if g in ("mixed", "mix") else f"grade-{g.upper()}" if g else
+                        (next(iter(last)) if len(last) == 1 else None))
+                if book:
+                    return Intent("bid", {"book": book, "price": (last.get(book) or {}).get("price") or 0, "kg": float(mt.group(1))}, 0.85, "rules")
         nums = re.findall(r"\$?\s*(\d+(?:\.\d+)?)\s*(kg|kgs|kilos?|t|tons?)?", low)
         prices = [float(n) for n, u in nums if not u and 0.3 <= float(n) <= 20]
         kgs = [float(n) * (1000 if u.startswith("t") else 1) for n, u in nums if u]
@@ -1078,19 +1094,19 @@ class Market:
             letter = (m.group(1) or "").upper() if m and m.group(1) else ("any" if m else None)
         if len(prices) != 1:
             return it
-        supply = self.book_supply(au["id"])
+        supply = self.open_supply(au["id"])
         last = self.db.one("SELECT * FROM bids WHERE auction_id=? AND buyer_id=? ORDER BY id DESC LIMIT 1", (au["id"], p["id"]))
         dem = self.db.one("SELECT * FROM demand WHERE week_id=? AND buyer_id=? ORDER BY kg DESC LIMIT 1", (au["week_id"], p["id"]))
         book = None
         if letter in ("A", "B", "C"):
-            book = f"premium-{letter}" if f"premium-{letter}" in supply else "blended"
+            book = f"grade-{letter}" if f"grade-{letter}" in supply else "blended"
         elif letter == "any":
             book = "blended"
         elif last:
             book = last["book"]
         elif dem:
             g = dem["grade"] or "any"
-            book = f"premium-{g}" if f"premium-{g}" in supply else "blended"
+            book = f"grade-{g}" if f"grade-{g}" in supply else "blended"
         elif len(supply) == 1:
             book = next(iter(supply))
         if not book or book not in supply:
@@ -1223,7 +1239,7 @@ class Market:
             if w["phase"] not in ("intake", "pre") or not tot:
                 au = self.db.one("SELECT * FROM auctions WHERE status IN ('planned','round1','round2') ORDER BY id DESC LIMIT 1")
                 if au:
-                    sup = self.book_supply(au["id"])
+                    sup = self.open_supply(au["id"])
                     return ("In " + self.sale_words(au) + ": " + "; ".join(f"{kg:,.0f} kg of {self.book_words(b)}" for b, kg in sorted(sup.items()))
                             + ".")
                 return "Nothing is on offer right now. I'll text you when farmers start offering for the next auction."
@@ -1304,7 +1320,7 @@ class Market:
         """Accepted bid range per kg: 60% to 140% of the fair-price estimate (exchange-style price band)."""
         from .pricing import estimate
         est = estimate(self).get("grades", {})
-        g = book[-1] if book.startswith("premium-") else "B"
+        g = book[-1] if book.startswith("grade-") else "B"
         if g not in est:
             return None
         return round(est[g]["price"] * 0.6, 2), round(est[g]["price"] * 1.4, 2)
@@ -1317,9 +1333,9 @@ class Market:
                       if pl and pl["opens_at"] else "No auction is open right now; I'll text you when the next one opens.")
             return
         book = f["book"]
-        supply = self.book_supply(au["id"])
-        if book not in supply:
-            self.send(p["phone"], f"There's no {self.book_words(book)} in this auction. On offer: {', '.join(self.book_words(b) for b in supply) or 'nothing'}.")
+        supply = self.open_supply(au["id"])
+        if au["status"] == "round2":
+            self._take(p, au, book, f)
             return
         # Buyers can set conditions, but cannot block individual farmers.
         if p.get("min_grade"):
@@ -1327,6 +1343,9 @@ class Market:
             if book == "blended" or book.split("-")[1] not in allowed:
                 self.send(p["phone"], f"You asked for grade {p['min_grade']} or better only, so I can't take a bid on {self.book_words(book)}.")
                 return
+        if book not in supply:
+            self.send(p["phone"], f"There's no {self.book_words(book)} in this auction. On offer: {', '.join(self.book_words(b) for b in supply) or 'nothing'}.")
+            return
         if not self.subscription_ok(p):
             self.send(p["phone"], f"Your Dure buyer subscription ({money(self.s.billing.buyer_monthly_fee)}/month) is not paid, "
                                   f"so I can't take bids yet. The Dure operator can help you sort it out.")
@@ -1346,11 +1365,37 @@ class Market:
             self.send(p["phone"], f"Bidding for {self.book_words(book)} starts at {money(st['price'])}/kg. "
                                   f"Please send a price at or above that.")
             return
-        rnd = 1 if au["status"] == "round1" else 2
+        kg = min(float(f["kg"]), supply[book])
         self.db.x("INSERT INTO bids(auction_id,buyer_id,book,price,kg,round,created_at) VALUES(?,?,?,?,?,?,?)",
-                  (au["id"], p["id"], book, f["price"], f["kg"], rnd, self.nows()))
-        self.send(p["phone"], f"Got your bid: {money(f['price'])}/kg for {f['kg']:,.0f} kg of {self.book_words(book)}. "
-                              f"To change it, just send a new price before {parse(au['round1_close'] if rnd == 1 else (au['round2_close'] or au['round1_close'])):%a %H:%M}.")
+                  (au["id"], p["id"], book, f["price"], kg, 1, self.nows()))
+        self.send(p["phone"], f"Got your sealed bid: {money(f['price'])}/kg for up to {kg:,.0f} kg of {self.book_words(book)}. "
+                              f"If you win you pay that price. To change it, send a new bid before {parse(au['round1_close']):%a %H:%M}; "
+                              f"the last one counts.")
+
+    def _take(self, p, au: dict, book: str, f: dict) -> None:
+        """Last call: the coffee left after the sealed bids, at a fixed price, first come, first served."""
+        last = (json.loads(au["plan"] or "{}").get("last_call") or {})
+        if book not in last:
+            book = next(iter(last)) if len(last) == 1 else book
+        if book not in last:
+            self.send(p["phone"], "Sealed bidding is closed. Still available: " + ("; ".join(
+                f"{v['kg']:,.0f} kg of {self.book_words(b)} at {money(v['price'])}/kg" for b, v in sorted(last.items())) or "nothing")
+                + ". Reply 'take' with the kg and your PIN.")
+            return
+        lc = last[book]
+        taken = self.db.val("SELECT COALESCE(SUM(kg),0) FROM bids WHERE auction_id=? AND book=? AND round=2", (au["id"], book))
+        left = lc["kg"] - taken
+        u = self.s.guardrails.unit_kg
+        kg = min(float(f.get("kg") or left), left)
+        if kg < left:
+            kg = (kg // u) * u
+        if kg <= 0:
+            self.send(p["phone"], f"Sorry, the {self.book_words(book)} on offer has all been taken.")
+            return
+        self.db.x("INSERT INTO bids(auction_id,buyer_id,book,price,kg,round,created_at) VALUES(?,?,?,?,?,?,?)",
+                  (au["id"], p["id"], book, lc["price"], kg, 2, self.nows()))
+        self.send(p["phone"], f"Done: {kg:,.0f} kg of {self.book_words(book)} at {money(lc['price'])}/kg is reserved for you. "
+                              f"I'll ask you to confirm when the sale closes at {parse(au['round2_close']):%a %H:%M}.")
 
     # ---------------- driver and inspector messages
     def _in_driver(self, p, it: Intent, state: dict) -> None:
@@ -1368,9 +1413,11 @@ class Market:
 
     # ------------------------------------------------------------------ auctions
     def book_words(self, book: str) -> str:
-        """'premium-A' -> 'grade A coffee', 'blended' -> 'mixed-grade coffee' (buyer texts never show book codes)."""
-        if book.startswith("premium-"):
+        """'grade-A' -> 'grade A coffee', 'blended' -> 'mixed-grade coffee' (buyer texts never show book codes)."""
+        if book.startswith("grade-"):
             return f"grade {book.split('-')[1]} {self.s.crop}"
+        if book.startswith("contract-"):
+            return f"grade {book.split('-')[1]} {self.s.crop} on standing order"
         return f"mixed-grade {self.s.crop}"
 
     def sale_words(self, au: dict) -> str:
@@ -1384,13 +1431,13 @@ class Market:
         w = self.db.one("SELECT label FROM weeks WHERE id=?", (au["week_id"],))
         return f"{w['label']}-{au['id']}"
 
-    def assign_pools(self, lot_ids: list[int], week_id: int | None = None) -> dict:
-        """Design the products (books) of a deal from what was pooled and what buyers asked for.
+    def assign_pools(self, lot_ids: list[int], week_id: int | None = None, contracts: dict | None = None) -> dict:
+        """Design the products (books) of a deal: one open pool per grade, for every farmer.
 
-        Premium lots (farmers with a reputation at or above the threshold) are sold by grade, but a grade gets its
-        own product only if there is enough of it and, once buyers have answered the demand survey, someone asked
-        for it. If premium supply of a grade is well above the demand for it, the surplus (lowest reputation first)
-        joins the blended product, so each product is about the size buyers want. Everything else is blended.
+        Lots already taken by standing orders stay in their contract product. Every other lot goes into the pool of
+        its grade, so all buyers compete for the same coffee (no product is cut to one buyer's size, which would let
+        buyers split the market between them) and every farmer of a grade is paid the same price per kg. A grade
+        with too little coffee, or that no buyer asked for, is sold in the mixed lot instead.
         Returns the plan, which is stored with the deal and shown on the dashboard."""
         g = self.s.guardrails
         lots = [self.db.one("SELECT l.*, p.reputation rep FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.id=?",
@@ -1401,46 +1448,145 @@ class Market:
         if pl and pl.ready and demand:      # what buyers will really take, from their record, not only what they said
             demand = pl.effective_demand(wid)
         surveyed = bool(demand)
-        pool = {l["id"]: "blended" for l in lots}
         plan = {"surveyed": surveyed, "books": {}}
+        for b, c in (contracts or {}).items():
+            plan["books"][b] = dict(c, open=True)
+        spot = [l for l in lots if l["pool"] != "contract"]
+        pool = {l["id"]: "blended" for l in spot}
         for gr in GRADES:
-            prem = sorted([l for l in lots if l["rep"] >= g.premium_reputation and l["prelim_grade"] == gr],
-                          key=lambda l: (-l["rep"], l["id"]))
-            sup = sum(l["kg"] for l in prem)
+            mine = [l for l in spot if l["prelim_grade"] == gr]
+            if not mine:
+                continue
+            sup = sum(l["kg"] for l in mine)
             dem = (demand.get(gr) or {}).get("kg", 0)
             book = {"supply_kg": sup, "demand_kg": dem, "stated_kg": (demand.get(gr) or {}).get("stated_kg"),
-                    "buyers": (demand.get(gr) or {}).get("buyers", 0),
-                    "top_price": (demand.get(gr) or {}).get("top_price")}
-            if not prem:
-                continue
+                    "buyers": (demand.get(gr) or {}).get("buyers", 0), "top_price": (demand.get(gr) or {}).get("top_price")}
+            # the survey sets expectations (and the opening price), not whether a grade is sold on its own: a grade
+            # pool any buyer can bid on sells better than the same coffee hidden in a mixed lot
             if sup < g.min_book_kg:
-                book.update(open=False, reason=f"only {sup:,.0f} kg premium grade {gr}: sold in the blended product")
-            elif surveyed and dem < g.min_book_kg:
-                book.update(open=False, reason=f"no buyer asked for {g.min_book_kg:,.0f}+ kg of grade {gr}: sold blended")
+                book.update(open=False, reason=f"only {sup:,.0f} kg of grade {gr}: sold in the mixed lot")
             else:
-                keep, cum = [], 0.0
-                cap = dem * g.demand_fit if surveyed else float("inf")
-                for l in prem:
-                    if cum + l["kg"] <= max(cap, g.min_book_kg) or not keep:
-                        keep.append(l); cum += l["kg"]
-                for l in keep:
-                    pool[l["id"]] = "premium"
-                moved = sup - cum
-                book.update(open=True, kg=cum, reason=(f"sized to demand: {moved:,.0f} kg surplus moved to blended"
-                                                       if moved > 0 else "enough supply and demand for its own product"))
-            plan["books"][f"premium-{gr}"] = book
-        blended_kg = sum(l["kg"] for l in lots if pool[l["id"]] == "blended")
+                for l in mine:
+                    pool[l["id"]] = "grade"
+                book.update(open=True, kg=sup, reason=f"all grade {gr} in one pool: every buyer bids for it, every farmer "
+                                                      f"gets the same price per kg")
+            plan["books"][f"grade-{gr}"] = book
+        blended_kg = sum(l["kg"] for l in spot if pool[l["id"]] == "blended")
         plan["books"]["blended"] = {"open": blended_kg > 0, "kg": blended_kg, "supply_kg": blended_kg,
                                     "demand_kg": (demand.get("any") or {}).get("kg", 0),
                                     "buyers": (demand.get("any") or {}).get("buyers", 0),
                                     "top_price": (demand.get("any") or {}).get("top_price"),
-                                    "reason": "all grades together, paid by grade weight"}
-        for lid, pl in pool.items():
-            self.db.x("UPDATE lots SET pool=? WHERE id=?", (pl, lid))
+                                    "reason": "the grades too small for their own pool, together, paid by grade weight"}
+        for lid, pl_ in pool.items():
+            self.db.x("UPDATE lots SET pool=? WHERE id=?", (pl_, lid))
         return plan
 
+    # ------------------------------------------------------------------ standing orders (the contract market)
+    def propose_standing_order(self, buyer_id: int, grade: str, kg: float, premium: float, note: str = "",
+                               by: str = "operator") -> int:
+        """A buyer's order for the same coffee every cycle at the fair price plus a premium. It is a money decision, so
+        it only starts once a person approves it."""
+        b = self.participant(buyer_id)
+        if not b or b["role"] != "buyer":
+            raise ValueError("not a buyer")
+        if grade not in GRADES:
+            raise ValueError("grade must be A, B or C")
+        kg = float(kg); premium = float(premium)
+        if not (self.s.guardrails.unit_kg <= kg <= 5000):
+            raise ValueError(f"kg per cycle must be between {self.s.guardrails.unit_kg:,.0f} and 5,000")
+        if not (0 <= premium <= 0.15):
+            raise ValueError("the premium must be between 0% and 15%")
+        oid = self.db.x("INSERT INTO standing_orders(buyer_id,grade,kg,premium,status,created_at,note) VALUES(?,?,?,?,?,?,?)",
+                        (buyer_id, grade, kg, premium, "proposed", self.nows(), (note or "")[:200]))
+        self.operator.request_approval(
+            "approve_standing_order", {"order_id": oid},
+            f"{b['name']} wants a standing order: {kg:,.0f} kg of grade {grade} {self.s.crop} every cycle at Dure's fair "
+            f"price +{premium * 100:.0f}%. Approve to start it from the next deal; it is filled first by farmers with a "
+            f"reputation of {self.s.guardrails.premium_reputation:.0f}+, with {self.s.guardrails.newcomer_share * 100:.0f}% "
+            f"kept for farmers new to Dure.", "rules")
+        return oid
+
+    def set_standing_order(self, oid: int, active: bool, by: str = "operator") -> None:
+        o = self.db.one("SELECT * FROM standing_orders WHERE id=?", (oid,))
+        if not o:
+            return
+        self.db.x("UPDATE standing_orders SET status=?, approved_by=? WHERE id=?",
+                  ("active" if active else "ended", by[:40], oid))
+        if active:
+            self.send_to(o["buyer_id"], f"Your standing order is on: {o['kg']:,.0f} kg of grade {o['grade']} {self.s.crop} "
+                                        f"every cycle at Dure's fair price +{o['premium'] * 100:.0f}%. No bidding needed; "
+                                        f"I'll text you the kg and price when each deal opens.")
+        elif o["status"] == "active":
+            self.send_to(o["buyer_id"], f"Your standing order for grade {o['grade']} {self.s.crop} has ended. "
+                                        f"You can still bid in every auction.")
+
+    def newcomer(self, farmer_id: int) -> bool:
+        n = self.db.val("SELECT COUNT(*) FROM settlements WHERE farmer_id=?", (farmer_id,)) or 0
+        return n < self.s.guardrails.newcomer_sales
+
+    def fill_contracts(self, aid: int) -> dict:
+        """Fill the active standing orders from this deal's lots before the auction opens.
+
+        The farmers with a reputation at or above the threshold come first (highest first), so a good record leads
+        to a steady buyer and a better price; a share of every order is kept for farmers new to Dure, so the standing
+        orders never become a closed club. Each contract product is paid out like a pool: same grade, same price."""
+        orders = self.db.q("SELECT * FROM standing_orders WHERE status='active' ORDER BY id")
+        if not orders:
+            return {}
+        from .pricing import estimate
+        est = estimate(self).get("grades", {})
+        res = self.reserve()
+        g = self.s.guardrails
+        lots = self.db.q("SELECT l.*, p.reputation rep, p.strikes strikes FROM lots l JOIN participants p ON p.id=l.farmer_id "
+                         "WHERE l.auction_id=? AND l.status='in_auction'", (aid,))
+        out = {}
+        for gr in GRADES:
+            ords = [o for o in orders if o["grade"] == gr]
+            fair = (est.get(gr) or {}).get("price")
+            if not ords or not fair:
+                continue
+            want = sum(o["kg"] for o in ords)
+            mine = [l for l in lots if l["prelim_grade"] == gr]
+            new = sorted([l for l in mine if self.newcomer(l["farmer_id"]) and not (l["strikes"] or 0)], key=lambda l: l["id"])
+            good = sorted([l for l in mine if l["rep"] >= g.premium_reputation and l not in new], key=lambda l: (-l["rep"], l["id"]))
+            chosen, cum, cum_new = [], 0.0, 0.0
+            for l in new:                                           # the newcomers' share first, so it is never crowded out
+                if cum_new + l["kg"] <= want * g.newcomer_share:
+                    chosen.append(l); cum_new += l["kg"]
+            cum = cum_new
+            for l in good + [l for l in new if l not in chosen]:
+                if cum + l["kg"] <= want * 1.05:
+                    chosen.append(l); cum += l["kg"]
+            if not chosen:
+                continue
+            left = cum
+            for o in ords:
+                if left <= 0:
+                    break
+                price = round(max(fair * (1 + o["premium"]), res.get(gr, 0)), 2)
+                take = min(o["kg"], left)
+                left -= take
+                self.db.x("INSERT INTO allocations(auction_id,buyer_id,book,price,kg,confirmed) VALUES(?,?,?,?,?,1)",
+                          (aid, o["buyer_id"], f"contract-{gr}", price, take))
+            if left > 0:                                            # the last sack's extra kg goes to the last order
+                self.db.x("UPDATE allocations SET kg=kg+? WHERE id=(SELECT MAX(id) FROM allocations WHERE auction_id=? "
+                          "AND book=?)", (left, aid, f"contract-{gr}"))
+            for l in chosen:
+                self.db.x("UPDATE lots SET pool='contract' WHERE id=?", (l["id"],))
+            out[f"contract-{gr}"] = {"kg": cum, "supply_kg": cum, "demand_kg": want, "orders": len(ords),
+                                     "newcomer_kg": cum_new, "fair": round(fair, 2),
+                                     "reason": f"{len(ords)} standing order(s) for {want:,.0f} kg; filled by reputation "
+                                               f"{g.premium_reputation:.0f}+ first, {cum_new:,.0f} kg from farmers new to Dure"}
+        return out
+
+    def open_supply(self, auction_id: int) -> dict:
+        """The products buyers bid for (standing-order coffee is already sold)."""
+        return {b: k for b, k in self.book_supply(auction_id).items() if not b.startswith("contract-")}
+
     def book_of(self, l: dict) -> str:
-        return f"premium-{l['prelim_grade']}" if l["pool"] == "premium" else "blended"
+        if l["pool"] in ("grade", "contract"):
+            return f"{l['pool']}-{l['prelim_grade']}"
+        return "blended"
 
     def book_supply(self, auction_id: int) -> dict:
         out: dict = {}
@@ -1477,7 +1623,8 @@ class Market:
         ids = [l["id"] for l in lots]
         self.db.x(f"UPDATE lots SET status='in_auction', auction_id=?, updated_at=? WHERE id IN ({','.join('?'*len(ids))})",
                   (aid, self.nows(), *ids))
-        plan = self.assign_pools(ids, w["id"])
+        contracts = self.fill_contracts(aid) if kind == "main" else {}
+        plan = self.assign_pools(ids, w["id"], contracts)
         plan["start"] = self.start_prices(aid, plan)
         if getattr(self, "operator", None):
             plan["brain"] = self.operator.conductor.plan_confidence(plan)
@@ -1496,7 +1643,7 @@ class Market:
             tot, farms = sum(l["kg"] for l in lots), len({l["farmer_id"] for l in lots})
             for l in lots:
                 self.send_to(l["farmer_id"], f"This week's pool is closed: {tot:,.0f} kg from {farms} farms, including "
-                                             f"{self.talk.describe(l)}. Buyers bid {when(self, opens)}; I'll text you the best price.")
+                                             f"{self.talk.describe(l)}.\n\nBuyers bid {when(self, opens)}.\nI'll text you the price.")
             return aid
         self.announce_auction(aid)
         return aid
@@ -1507,25 +1654,31 @@ class Market:
         plan = json.loads(au["plan"] or "{}")
         starts = plan.get("start", {})
         lots = self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='in_auction'", (aid,))
-        supply = self.book_supply(aid)
+        supply = self.open_supply(aid)
         mix = self.blend_mix(aid)
         mixw = ", ".join(f"{g} {v * 100:.0f}%" for g, v in sorted(mix.items()) if v >= 0.05)
         books = "\n".join(f"- {kg:,.0f} kg of {self.book_words(b)}" + (f" ({mixw})" if b == "blended" and mixw else "")
-                          + (f", starting at {money(starts[b]['price'])}/kg" if starts.get(b) else "") for b, kg in sorted(supply.items()))
+                          + (f", from {money(starts[b]['price'])}/kg" if starts.get(b) else "") for b, kg in sorted(supply.items()))
         sale = self.sale_words(au)
         ex = next(iter(sorted(supply)), "blended")
         exg = "" if len(supply) == 1 else (" mixed" if ex == "blended" else " " + ex.split("-")[1])
         exp = f"{(starts.get(ex) or {}).get('price') or self.reference_price() or 2.85:.2f}"
-        for b in self.db.q("SELECT * FROM participants WHERE role='buyer' AND active=1"):
-            lead = ("Rain is coming, so Dure is selling some coffee early." if kind == "express" else
-                    f"{sale.capitalize()} is open.").replace("coffee", self.s.crop)
-            self.send(b["phone"], f"{lead} On offer:\n{books}\nFirst round closes {r1:%a %H:%M}. Send your price per kg "
-                                  f"and PIN, e.g. '{exp}{exg} #PIN'. Add an amount if you want less than all of it: '{exp}{exg} 500kg #PIN'.")
+        for a in self.db.q("SELECT * FROM allocations WHERE auction_id=? AND book LIKE 'contract-%' AND dropped=0", (aid,)):
+            self.send_to(a["buyer_id"], f"Your standing order this cycle: {a['kg']:,.0f} kg of grade {a['book'][-1]} "
+                                        f"{self.s.crop} at {money(a['price'])}/kg (Dure's fair price plus your premium). "
+                                        f"Nothing to do; the farmers confirm by Friday and I'll text you the final kg.")
+        if supply:
+            for b in self.db.q("SELECT * FROM participants WHERE role='buyer' AND active=1"):
+                lead = ("Rain is coming, so Dure is selling some coffee early." if kind == "express" else
+                        f"{sale.capitalize()} is open.").replace("coffee", self.s.crop)
+                self.send(b["phone"], f"{lead} On offer:\n{books}\nSend one sealed bid by {r1:%a %H:%M}: your price per kg, "
+                                      f"the kg you want and your PIN, e.g. '{exp}{exg} 200kg #PIN'. Nobody sees your bid; "
+                                      f"the highest prices are served first and each buyer pays the price they bid.")
         if kind == "express":           # a main auction was already announced to farmers when the pool closed
             from .talk import when
             for l in lots:
-                self.send_to(l["farmer_id"], f"Rain is coming, so Dure opened a quick sale for {self.talk.describe(l)}. "
-                                             f"Buyers bid until {when(self, parse(au['round2_close'] or au['round1_close']))}; "
+                self.send_to(l["farmer_id"], f"Rain is coming, so Dure opened a quick sale for {self.talk.describe(l)}.\n\n"
+                                             f"Buyers bid until {when(self, parse(au['round2_close'] or au['round1_close']))}.\n"
                                              f"I'll text you the best price and you decide.")
 
     # ------------------------------------------------------------------ starting prices and the plan review
@@ -1541,7 +1694,7 @@ class Market:
         from .pricing import estimate
         est = estimate(self).get("grades", {})
         out = {}
-        for book, kg in self.book_supply(aid).items():
+        for book, kg in self.open_supply(aid).items():
             lots = [l for l in self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='in_auction'", (aid,))
                     if self.book_of(l) == book]
             if not lots:
@@ -1641,16 +1794,17 @@ class Market:
         plan = json.loads(au["plan"] or "{}")
         g_min = self.s.guardrails.min_book_kg
         for g in GRADES:
-            if f"premium-{g}" not in targets:
+            if f"grade-{g}" not in targets:
                 continue
-            want = max(0.0, float(targets[f"premium-{g}"]))
+            want = max(0.0, float(targets[f"grade-{g}"]))
             lots = self.db.q("SELECT l.*, p.reputation rep FROM lots l JOIN participants p ON p.id=l.farmer_id "
-                             "WHERE l.auction_id=? AND l.status='in_auction' AND l.prelim_grade=? ORDER BY p.reputation DESC, l.id",
+                             "WHERE l.auction_id=? AND l.status='in_auction' AND l.prelim_grade=? AND COALESCE(l.pool,'')<>'contract' "
+                             "ORDER BY p.reputation DESC, l.id",
                              (aid, g))
             cum = 0.0
             for l in lots:
                 take = want >= g_min and (cum + l["kg"] <= want * 1.05 or cum == 0)
-                self.db.x("UPDATE lots SET pool=? WHERE id=?", ("premium" if take else "blended", l["id"]))
+                self.db.x("UPDATE lots SET pool=? WHERE id=?", ("grade" if take else "blended", l["id"]))
                 cum += l["kg"] if take else 0
         fresh = self.start_prices(aid, plan)
         est_floor = {b: v["fair"] * 0.6 for b, v in fresh.items()}
@@ -1672,33 +1826,101 @@ class Market:
         self.db.x("UPDATE auctions SET approved_by=?, approved_at=? WHERE id=? AND status='planned'", (by[:40], self.nows(), aid))
 
     def latest_bids(self, auction_id: int, book: str, exclude: set[int] = frozenset()) -> list[dict]:
+        """Each buyer's sealed bid (the last one sent counts) and any last-call takes, best price first."""
         rows = self.db.q("SELECT * FROM bids WHERE auction_id=? AND book=? ORDER BY id", (auction_id, book))
-        best: dict[int, dict] = {}
+        sealed: dict[int, dict] = {}
+        takes = []
         for r in rows:
             if r["buyer_id"] in exclude:
                 continue
-            cur = best.get(r["buyer_id"])
-            if cur is None or r["price"] >= cur["price"]:
-                best[r["buyer_id"]] = r
-        return sorted(best.values(), key=lambda r: (-r["price"], r["id"]))
+            if r["round"] == 1:
+                sealed[r["buyer_id"]] = r
+            else:
+                takes.append(r)
+        return sorted(list(sealed.values()) + takes, key=lambda r: (-r["price"], r["round"], r["id"]))
+
+    def allocate(self, bids: list[dict], supply_kg: float, cap: bool = True) -> list[tuple[int, float, float]]:
+        """Pay-as-bid allocation of one product: (buyer, kg, price) with each buyer paying the price they bid.
+
+        Highest price first, in units of unit_kg. In a first pass no buyer takes more than buyer_cap of the product
+        when two or more buyers bid (one buyer cannot corner a grade); a second pass offers what is left to the
+        capped buyers again, best price first, so the cap never leaves coffee unsold."""
+        g = self.s.guardrails
+        u = g.unit_kg
+        left = supply_kg
+        per: dict[int, float] = {}
+        got = [0.0] * len(bids)
+        limit = supply_kg * g.buyer_cap if cap and len({b["buyer_id"] for b in bids}) >= 2 else supply_kg
+        for pas in (0, 1):
+            for i, b in enumerate(bids):
+                if left <= 1e-6:
+                    break
+                room = b["kg"] - got[i]
+                if pas == 0:
+                    room = min(room, limit - per.get(b["buyer_id"], 0))
+                take = min(room, left)
+                if take < left:                 # whole units, except the very last remainder of the product
+                    take = (take // u) * u
+                if take <= 0:
+                    continue
+                got[i] += take; left -= take
+                per[b["buyer_id"]] = per.get(b["buyer_id"], 0) + take
+        out = [(b["buyer_id"], got[i], b["price"]) for i, b in enumerate(bids) if got[i] > 0]
+        # a sliver under one unit left over goes to the last buyer served, within the 10% delivery tolerance
+        if 0 < left < u and out and left <= 0.1 * out[-1][1]:
+            out[-1] = (out[-1][0], out[-1][1] + left, out[-1][2])
+        merged: dict[tuple, float] = {}
+        for bid, kg, pr in out:                # one row per buyer and price
+            merged[(bid, pr)] = merged.get((bid, pr), 0) + kg
+        return [(bid, kg, pr) for (bid, pr), kg in merged.items()]
 
     def end_round1(self, au: dict) -> None:
-        self.db.x("UPDATE auctions SET status='round2' WHERE id=?", (au["id"],))
-        lines = []
-        for book in sorted(self.book_supply(au["id"])):
-            bs = self.latest_bids(au["id"], book)
-            lines.append(f"{self.book_words(book)} " + (f"at {money(bs[0]['price'])}/kg" if bs else "has no bids yet"))
-        txt = "; ".join(lines)
+        """Sealed bidding is over. If coffee would be left unsold, offer it once at a fixed price (first come, first
+        served) instead of a second round of bidding; otherwise clear now."""
+        res = json.loads(self.db.val("SELECT reserve FROM weeks WHERE id=?", (au["week_id"],)) or "{}")
+        plan = json.loads(au["plan"] or "{}")
+        last = {}
+        for book, kg in self.open_supply(au["id"]).items():
+            al = self.allocate(self.latest_bids(au["id"], book), kg)
+            sold = sum(k for _, k, _ in al)
+            left = kg - sold
+            if left < max(50.0, 2 * self.s.guardrails.unit_kg):
+                continue
+            avg = sum(k * p for _, k, p in al) / sold if sold else None
+            start = ((plan.get("start") or {}).get(book) or {}).get("price")
+            price = round(max(x for x in (avg, start, self.book_reserve(au["id"], book, res), 0) if x is not None), 2)
+            last[book] = {"kg": round(left), "price": price}
+        if not au["round2_close"] or parse(au["round2_close"]) <= self.now:
+            self.clear(au)
+            return
+        # the results come at the published time either way (round2_close), so the calendar never moves
+        plan["last_call"] = last
+        self.db.x("UPDATE auctions SET status='round2', plan=? WHERE id=?", (json.dumps(plan), au["id"]))
+        if not last:
+            return
+        lines = "\n".join(f"- {v['kg']:,.0f} kg of {self.book_words(b)} at {money(v['price'])}/kg" for b, v in sorted(last.items()))
+        ex = sorted(last)[0]
+        exg = "" if len(last) == 1 else (" mixed" if ex == "blended" else " " + ex.split("-")[1])
         for b in self.db.q("SELECT * FROM participants WHERE role='buyer' AND active=1"):
-            self.send(b["phone"], f"First round of {self.sale_words(au)} is done. Best prices so far: {txt}. "
-                                  f"You have until {parse(au['round2_close']):%H:%M} to raise your price, same format as before.")
+            self.send(b["phone"], f"Sealed bids for {self.sale_words(au)} are in. Still available at a fixed price, first come, "
+                                  f"first served, until {parse(au['round2_close']):%a %H:%M}:\n{lines}\n"
+                                  f"To take some, reply with the kg and your PIN, e.g. 'take 100{exg} #PIN'.")
 
     def clear(self, au: dict) -> None:
-        """Uniform-price clearing per book; checks the reserve; opens the confirmation window."""
+        """Pay-as-bid allocation per product; checks the reserve; opens the confirmation window.
+
+        Standing-order products are already sold at their agreed price. The farmers of a product are paid its
+        kg-weighted average price (the pool price), whichever buyer took their sacks."""
         res = json.loads(self.db.val("SELECT reserve FROM weeks WHERE id=?", (au["week_id"],)) or "{}")
         supply = self.book_supply(au["id"])
         result = {}
         for book, kg in supply.items():
+            if book.startswith("contract-"):
+                al = self.db.q("SELECT * FROM allocations WHERE auction_id=? AND book=? AND dropped=0", (au["id"], book))
+                sold = sum(a["kg"] for a in al)
+                result[book] = {"price": round(sum(a["kg"] * a["price"] for a in al) / sold, 2) if sold else None,
+                                "sold_kg": sold, "supply_kg": kg, "contract": True, "bidders": len({a["buyer_id"] for a in al})}
+                continue
             r = self._clear_book(au, book, kg, set())
             result[book] = r
             reserve = self.book_reserve(au["id"], book, res)
@@ -1707,17 +1929,17 @@ class Market:
                 r["held"] = True
                 self.operator.request_approval(
                     "accept_below_reserve", {"auction_id": au["id"], "book": book},
-                    f"{self.book_words(book)[:1].upper() + self.book_words(book)[1:]} sold at {money(r['price'])}/kg in the auction, below the lowest price farmers should get ({money(reserve)}/kg). Accept it or keep the coffee for the next auction.")
+                    f"{self.book_words(book)[:1].upper() + self.book_words(book)[1:]} sold at an average of {money(r['price'])}/kg in the auction, below the lowest price farmers should get ({money(reserve)}/kg). Accept it or keep the coffee for the next auction.")
         self.db.x("UPDATE auctions SET status='confirm', confirm_close=?, result=? WHERE id=?",
                   (iso(self.now + timedelta(minutes=self.s.schedule.confirm_minutes)), json.dumps(result), au["id"]))
         for book, r in result.items():
-            if not r.get("held"):
+            if not r.get("held") and not r.get("contract"):
                 self._notify_awards(au, book)
 
     def book_reserve(self, auction_id: int, book: str, res: dict) -> float | None:
         if not res:
             return None
-        if book.startswith("premium-"):
+        if book.startswith("grade-"):
             return res.get(book[-1])
         rows = self.db.q("SELECT prelim_grade g, SUM(kg) kg FROM lots WHERE auction_id=? AND pool='blended' "
                          "AND status='in_auction' GROUP BY g", (auction_id,))
@@ -1734,22 +1956,16 @@ class Market:
 
     def _clear_book(self, au: dict, book: str, supply_kg: float, exclude: set[int]) -> dict:
         self.db.x("DELETE FROM allocations WHERE auction_id=? AND book=? AND dropped=0", (au["id"], book))
-        left, price, alloc = supply_kg, None, []
-        for b in self.latest_bids(au["id"], book, exclude):
-            if left <= 0:
-                break
-            take = min(b["kg"], left)
-            alloc.append((b["buyer_id"], take))
-            left -= take
-            price = b["price"]
-        # A sliver (under 25 kg, within the ±10% delivery tolerance) goes to the buyer above, not as a separate win.
-        if len(alloc) > 1 and alloc[-1][1] < 25 and alloc[-1][1] <= 0.1 * alloc[-2][1]:
-            alloc[-2] = (alloc[-2][0], alloc[-2][1] + alloc[-1][1])
-            alloc.pop()
-        for buyer_id, kg in alloc:
+        bids = self.latest_bids(au["id"], book, exclude)
+        al = self.allocate(bids, supply_kg)
+        for buyer_id, kg, price in al:
             self.db.x("INSERT INTO allocations(auction_id,buyer_id,book,price,kg) VALUES(?,?,?,?,?)",
                       (au["id"], buyer_id, book, price, kg))
-        return {"price": price, "sold_kg": supply_kg - left, "supply_kg": supply_kg}
+        sold = sum(k for _, k, _ in al)
+        return {"price": round(sum(k * p for _, k, p in al) / sold, 2) if sold else None,
+                "low": min((p for _, _, p in al), default=None), "high": max((p for _, _, p in al), default=None),
+                "sold_kg": sold, "supply_kg": supply_kg, "bidders": len({b["buyer_id"] for b in bids}),
+                "top_share": round(max(sum(k for b_, k, _ in al if b_ == x) for x in {a[0] for a in al}) / sold, 2) if sold else None}
 
     def _notify_awards(self, au: dict, book: str) -> None:
         mins = self.s.schedule.confirm_minutes
@@ -1801,18 +2017,14 @@ class Market:
                                  (au["id"], book))
                 excl_book = excl | {k["buyer_id"] for k in keep}
                 bids = self.latest_bids(au["id"], book, excl_book)
-                taken, price = [], None
-                for b in bids:
-                    if left <= 0:
-                        break
-                    take = min(b["kg"], left)
-                    taken.append((b["buyer_id"], take)); left -= take; price = b["price"]
-                for buyer_id, take in taken:   # uniform price, as in the main clearing
+                taken = self.allocate(bids, left, cap=False)
+                for buyer_id, take, pr in taken:      # each pays what they bid; confirmed buyers keep their price
                     self.db.x("INSERT INTO allocations(auction_id,buyer_id,book,price,kg) VALUES(?,?,?,?,?)",
-                              (au["id"], buyer_id, book, price, take))
-                if taken and price is not None:  # one price for the whole book: buyers who confirmed pay the new, lower one
-                    self.db.x("UPDATE allocations SET price=? WHERE auction_id=? AND book=? AND confirmed=1 AND dropped=0 "
-                              "AND price>?", (price, au["id"], book, price))
+                              (au["id"], buyer_id, book, pr, take))
+                rows = self.db.q("SELECT kg, price FROM allocations WHERE auction_id=? AND book=? AND dropped=0", (au["id"], book))
+                tot = sum(r["kg"] for r in rows)
+                price = round(sum(r["kg"] * r["price"] for r in rows) / tot, 2) if tot else None
+                result.setdefault(book, {})["price"] = price
                 reserve = result.get(book, {}).get("reserve")
                 if price and reserve and price < reserve * (1 - self.s.guardrails.reserve_tolerance):
                     result[book]["held"] = True
@@ -1849,11 +2061,13 @@ class Market:
             else:
                 avg = sum(a["kg"] * a["price"] for a in allocs) / sold
                 meta["books"][book] = {"price": round(avg, 2), "sold": sold}
-            lots = self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='in_auction' ORDER BY risk DESC, id",
-                             (au["id"],))
+            lots = self.db.q("SELECT l.*, p.reputation rep FROM lots l JOIN participants p ON p.id=l.farmer_id "
+                             "WHERE l.auction_id=? AND l.status='in_auction' ORDER BY l.risk DESC, l.id", (au["id"],))
             lots = [l for l in lots if self.book_of(l) == book]
-            # who gets the sold kilograms: first the farmers whose minimum the price already meets (they will say
-            # YES), then those with no minimum, then the rest; within each, the lots most at risk of losing quality
+            # who gets the sold kilograms when there is more coffee than buyers took: first the farmers whose minimum
+            # the price already meets (they will say YES), then those with no minimum, then the rest; within each, a
+            # reputation of the standing-order level or more first (a good record sells first), then the lots most
+            # at risk of losing quality
             bp = meta["books"][book]["price"]
             def _fits(l):
                 if not bp:
@@ -1863,7 +2077,8 @@ class Market:
                     return 1
                 est = bp * (weights[l["prelim_grade"]] / (weights.get("B") or 1) if book == "blended" else 1)
                 return 0 if want <= est else 2
-            lots.sort(key=lambda l: (_fits(l), -(l["risk"] or 0), l["id"]))
+            lots.sort(key=lambda l: (_fits(l), 0 if (l["rep"] or 0) >= self.s.guardrails.premium_reputation else 1,
+                                     -(l["risk"] or 0), l["id"]))
             cum, chosen = 0.0, []
             for l in lots:
                 if allocs and cum + l["kg"] <= sold * 1.10:     # within the buyers' ±10% delivery tolerance
@@ -1899,8 +2114,8 @@ class Market:
 
     def _weights_from_auction(self, au: dict, result: dict) -> dict:
         w = dict(self.grade_weights())
-        pa = result.get("premium-A", {}).get("price")
-        got = {g: result.get(f"premium-{g}", {}).get("price") for g in GRADES}
+        pa = result.get("grade-A", {}).get("price")
+        got = {g: result.get(f"grade-{g}", {}).get("price") for g in GRADES}
         if pa and all(got.values()):
             w = {g: round(got[g] / pa, 3) for g in GRADES}
             self.db.set_flag("grade_weights", w, self.nows())
@@ -2013,7 +2228,9 @@ class Market:
         if book == "blended":
             b = meta["books"]["blended"]
             return round(b["price"] * w[grade] / b["wavg"], 2)
-        own = meta["books"].get(f"premium-{grade}", {}).get("price")
+        if book.startswith("contract-") and grade == l["prelim_grade"] and meta["books"].get(book, {}).get("price"):
+            return meta["books"][book]["price"]
+        own = meta["books"].get(f"grade-{grade}", {}).get("price")
         if own:
             return own
         return round(l["offered_price"] * w[grade] / w[l["prelim_grade"]], 2)
@@ -2120,6 +2337,12 @@ class Market:
         if w["phase"] == "intake" and now >= remind_at and not self.db.flag(f"survey_reminder:{w['id']}"):
             self.db.set_flag(f"survey_reminder:{w['id']}", True, self.nows())
             self.demand_survey(w, reminder=True)
+        if self.s.coffee and w["phase"] == "intake":
+            for l in self.db.q("SELECT * FROM lots WHERE week_id=? AND status='offered' AND photo_file IS NULL "
+                               "AND photo_grade IS NULL AND created_at<=?", (w["id"], iso(now - timedelta(hours=2)))):
+                if not self.db.flag(f"photo_ask:{l['id']}"):
+                    self.db.set_flag(f"photo_ask:{l['id']}", True, self.nows())
+                    self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "photo_ask"))
         day = now.strftime("%Y-%m-%d")
         if self.db.flag("retention_day") != day:     # once a day: erase old SMS text (data minimisation)
             cutoff = iso(now - timedelta(days=self.s.security.sms_retention_days))

@@ -49,9 +49,12 @@ class Guardrails:
     truck_cap_per_kg: float = 0.45          # ZMW per kg; tenders above need approval
     express_risk: float = 70.0              # lot risk that triggers an express auction proposal
     advice_risk: float = 50.0               # lot risk that triggers storage advice
-    premium_reputation: float = 70.0        # farmer reputation for the premium pool
+    premium_reputation: float = 70.0        # farmer reputation that qualifies for standing orders (and is sold first)
     min_book_kg: float = 1000.0             # smallest product (book) worth auctioning on its own
-    demand_fit: float = 1.3                 # premium supply above demand x this moves to the blended product
+    buyer_cap: float = 0.5                  # first pass of the allocation: no buyer takes more than this share of a product
+    unit_kg: float = 25.0                   # coffee is allocated to buyers in units of this many kg
+    newcomer_share: float = 0.2             # share of every standing order kept for farmers new to Dure
+    newcomer_sales: int = 3                 # a farmer with fewer sales than this counts as new
     deposit_rate: float = 0.10              # share of awarded value buyers deposit
     stale_price_days: int = 14
     max_sms_per_minute: int = 20
@@ -126,7 +129,7 @@ PROFILES = {
                    "splits": {"A": 5.0, "B": 23.0, "C": 86.0},
                    "cold_start_weights": {"A": 1.12, "B": 1.00, "C": 0.76},
                    "reserve_factor": {"A": 1.10, "B": 0.97, "C": 0.72}},
-        "guardrails": {"min_auction_kg": 1500.0, "haul_cost_per_kg": 0.05, "truck_cap_per_kg": 0.08, "min_book_kg": 300.0},
+        "guardrails": {"min_auction_kg": 1500.0, "haul_cost_per_kg": 0.05, "truck_cap_per_kg": 0.08, "min_book_kg": 200.0},
         "example_offer": "I have 50 kg of coffee, minimum $2.60",
         "network": {"latitude": -8.84, "longitude": 125.32},
     },

@@ -144,7 +144,7 @@ function candleChart(cs, o = {}) {
     if (c.high && c.low) g.append(svg("line", { x1: X(i), x2: X(i), y1: Y(c.high), y2: Y(c.low), class: "wick " + cls }));
     if (o_ && cl) g.append(svg("rect", { x: X(i) - cw / 2, y: Y(Math.max(o_, cl)), width: cw, height: Math.max(1.5, Math.abs(Y(o_) - Y(cl))), rx: 1.5, class: "body " + cls }));
     if (c.fair) g.append(svg("line", { x1: X(i) - cw / 2 - 3, x2: X(i) + cw / 2 + 3, y1: Y(c.fair), y2: Y(c.fair), class: "fairdash" }));
-    const name = c.book === "blended" ? "Mixed lot" : "Grade " + c.book.slice(-1);
+    const name = BOOKNAME(c.book);
     g.append(svg("rect", { x: X(i) - (W - L - R) / n / 2, y: T, width: (W - L - R) / n, height: H - T - B, fill: "transparent",
       "data-tip": `${c.deal} · ${name}\nOpened ${money(c.open)} · closed ${money(c.close)}\nBids ${money(c.low)} to ${money(c.high)} (${c.bids})\n` +
         `Dure's baseline ${money(c.fair)} · ${kg(c.kg)} sold` }));
@@ -414,7 +414,7 @@ function bigDonut(parts, center, sub) {
   return g;
 }
 function legendRows(items) { return el("div", { class: "lrows" }, items.map(([c, l, v]) => el("div", {}, el("i", { class: "dot", style: `background:${c}` }), el("span", {}, l), el("b", {}, v)))); }
-const BOOK_C = { "premium-A": "#3a8a4c", "premium-B": "#d0951c", "premium-C": "#9c4a28", blended: "#5b6b8c" };
+const BOOK_C = { "grade-A": "#3a8a4c", "grade-B": "#d0951c", "grade-C": "#9c4a28", "contract-A": "#3a8a4c", "contract-B": "#d0951c", "contract-C": "#9c4a28", blended: "#5b6b8c" };
 function stageCards(o, offered, pool) {
   const sv = o.stage || {}, au = sv.auction, W = Math.max(440, Math.round((window.innerWidth - 470) * 0.55));
   if (sv.stage === "offers" || !sv.stage) return [offered, pool];
@@ -612,7 +612,7 @@ async function openEvidence(t) {
       { h: "Photo", f: r => r.photo_file ? el("img", { class: "thumb sm", src: "/api/photos/" + r.photo_file, alt: "photo" }) : "-" }], ev.items));
   if (ev.weather) parts.push(el("h3", {}, "Forecast it used"), table([{ h: "Day", f: d => d.date }, { h: "Rain chance", f: d => d.rain_prob + "%" },
     { h: "Rain", f: d => `${d.rain_mm} mm` }], ev.weather));
-  if (ev.bids && ev.bids.length) parts.push(el("h3", {}, "Latest bids"), table([{ h: "Buyer", f: r => r.name }, { h: "Product", f: r => r.book.replace("premium-", "grade ") },
+  if (ev.bids && ev.bids.length) parts.push(el("h3", {}, "Latest bids"), table([{ h: "Buyer", f: r => r.name }, { h: "Product", f: r => BOOKNAME(r.book) },
     { h: "Price", f: r => money(r.price) }, { h: "Kg", f: r => kg(r.kg) }, { h: "When", f: r => dayhm(r.created_at) }], ev.bids));
   if (ev.messages && ev.messages.length) parts.push(el("h3", {}, `Messages with ${ev.person.name}`), el("div", { class: "feed-list" }, ev.messages.map(m => feedRow({ ...m, name: ev.person.name, phone: ev.person.phone }))));
   if (ev.deal) parts.push(el("button", { class: "tonal", onclick: () => { closeDrawer(); go("deals", ev.deal); } }, "Open the deal"));
@@ -722,7 +722,7 @@ function repPanel(ev, cur) {
   if (pts.length) pts.unshift({ t: pts[0].t - DAY, v: Math.max(0, Math.min(100, v)) });
   if (pts.length) pts.push({ t: Math.max(pts[pts.length - 1].t, tOf(ST.now)), v: cur });
   const chart = pts.length > 1 ? tvChart({ series: [{ name: "reputation", color: ACCENT, step: true, area: true, pts }],
-    fmt: (x) => Math.round(x), w: 560, h: 150, min: 0, max: 100, marks: [], bands: [{ y: 70, label: "premium pool from 70" }] }) : null;
+    fmt: (x) => Math.round(x), w: 560, h: 150, min: 0, max: 100, marks: [], bands: [{ y: 70, label: "standing orders from 70" }] }) : null;
   return panel("Reputation", `${Math.round(cur)} now · ${real.length} change${real.length === 1 ? "" : "s"}`,
     chart, real.length ? table([{ h: "When", f: e => dayhm(e.created_at) }, { h: "What happened", f: e => REP_WORDS[e.kind] || words(e.kind) },
       { h: "About", f: e => e.note || "" }, { h: "Change", num: 1, f: e => el("b", { class: e.delta > 0 ? "up" : "down" }, (e.delta > 0 ? "+" : "") + e.delta) }],

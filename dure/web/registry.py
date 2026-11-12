@@ -262,7 +262,7 @@ def brief(m) -> dict:
     out["kpis"] = [
         {"label": f"Coffee offered, {lw}", "value": f"{kg_w:,} kg", "foot": f"{kg_p:,} kg the week before" if kg_p else "first week"},
         {"label": "Offers sold", "value": f"{off - sat} of {off}", "foot": f"{sat} not sold"},
-        {"label": "Products cleared", "value": str(len(lastm)), "foot": ", ".join(f"{r['product'].replace('premium-', 'grade ')} {money(r['clearing'])}" for r in lastm) or "none yet"},
+        {"label": "Products cleared", "value": str(len(lastm)), "foot": ", ".join(f"{r['product'].replace('grade-', 'grade ')} {money(r['clearing'])}" for r in lastm) or "none yet"},
         {"label": "Photo = hand check", "value": f"{round(100 * agree / len(both))}%" if both else "-", "foot": f"{agree} of {len(both)} checked lots"},
         {"label": "Farmers in the registry", "value": str(len(fr)), "foot": f"{sum(1 for f in fr if f['active'] == 'yes')} active"},
     ]
@@ -295,7 +295,7 @@ def brief(m) -> dict:
     # prices and buyers
     for r in lastm:
         prev = next((x for x in reversed(mk) if x["product"] == r["product"] and x["week"] < lw and x["clearing"]), None)
-        bits = [f"{r['deal']} {r['product'].replace('premium-', 'grade ')} cleared at {money(r['clearing'])}/kg, "
+        bits = [f"{r['deal']} {r['product'].replace('grade-', 'grade ')} cleared at {money(r['clearing'])}/kg, "
                 f"{r['bidders']} bidder{'s' if r['bidders'] != 1 else ''}"]
         nums = [r["clearing"], r["bidders"]]
         if r["opening"]:

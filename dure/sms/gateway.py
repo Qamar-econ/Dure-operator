@@ -16,9 +16,13 @@ from __future__ import annotations
 import hmac
 import json
 import shutil
+import os
 import subprocess
 import urllib.request
 from dataclasses import dataclass, field
+
+# no console window flash for each adb call in the Windows app (see pair.NO_WINDOW)
+NO_WINDOW = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)} if os.name == "nt" else {}
 
 
 @dataclass
@@ -90,7 +94,7 @@ class RelayGateway(Gateway):
     def _forward(self, ch: str) -> None:
         p = self.phones[ch]
         subprocess.run([self.adb, "-s", p["serial"], "forward", f"tcp:{p['port']}", "tcp:8765"],
-                       capture_output=True, timeout=10, check=False)
+                       capture_output=True, timeout=10, check=False, **NO_WINDOW)
 
     def _call(self, ch: str, path: str, body: dict | None = None, limit: int | None = None):
         p = self.phones[ch]

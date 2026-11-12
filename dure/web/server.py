@@ -53,6 +53,14 @@ class NewParticipant(BaseModel):
         return v
 
 
+class StandingOrder(BaseModel):
+    buyer_id: int = Field(ge=1)
+    grade: Literal["A", "B", "C"]
+    kg: float = Field(ge=25, le=5000)
+    premium_pct: float = Field(ge=0, le=15)
+    note: str = Field(default="", max_length=200, pattern=r"^[\w .,'()%+/:\-]{0,200}$")
+
+
 class Decision(BaseModel):
     approve: bool
 
@@ -457,6 +465,32 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
         if res == "not pending":
             raise HTTPException(409, "This alert is already settled")
         return {"result": res}
+
+    @app.get("/api/standing-orders")
+    def standing_orders(s=Depends(session)):
+        return {"orders": db.q("SELECT o.id, o.buyer_id, p.name buyer, o.grade, o.kg, o.premium, o.status, o.created_at, "
+                               "o.approved_by FROM standing_orders o JOIN participants p ON p.id=o.buyer_id ORDER BY o.status, o.id"),
+                "threshold": m.s.guardrails.premium_reputation, "newcomer_share": m.s.guardrails.newcomer_share}
+
+    @app.post("/api/standing-orders")
+    def propose_standing_order(body: StandingOrder, s=Depends(session), _l=Depends(write_lock)):
+        """Records a buyer's standing order as a task: it starts only when a person approves it in the task list."""
+        try:
+            oid = m.propose_standing_order(body.buyer_id, body.grade, body.kg, body.premium_pct / 100, body.note, s["username"])
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        audit(s["username"], "standing_order_proposed", {"id": oid, "buyer": body.buyer_id, "grade": body.grade, "kg": body.kg,
+                                                         "premium_pct": body.premium_pct})
+        return {"id": oid}
+
+    @app.post("/api/standing-orders/{oid}/end")
+    def end_standing_order(oid: int, s=Depends(session), _l=Depends(write_lock)):
+        o = db.one("SELECT * FROM standing_orders WHERE id=?", (oid,))
+        if not o or o["status"] == "ended":
+            raise HTTPException(409, "This standing order is not running")
+        m.set_standing_order(oid, False, s["username"])
+        audit(s["username"], "standing_order_ended", {"id": oid})
+        return {"result": "ended"}
 
     @app.post("/api/participants")
     def add_participant(body: NewParticipant, s=Depends(session), _l=Depends(write_lock)):

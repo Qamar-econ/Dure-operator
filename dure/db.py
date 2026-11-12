@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS lots (
   dryness TEXT NOT NULL DEFAULT 'unknown',
   ask_price REAL,
   prelim_grade TEXT NOT NULL DEFAULT 'B',
-  pool TEXT,                          -- premium | blended
+  pool TEXT,                          -- grade | contract | blended
   risk REAL NOT NULL DEFAULT 0,
   status TEXT NOT NULL,               -- offered | cancelled | in_auction | priced | yes | no | unsold | picked | inspected | rejected | settled
   auction_id INTEGER,
@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS bids (
   id INTEGER PRIMARY KEY,
   auction_id INTEGER NOT NULL,
   buyer_id INTEGER NOT NULL,
-  book TEXT NOT NULL,                 -- premium-A, premium-B, premium-C, blended
+  book TEXT NOT NULL,                 -- grade-A..C (open auction), contract-A..C (standing orders), blended
   price REAL NOT NULL,
   kg REAL NOT NULL,
   round INTEGER NOT NULL,
@@ -178,6 +178,15 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, csrf TEXT NOT NULL, expires_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS standing_orders (
+  id INTEGER PRIMARY KEY,
+  buyer_id INTEGER NOT NULL,
+  grade TEXT NOT NULL,                -- A | B | C
+  kg REAL NOT NULL,                   -- per cycle
+  premium REAL NOT NULL DEFAULT 0,    -- over the fair price, e.g. 0.03 = +3%
+  status TEXT NOT NULL DEFAULT 'proposed',   -- proposed | active | ended
+  created_at TEXT, approved_by TEXT, note TEXT
+);
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY, created_at TEXT, username TEXT, action TEXT, detail TEXT
 );
@@ -243,6 +252,13 @@ class DB:
                 cols = {r[1] for r in self.conn.execute(f"PRAGMA table_info({table})")}
                 if col not in cols:
                     self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+            # v3.1: products are named by grade for everyone ('grade-A'), not 'premium-A' (the old reputation pool)
+            for table in ("bids", "allocations"):
+                self.conn.execute(f"UPDATE {table} SET book='grade-'||substr(book,9) WHERE book LIKE 'premium-%'")
+            self.conn.execute("UPDATE lots SET pool='grade' WHERE pool='premium'")
+            for col in ("result", "plan"):
+                self.conn.execute(f"UPDATE auctions SET {col}=replace({col}, '\"premium-', '\"grade-') "
+                                  f"WHERE {col} LIKE '%\"premium-%'")
             # lookups the market makes every tick; without them each one scans the whole season
             have = {r[0] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             for name, table, cols in [("ix_lots_status", "lots", "status"), ("ix_lots_auction", "lots", "auction_id"),

@@ -138,7 +138,8 @@ class Planner:
 
     # ------------------------------------------------------------------ forecasting
     def forecast(self, book: str, fair: float, supply_kg: float, seed: int = 0) -> dict:
-        """Simulate the uniform-price auction for one product with the learned buyers."""
+        """Simulate the pay-as-bid auction for one product with the learned buyers: the price is what the farmers of
+        the product are paid, the kg-weighted average of the accepted bids."""
         rng = np.random.default_rng(seed)
         ids = self.active_buyers()
         models = [self.buyers.get(b, self.pool) for b in ids]
@@ -153,13 +154,15 @@ class Planner:
                 prices[d] = np.nan
                 continue
             bids.sort(key=lambda x: -x[0])
-            left, price = supply_kg, None
+            left, val = supply_kg, 0.0
             for p, k in bids:
                 if left <= 0:
                     break
-                left -= min(k, left)
-                price = p
-            prices[d], sold[d] = price, supply_kg - max(left, 0)
+                t = min(k, left)
+                left -= t
+                val += t * p
+            got = supply_kg - max(left, 0)
+            prices[d], sold[d] = (val / got if got else np.nan), got
         ok = ~np.isnan(prices)
         if not ok.any():
             return {"p_sale": 0.0, "bidders": 0.0, "n_deals": self.n_deals}

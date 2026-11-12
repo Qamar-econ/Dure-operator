@@ -86,8 +86,8 @@ class Mode(BaseModel):
 
 
 class PlanEdit(BaseModel):
-    targets: dict[Literal["premium-A", "premium-B", "premium-C"], float] = Field(default_factory=dict)
-    starts: dict[Literal["premium-A", "premium-B", "premium-C", "blended"], float | None] = Field(default_factory=dict)
+    targets: dict[Literal["grade-A", "grade-B", "grade-C"], float] = Field(default_factory=dict)
+    starts: dict[Literal["grade-A", "grade-B", "grade-C", "blended"], float | None] = Field(default_factory=dict)
 
 
 class Theme(BaseModel):

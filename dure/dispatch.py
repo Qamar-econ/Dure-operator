@@ -306,8 +306,8 @@ def send_pickup_list(m, code: str) -> None:
         for c in s["lots"]:
             l = m.lot(c)
             if l["status"] == "yes":
-                m.send_to(l["farmer_id"], f"The truck for {m.talk.describe(l)} comes {day:%A} {m.s.schedule.pickup_window} "
-                                          f"to {s['point']}. Show the driver your pickup code {l['pickup_code']}.")
+                m.send_to(l["farmer_id"], f"The truck for {m.talk.describe(l)} comes {day:%A} {m.s.schedule.pickup_window}, "
+                                          f"to {s['point']}.\n\nYour pickup code: {l['pickup_code']}\nShow it to the driver.")
 
 
 def select_and_award(m, j: dict) -> None:

@@ -49,7 +49,7 @@ class Simulator:
     def __init__(self, seed: int = 7, start: datetime | None = None, db_path: str = ":memory:",
                  settings: Settings | None = None, farmers: int = 40, buyers: int | None = None, drivers: int = 6,
                  reference_price: float | None = None, history_weeks: int = 0, progress=None, plan_first: bool = False,
-                 rescue_trucks: bool = False):
+                 rescue_trucks: bool = True):
         self.rng = random.Random(seed)
         self.seed = seed
         self.rescue_trucks = rescue_trucks       # the simulated operator phones a driver when a tender fails
@@ -92,11 +92,20 @@ class Simulator:
             phone = f"{cc}6{2000000 + i:07d}"
             pid = self.m.add_participant("buyer", P["buyers"][i % len(P["buyers"])], phone)
             r = random.Random(seed * 2000 + i)
-            want = [{"A": 0.7, "B": 0.3}, {"B": 0.8, "any": 0.2}, {"B": 0.5, "C": 0.5}, {"any": 1.0}][i % 4]
+            # what each buyer uses, so that together they ask for about the grade mix the farms grow (A, B and C)
+            want = ([{"A": 0.6, "B": 0.4}, {"B": 0.7, "A": 0.3}, {"B": 0.5, "C": 0.5}, {"C": 0.4, "any": 0.6}][i % 4]
+                    if self.coffee else [{"A": 0.7, "B": 0.3}, {"B": 0.8, "any": 0.2}, {"B": 0.5, "C": 0.5}, {"any": 1.0}][i % 4])
             self.people.append(Person(pid, phone, "buyer", rng=r, traits={"pin": self.m.issue_pin(pid),
                 "need": r.choice([8000, 12000, 15000, 20000]) if not self.coffee else r.choice(SIZES),
                 "want": want, "aggr": r.uniform(0.93, 1.07),
                 "confirms": r.random() < 0.9, "declares": r.random() < 0.9}))
+        if self.coffee:
+            # two buyers hold standing orders (approved by the operator in an earlier season): steady demand for good
+            # records, filled first by farmers with a reputation of 70+ and partly by farmers new to Dure
+            bs = [p for p in self.people if p.role == "buyer"]
+            for b_, (g_, kg_, prem) in zip(bs[:2], [("A", 150, 0.04), ("B", 250, 0.03)]):
+                self.m.db.x("INSERT INTO standing_orders(buyer_id,grade,kg,premium,status,created_at,approved_by) "
+                            "VALUES(?,?,?,?,?,?,?)", (b_.pid, g_, kg_, prem, "active", self.m.nows(), "operator (earlier season)"))
         for i in range(drivers):
             phone = f"{cc}5{3000000 + i:07d}"
             cap = self.rng.choice([10000, 15000, 20000]) if not self.coffee else [3000, 5000, 8000][i % 3]
@@ -225,33 +234,54 @@ class Simulator:
             return
         au = m.db.one("SELECT * FROM auctions WHERE status IN ('round1','round2') ORDER BY id DESC LIMIT 1")
         if au:
-            supply = m.book_supply(au["id"])
+            supply = m.open_supply(au["id"])
             starts = (json.loads(au["plan"] or "{}").get("start") or {})
             rnd = 1 if au["status"] == "round1" else 2
+            if rnd == 2:                     # last call: coffee left after the sealed bids, at a fixed price
+                last = (json.loads(au["plan"] or "{}").get("last_call") or {})
+                for book, lc in sorted(last.items()):
+                    key = ("take", au["id"], book)
+                    if key in done:
+                        continue
+                    done.add(key)
+                    g = book.split("-")[1] if book.startswith("grade-") else "BLEND"
+                    share = t["want"].get(g, 0) if g != "BLEND" else t["want"].get("any", 0) + 0.3
+                    if r.random() > (0.45 if share else 0.15):
+                        continue
+                    take = int(min(lc["kg"], t["need"] * r.uniform(0.2, 0.6)) // 25 * 25) or 25
+                    word = "" if len(last) == 1 else (" mixed" if g == "BLEND" else f" {g}")
+                    room = int((parse(au["round2_close"]) - now).total_seconds() // 60) - 20
+                    if room < 1:
+                        continue
+                    self.say(p, r.choice([f"take {take}{word}", f"ok take {take} kg{word}", f"yes {take}kg{word}"]),
+                             r.randint(1, max(1, min(90, room))))
+                    return
+                supply = {}
             for book, kg in sorted(supply.items()):
+                if book.startswith("contract-"):
+                    continue
                 key = ("bid", au["id"], book, rnd)
                 if key in done:
                     continue
                 done.add(key)
-                g = book.split("-")[1] if book.startswith("premium-") else "BLEND"
+                g = book.split("-")[1] if book.startswith("grade-") else "BLEND"
                 M = {"A": 1.12, "B": 1.0, "C": 0.76} if self.coffee else {"A": 1.04, "B": 0.99, "C": 0.93}
                 if g == "BLEND":         # a trader values a mixed lot by what is in it (Dure's text says), less a sorting discount
                     mix = m.blend_mix(au["id"]) or {"B": 1.0}
                     mult = 0.97 * sum(M.get(k, 1.0) * v for k, v in mix.items())
                 else:
                     mult = M[g]
-                prev = t.setdefault("bids", {}).get((au["id"], book))
-                if rnd == 1:
-                    if r.random() > 0.85:
-                        continue
-                    price = round(self.ref * mult * t["aggr"] * r.uniform(0.97, 1.02), 2)
-                    price = max(price, round((starts.get(book) or {}).get("price", 0), 2))
-                    take = int(min(kg, t["need"] * r.uniform(0.3, 0.8)) // 10 * 10) or int(kg)
-                else:
-                    if not prev or r.random() > 0.5:
-                        continue
-                    price, take = round(prev[0] * r.uniform(1.005, 1.03), 2), prev[1]
-                t["bids"][(au["id"], book)] = (price, take)
+                # a buyer bids for what it needs of this grade (its survey answer), at what the coffee is worth to it
+                share = t["want"].get(g, 0) if g != "BLEND" else t["want"].get("any", 0)
+                if not share and len(supply) > 1 and r.random() > 0.3:
+                    continue                 # not a grade this buyer uses
+                if r.random() > 0.9:
+                    continue
+                price = round(self.ref * mult * t["aggr"] * r.uniform(0.97, 1.02), 2)
+                price = max(price, round((starts.get(book) or {}).get("price", 0), 2))
+                need = t["need"] * (share or r.uniform(0.2, 0.4)) * r.uniform(0.85, 1.15)
+                take = int(min(kg, max(25, need)) // 25 * 25) or int(kg)
+                t.setdefault("bids", {})[(au["id"], book)] = (price, take)
                 word = "" if len(supply) == 1 else (" mixed" if g == "BLEND" else f" {g}")
                 txt = r.choice([f"{price}{word} {take}kg", f"{price:.2f}{word} for {take} kg", f"bid {price}{word} {take}kg"])
                 close = parse(au["round1_close"] if rnd == 1 else (au["round2_close"] or au["round1_close"]))
@@ -532,9 +562,15 @@ class Simulator:
                     approve = bool(r.get("price") and r.get("reserve") and r["price"] >= 0.94 * r["reserve"])
                 op.resolve(a["id"], approve, "operator (simulated)")
                 self.events.append(f"{now:%a %H:%M} operator {'approved' if approve else 'rejected'} {a['action']}")
-        # a truck job nobody took: the operator phones the big-truck driver and assigns it (as on the Deals page)
+        if self.rescue_trucks:
+            self.rescue_failed_trucks()
+
+    def rescue_failed_trucks(self) -> None:
+        """A truck job nobody took: the operator phones the big-truck driver and assigns it (as on the Deals page)."""
         from . import dispatch
-        for j in (self.rt.db.q("SELECT * FROM truck_jobs WHERE status='failed'") if self.rescue_trucks else []):
+        from .clock import parse
+        now = self.clock.now()
+        for j in self.rt.db.q("SELECT * FROM truck_jobs WHERE status='failed'"):
             failed_at = self.rt.db.val("SELECT MAX(created_at) FROM alerts WHERE text LIKE ?", (f"No driver for {j['code']} %",))
             if not failed_at or now - parse(failed_at) < timedelta(hours=2):
                 continue                         # the operator needs a while to find a truck by phone

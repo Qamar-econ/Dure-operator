@@ -791,7 +791,7 @@ function planChips(plan) {
   if (!plan || !plan.books) return null;
   return el("div", { class: "stack", style: "margin-top:10px" }, el("div", { class: "small muted" }, "If the auction opened now, Dure would sell:"),
     el("div", { class: "row" }, Object.entries(plan.books).map(([b, p]) => el("span", { class: "tag " + (p.open ? "good" : ""), title: p.reason },
-      `${b === "blended" ? "Mixed lot" : "Grade " + b.slice(-1)}: ${p.open ? kg(p.kg || p.supply_kg) : "joins the mixed lot"}`))));
+      `${BOOKNAME(b)}: ${p.open ? kg(p.kg || p.supply_kg) : "joins the mixed lot"}`))));
 }
 function dealCards(list) {
   if (!list.length) return el("p", { class: "muted" }, "No deals yet this week.");
@@ -870,7 +870,7 @@ function stepper(stage) {
 // ------------------------------------------------------------------ auction plan review
 // Dure proposes the products (one ring per auction), their kg and opening prices. The operator moves kg between a
 // grade product and the mixed lot (the total never changes), sets opening prices inside the allowed band, and approves.
-const BOOKNAME = (b) => b === "blended" ? "Mixed lot" : "Grade " + b.slice(-1);
+const BOOKNAME = (b) => b === "blended" ? "Mixed lot" : b.startsWith("contract-") ? "Grade " + b.slice(-1) + " · standing orders" : "Grade " + b.slice(-1);
 function planRing(book, mix, kgv, size = 132) {
   const c = size / 2, R = size / 2 - 6, r = R - 18, tot = Object.values(mix).reduce((a, v) => a + v, 0) || 1;
   const g = svg("svg", { viewBox: `0 0 ${size} ${size}`, width: size, height: size, class: "ring" });
@@ -982,9 +982,9 @@ function dealSummary(d) {
   }
   const books = Object.entries(d.books);
   return el("div", { class: "page" },
-    books.length ? panel("From farmers to buyers", "each sack, the product it went into and the buyer who took it", dealFlow(d)) : null,
+    books.length ? panel("From farmers to buyers", "every farmer of a product is paid its pool price, whichever buyer took the sack", dealFlow(d)) : null,
     el("div", { class: "grid2" },
-      panel("Products sold in this deal", d.plan.surveyed ? "sized to the buyers' survey" : "no survey answers", productChart(d)),
+      panel("Products sold in this deal", "one open pool per grade, plus standing orders", productChart(d)),
       panel("How the price compares", "best execution", bestExecution(d))),
     el("div", { class: "grid2" },
       panel("Farmers' answers", "", segBar([{ label: "sold", v: (d.votes.yes || 0) + (d.votes.sold || 0), color: "#3a8a4c" }, { label: "deciding", v: d.votes.priced || 0, color: "#d0951c", dark: true },
@@ -1000,23 +1000,25 @@ const ACCOUNT = (a, names) => a === "escrow" ? "Escrow" : a === "dure:fees" ? "D
 function fact(v, l) { return el("div", { class: "fact" }, el("div", { class: "fig" }, v), el("div", { class: "lab" }, l)); }
 function productChart(d) {
   const rows = Object.entries(d.books).map(([b, x]) => ({ b, supply: x.supply_kg, demand: (x.plan || {}).demand_kg || 0, clear: x.clearing, reserve: x.reserve,
-    bids: x.bids, reason: (x.plan || {}).reason }));
+    bids: x.bids, reason: (x.plan || {}).reason, low: x.low, high: x.high, contract: x.contract }));
   return el("div", { class: "stack" }, rows.map(r => {
     const top = r.bids.length ? Math.max(...r.bids.map(b => b.price)) : null;
     return el("div", { class: "stack", style: "gap:4px;padding-bottom:8px;border-bottom:1px solid #efe8da" },
-      el("div", { class: "row", style: "justify-content:space-between" }, el("b", {}, r.b === "blended" ? "Mixed lot (all grades)" : "Grade " + r.b.slice(-1)),
-        el("span", { class: "num" }, r.clear ? `cleared ${money(r.clear)}/kg` : top ? `best bid ${money(top)}` : "no bids")),
-      el("div", { class: "small muted" }, `${kg(r.supply)} offered, ${r.demand ? kg(r.demand) + " asked for" : "no survey demand"}, ${new Set(r.bids.map(b => b.buyer_id)).size} bidder(s)${r.reserve ? `, reserve ${money(r.reserve)}` : ""}`),
+      el("div", { class: "row", style: "justify-content:space-between" }, el("b", {}, r.b === "blended" ? "Mixed lot (all grades)" : BOOKNAME(r.b)),
+        el("span", { class: "num" }, r.clear ? `farmers paid ${money(r.clear)}/kg` : top ? `best bid ${money(top)}` : r.contract ? "" : "no bids")),
+      el("div", { class: "small muted" }, r.contract ? `${kg(r.supply)} set aside for standing orders (fair price plus the buyer's premium)` :
+        `${kg(r.supply)} offered, ${r.demand ? kg(r.demand) + " asked for" : "no survey demand"}, ${new Set(r.bids.map(b => b.buyer_id)).size} bidder(s)` +
+        (r.low && r.high && r.high > r.low ? `, bids taken ${money(r.low)} to ${money(r.high)}` : "") + (r.reserve ? `, reserve ${money(r.reserve)}` : "")),
       r.reason ? el("div", { class: "small" }, r.reason) : null);
   }));
 }
 function bestExecution(d) {
   const rows = Object.entries(d.books).filter(([, x]) => x.clearing);
   if (!rows.length) return el("p", { class: "muted" }, "Prices appear when bidding closes.");
-  return table([{ h: "Product", f: ([b]) => b === "blended" ? "Mixed lot" : "Grade " + b.slice(-1) }, { h: "Cleared", num: 1, f: ([, x]) => money(x.clearing) },
-    { h: "Reserve", num: 1, f: ([, x]) => x.reserve ? money(x.reserve) : "-" },
+  return table([{ h: "Product", f: ([b]) => BOOKNAME(b) }, { h: "Farmers paid", num: 1, f: ([, x]) => money(x.clearing) },
+    { h: "Sold", num: 1, f: ([, x]) => x.sold_kg !== null && x.sold_kg !== undefined ? Math.round(x.sold_kg / (x.supply_kg || 1) * 100) + "%" : "-" },
     { h: "vs reserve", num: 1, f: ([, x]) => x.reserve ? signedPct(x.clearing / x.reserve - 1) : "-" },
-    { h: "Bidders", num: 1, f: ([, x]) => new Set(x.bids.map(b => b.buyer_id)).size }], rows);
+    { h: "Top buyer", num: 1, f: ([, x]) => x.top_share ? Math.round(x.top_share * 100) + "%" : "-" }], rows);
 }
 function lotsTable(lots, withPhoto) {
   return table([
@@ -1044,9 +1046,9 @@ function photoButton(code) {
 }
 function dealLots(d) { return lotsTable(d.lots, true); }
 function dealBids(d) {
-  return el("div", { class: "page" }, Object.entries(d.books).map(([b, x]) => panel(b === "blended" ? "Mixed lot" : "Grade " + b.slice(-1),
-    `${kg(x.supply_kg)} offered${x.clearing ? `, cleared at ${money(x.clearing)}` : ""}`,
-    table([{ h: "Round", num: 1, f: r => r.round }, { h: "Buyer", f: r => r.buyer }, { h: "Price", num: 1, f: r => money(r.price) }, { h: "Kg", num: 1, f: r => n0(r.kg) },
+  return el("div", { class: "page" }, Object.entries(d.books).map(([b, x]) => panel(BOOKNAME(b),
+    x.contract ? `${kg(x.supply_kg)} for standing orders` : `${kg(x.supply_kg)} offered${x.clearing ? `, farmers paid ${money(x.clearing)}/kg (each buyer pays its own bid)` : ""}`,
+    table([{ h: "Kind", f: r => r.round === 1 ? "sealed bid" : "last call" }, { h: "Buyer", f: r => r.buyer }, { h: "Price", num: 1, f: r => money(r.price) }, { h: "Kg", num: 1, f: r => n0(r.kg) },
       { h: "Time", f: r => dayhm(r.created_at) }], x.bids, { empty: "No bids.", click: r => r.buyer_id && openPerson(r.buyer_id) }))),
     panel("Awards", "", table([{ h: "Buyer", f: a => a.buyer }, { h: "Product", f: a => a.book }, { h: "Kg", num: 1, f: a => n0(a.kg) }, { h: "Price", num: 1, f: a => money(a.price) },
       { h: "Confirmed", f: a => a.dropped ? tag("dropped", "bad") : a.confirmed ? tag("yes", "good") : tag("waiting", "warn") }], d.allocations, { click: a => openPerson(a.buyer_id) })),
@@ -1084,84 +1086,56 @@ function moneyFlow(m) {
 }
 // From farmers to buyers: each lot (sized by kg, coloured by grade, faded if the farmer said no) flows into the product
 // it was sold in, and each product flows to the buyers who took it, as in the website demo.
+// One ring per product, its area in proportion to the kg in it: each slice is a farmer's sack, coloured by grade
+// (grey: the farmer said no, or no buyer took it). Beside it, the buyers who took that coffee and what each paid.
 function dealFlow(d) {
   const GC = { A: "#3a8a4c", B: "#d0951c", C: "#9c4a28" }, sold = ["yes", "picked", "inspected", "settled"];
-  const bookName = (b) => b === "blended" ? "Mixed lot" : "Grade " + b.slice(-1);
   const order = Object.keys(d.books);
-  const lots = [...d.lots].filter(l => l.book).sort((a, b) => order.indexOf(a.book) - order.indexOf(b.book) || (sold.includes(b.status) - sold.includes(a.status)) || b.kg - a.kg);
-  const allocs = d.allocations.filter(a => !a.dropped && a.kg > 0);
+  const lots = d.lots.filter(l => l.book);
   if (!lots.length) return el("p", { class: "muted" }, "Lots appear when offers close.");
-  const total = lots.reduce((s, l) => s + l.kg, 0), gapL = 1.5, gapB = 14;
-  const W = 980, PAD = 6, H = Math.round(Math.max(220, Math.min(560, 90 + total * 0.11 + lots.length * 1.5)));
-  const kL = (H - PAD * 2 - gapL * (lots.length - 1) - gapB * (order.length - 1)) / total;
-  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart dflow", role: "img", "aria-label": "Lots, products and buyers of this deal" });
-  const xL = 150, wL = 22, xB = 470, wB = 150, xR = 790, wR = 10;
-  // lots column, grouped by product
-  const bookY = {}, lotPos = [];
-  let y = PAD;
-  order.forEach((b, bi) => {
-    const start = y;
-    lots.filter(l => l.book === b).forEach(l => {
-      const h = Math.max(1.2, l.kg * kL), ok = sold.includes(l.status), no = l.status === "no" || l.status === "unsold";
+  const maxKg = Math.max(...order.map(b => lots.filter(l => l.book === b).reduce((s, l) => s + l.kg, 0)), 1);
+  const cards = order.map(b => {
+    const x = d.books[b], mine = lots.filter(l => l.book === b)
+      .sort((p, q) => (sold.includes(q.status) - sold.includes(p.status)) || q.kg - p.kg);
+    const tot = mine.reduce((s, l) => s + l.kg, 0); if (!tot) return null;
+    const soldKg = mine.filter(l => sold.includes(l.status)).reduce((s, l) => s + l.kg, 0);
+    const R = Math.round(58 + 52 * Math.sqrt(tot / maxKg)), r0 = R * 0.62, S = 2 * 112 + 4, c = S / 2;
+    const g = svg("svg", { viewBox: `0 0 ${S} ${S}`, class: "ring", role: "img", "aria-label": `${BOOKNAME(b)}: ${n0(soldKg)} of ${n0(tot)} kg sold` });
+    let a = -Math.PI / 2;
+    const gap = mine.length > 1 ? Math.min(0.02, 0.6 / mine.length) : 0;
+    const arc = (a0, a1, ro, ri) => {
+      const big = a1 - a0 > Math.PI ? 1 : 0, P = (rr, aa) => `${(c + rr * Math.cos(aa)).toFixed(2)} ${(c + rr * Math.sin(aa)).toFixed(2)}`;
+      return `M${P(ro, a0)} A${ro} ${ro} 0 ${big} 1 ${P(ro, a1)} L${P(ri, a1)} A${ri} ${ri} 0 ${big} 0 ${P(ri, a0)} Z`;
+    };
+    mine.forEach(l => {
+      const span = l.kg / tot * Math.PI * 2, ok = sold.includes(l.status), no = l.status === "no" || l.status === "unsold" || l.status === "rejected";
       const grade = l.final_grade || l.photo_grade || l.prelim_grade || l.stated_grade || "B";
-      g.append(svg("rect", { x: xL, y, width: wL, height: h, rx: Math.min(3, h / 2), fill: no ? "#d9dee7" : GC[grade] || "#8592a8", opacity: ok || !no ? 1 : .9 },
-        svg("title", {}, `${l.code} ${l.farmer}: ${n0(l.kg)} kg, grade ${grade}, ${words(l.status)}`)));
-      lotPos.push({ l, y, h, ok, no, grade });
-      y += h + gapL;
+      const a1 = a + span - (span > gap * 2 ? gap : 0);
+      g.append(svg("path", { d: mine.length === 1 ? arc(a, a + Math.PI * 2 - 0.0001, R, r0) : arc(a, a1, R, r0), fill: no ? "#dde2ea" : GC[grade] || "#8592a8",
+        opacity: ok || no ? 1 : 0.55, class: "slice", "data-tip": `${l.farmer}\n${n0(l.kg)} kg, grade ${grade}\n${words(l.status)}`, onclick: () => l.farmer_id && openPerson(l.farmer_id) }));
+      a += span;
     });
-    bookY[b] = { y0: start, y1: y - gapL };
-    y += gapB - gapL;
-  });
-  // product boxes, centred on their lots, and lot -> product ribbons
-  const box = {};
-  order.forEach(b => {
-    const x = d.books[b], soldKg = lots.filter(l => l.book === b && sold.includes(l.status)).reduce((s, l) => s + l.kg, 0);
-    const y0 = bookY[b].y0, y1 = bookY[b].y1, hh = Math.max(46, y1 - y0);
-    box[b] = { y0, h: hh, cursor: y0, out: y0 };
-    g.append(svg("rect", { x: xB, y: y0, width: wB, height: hh, rx: 10, fill: "#1d3461" }),
-      svg("text", { x: xB + 12, y: y0 + 20, fill: "#fff", "font-size": 13, "font-weight": 600 }, bookName(b)),
-      svg("text", { x: xB + 12, y: y0 + 37, fill: "#d9a73e", "font-size": 12.5, "font-weight": 600 }, x.clearing ? `${money(x.clearing)}/kg` : "bidding"),
-      hh > 62 ? svg("text", { x: xB + 12, y: y0 + 54, fill: "#c9d4e8", "font-size": 11 }, `${kg(soldKg)} of ${kg(x.supply_kg)} sold`) : null);
-  });
-  lotPos.forEach(p => {
-    const b = box[p.l.book], k = (b.h) / Math.max(1, (bookY[p.l.book].y1 - bookY[p.l.book].y0) || 1);
-    const ty = b.y0 + (p.y - bookY[p.l.book].y0) * Math.min(1, k), th = Math.max(1, p.h * Math.min(1, k));
-    g.append(svg("path", { d: `M${xL + wL} ${p.y} C ${xL + 160} ${p.y}, ${xB - 160} ${ty}, ${xB} ${ty} L ${xB} ${ty + th} C ${xB - 160} ${ty + th}, ${xL + 160} ${p.y + p.h}, ${xL + wL} ${p.y + p.h} Z`,
-      fill: p.no ? "#e6eaf1" : GC[p.grade] || "#8592a8", opacity: p.no ? .55 : .28 }));
-  });
-  // farmer labels for the biggest lots only, so names never collide
-  const big = [...lotPos].filter(p => p.h >= 9).slice(0, 40);
-  big.forEach(p => g.append(svg("text", { x: xL - 8, y: p.y + p.h / 2 + 4, "text-anchor": "end", "font-size": 10.5, fill: p.no ? "#a0a9b8" : "#3c4a62" },
-    `${p.l.farmer.split(" ")[0]} ${n0(p.l.kg)} kg${p.no ? " · no" : ""}`)));
-  // buyers column and product -> buyer ribbons
-  const byBuyer = {};
-  allocs.forEach(a => { (byBuyer[a.buyer] = byBuyer[a.buyer] || { kg: 0, rows: [], id: a.buyer_id }).kg += a.kg; byBuyer[a.buyer].rows.push(a); });
-  const buyers = Object.entries(byBuyer).sort((a, b) => b[1].kg - a[1].kg);
-  const totB = buyers.reduce((s, [, v]) => s + v.kg, 0) || 1, gapR = 10;
-  const kR = Math.min(kL * 1.6, (H - PAD * 2 - gapR * Math.max(0, buyers.length - 1)) / totB);
-  let yr = PAD;
-  buyers.forEach(([name, v]) => {
-    const h = Math.max(14, v.kg * kR), price = v.rows.length ? v.rows[0].price : null;
-    const node = svg("g", { class: "fb", style: "cursor:pointer", onclick: () => openPerson(v.id) },
-      svg("rect", { x: xR, y: yr, width: wR, height: h, rx: 3, fill: "#1d3461" }),
-      svg("text", { x: xR + 18, y: yr + Math.min(h / 2, 12) + 4, "font-size": 12.5, "font-weight": 600, fill: "#14233f" }, name),
-      h >= 26 ? svg("text", { x: xR + 18, y: yr + Math.min(h / 2, 12) + 19, "font-size": 11, fill: "#66728a" }, `${kg(v.kg)}${price ? " at " + money(price) : ""}`) : null);
-    let yy = yr;
-    v.rows.forEach(a => {
-      const b = box[a.book]; if (!b) return;
-      const hb = Math.max(1, a.kg * kR), hs = Math.max(1, a.kg / Math.max(1, d.books[a.book].supply_kg) * b.h);
-      g.append(svg("path", { d: `M${xB + wB} ${b.out} C ${xB + wB + 90} ${b.out}, ${xR - 90} ${yy}, ${xR} ${yy} L ${xR} ${yy + hb} C ${xR - 90} ${yy + hb}, ${xB + wB + 90} ${b.out + hs}, ${xB + wB} ${b.out + hs} Z`,
-        fill: a.book === "blended" ? "#8592a8" : GC[a.book.slice(-1)] || "#8592a8", opacity: a.confirmed ? .38 : .18 }, svg("title", {}, `${name}: ${n0(a.kg)} kg of ${bookName(a.book).toLowerCase()} at ${money(a.price)}`)));
-      b.out += hs; yy += hb;
-    });
-    g.append(node);
-    yr += h + gapR;
-  });
-  if (!buyers.length) g.append(svg("text", { x: xR, y: 24, "font-size": 12, fill: "#66728a" },
-    Object.values(d.books).some(x => x.clearing) ? "No coffee went to a buyer" : "Buyers appear when bidding closes"));
-  return el("div", { class: "dflow-wrap" }, g,
+    g.append(svg("text", { x: c, y: c - 8, "text-anchor": "middle", class: "rk" }, kg(soldKg)),
+      svg("text", { x: c, y: c + 10, "text-anchor": "middle", class: "rs" }, `of ${kg(tot)} sold`),
+      x.clearing ? svg("text", { x: c, y: c + 30, "text-anchor": "middle", class: "rp" }, `${money(x.clearing)}/kg`) : null);
+    // the buyers of this product
+    const rows = d.allocations.filter(q => q.book === b && !q.dropped && q.kg > 0);
+    const byB = {};
+    rows.forEach(q => { const v = byB[q.buyer_id] = byB[q.buyer_id] || { name: q.buyer, kg: 0, val: 0, id: q.buyer_id }; v.kg += q.kg; v.val += q.kg * q.price; });
+    const bl = Object.values(byB).sort((p, q) => q.kg - p.kg), bmax = Math.max(...bl.map(v => v.kg), 1);
+    const list = bl.length ? el("div", { class: "rb" }, bl.map(v => el("button", { class: "rbrow", type: "button", onclick: () => openPerson(v.id), title: "Open their messages" },
+      el("span", { class: "rbn" }, v.name), el("span", { class: "rbv" }, `${n0(v.kg)} kg · ${money(v.val / v.kg)}`),
+      el("i", { class: "rbbar" }, el("b", { style: `width:${Math.max(4, v.kg / bmax * 100)}%;background:${b === "blended" ? "#5b6b8c" : GC[b.slice(-1)] || "#5b6b8c"}` })))))
+      : el("p", { class: "muted small" }, x.clearing || d.allocations.length ? "No buyer took this coffee." : "Buyers appear when bidding closes.");
+    const farms = new Set(mine.map(l => l.farmer_id)).size;
+    return el("div", { class: "ringcard" },
+      el("div", { class: "rh" }, el("b", {}, BOOKNAME(b)), el("span", { class: "muted small" }, `${farms} farm${farms === 1 ? "" : "s"}` + (x.contract ? " · fair price + premium" : x.low && x.high && x.high > x.low ? ` · bids ${money(x.low)}–${money(x.high)}` : ""))),
+      el("div", { class: "rbody" }, g, list));
+  }).filter(Boolean);
+  return el("div", {}, el("div", { class: "rings" }, cards),
     el("div", { class: "legend small" }, ...["A", "B", "C"].map(k => el("span", {}, el("i", { class: "sw", style: `background:${GC[k]}` }), "grade " + k)),
-      el("span", {}, el("i", { class: "sw", style: "background:#d9dee7" }), "farmer said no, or no buyer"), el("span", { class: "muted" }, "Tap a buyer to open their messages")));
+      el("span", {}, el("i", { class: "sw", style: "background:#dde2ea" }), "farmer said no, or no buyer"),
+      el("span", { class: "muted" }, "Ring size follows the kg. Hover a slice for the farmer; tap a buyer to open their messages.")));
 }
 function dealTrucks(d) {
   return el("div", { class: "page" }, d.trucks.length ? d.trucks.map(j => panel(`Truck ${j.code}`, `${words(j.status)}${j.driver ? ", " + j.driver : ""}${j.price ? ", " + money(j.price) : ""}`,
@@ -1226,7 +1200,7 @@ async function PAGES_people(args) {
   const shown = cols.filter(c => c.f);
   const FILTERS = {
     farmer: [["all", "All", () => true], ["selling", "Selling now", r => r.open > 0], ["check", "Needs check", r => !r.verified], ["unpaid", "Unpaid", r => r.unpaid > 0],
-      ["falling", "Reputation falling", r => r.rep_change < -0.5], ["low", "Below 50", r => r.reputation < 50], ["premium", "Premium pool (70+)", r => r.reputation >= 70],
+      ["falling", "Reputation falling", r => r.rep_change < -0.5], ["low", "Below 50", r => r.reputation < 50], ["premium", "Standing-order level (70+)", r => r.reputation >= 70],
       ["quiet", "Quiet 3+ weeks", r => !r.last_offer || now - tOf(r.last_offer) > 21 * DAY], ["paused", "Paused", r => r.suspended_until && tOf(r.suspended_until) > now], ["inactive", "Deactivated", r => !r.active]],
     buyer: [["all", "All", () => true], ["noanswer", "No answer this week", r => !r.demand.length], ["sub", "Subscription unpaid", r => !r.subscription_ok],
       ["lapsed", "Missed a confirmation", r => r.lapsed > 0], ["falling", "Reputation falling", r => r.rep_change < -0.5], ["inactive", "Deactivated", r => !r.active]],
@@ -1258,7 +1232,35 @@ async function PAGES_people(args) {
     el("div", { class: "small muted" }, role === "farmer" ? "Farmers who sign up by SMS are marked 'needs check' until you approve them. Click a heading to sort; click a farmer for their history and reputation." :
       role === "buyer" ? "Buyers tell Dure what they need in their own words (e.g. 'grade A, 2 tonnes, up to 2.90') and bid with their PIN." :
         role === "driver" ? "Dure books trucks from this list: capacity, routes, rate and days. Drivers who don't answer in 30 minutes are replaced." : ""),
+    role === "buyer" ? standingOrders() : null,
     holder);
+}
+// Standing orders: a buyer's order for the same coffee every cycle at the fair price plus a premium. Filled first by
+// farmers with a good record (and partly by farmers new to Dure). Starting one is a task a person approves.
+function standingOrders() {
+  const box = el("section", { class: "card so" }, el("p", { class: "muted small" }, "Loading standing orders…"));
+  (async () => {
+    const d = await api("/api/standing-orders");
+    const buyers = await api("/api/people?role=buyer").catch(() => []) || [];
+    const live = d.orders.filter(o => o.status !== "ended");
+    const f = { b: el("select", { required: true }, el("option", { value: "" }, "Buyer"), buyers.map(b => el("option", { value: b.id }, b.name))),
+      g: el("select", {}, ["A", "B", "C"].map(g => el("option", { value: g, selected: g === "B" }, "Grade " + g))),
+      kg: el("input", { type: "number", min: 25, max: 5000, step: 25, value: 200, style: "width:100px" }),
+      pr: el("input", { type: "number", min: 0, max: 15, step: 0.5, value: 3, style: "width:80px" }) };
+    box.replaceChildren(
+      el("div", { class: "ch" }, el("h3", {}, "Standing orders"), el("span", { class: "muted small" },
+        `filled first by farmers with reputation ${d.threshold}+, ${Math.round(d.newcomer_share * 100)}% kept for farmers new to Dure`)),
+      live.length ? table([{ h: "Buyer", f: o => o.buyer }, { h: "Grade", f: o => gdot(o.grade) }, { h: "Kg per cycle", num: 1, f: o => n0(o.kg) },
+        { h: "Premium", num: 1, f: o => "+" + (o.premium * 100).toFixed(1).replace(/\.0$/, "") + "%" },
+        { h: "Status", f: o => tag(o.status === "active" ? "running" : "waiting for approval", o.status === "active" ? "good" : "warn") },
+        { h: "", f: o => o.status === "active" ? el("button", { class: "ghost small", onclick: (e) => { e.stopPropagation(); act(() => api(`/api/standing-orders/${o.id}/end`, {}), "Standing order ended"); } }, "End") : "" }],
+        live, { click: o => openPerson(o.buyer_id) }) : el("p", { class: "muted small" }, "No standing orders yet."),
+      el("form", { class: "form row", onsubmit: (e) => { e.preventDefault(); if (!f.b.value) return;
+        act(() => api("/api/standing-orders", { buyer_id: +f.b.value, grade: f.g.value, kg: +f.kg.value, premium_pct: +f.pr.value }), "Sent to your tasks for approval"); } },
+        el("span", { class: "small" }, "New standing order:"), f.b, f.g, el("label", { class: "small" }, "kg per cycle ", f.kg), el("label", { class: "small" }, "premium % ", f.pr),
+        el("button", { class: "primary", type: "submit" }, "Propose")));
+  })().catch(() => box.replaceChildren(el("p", { class: "muted small" }, "Standing orders could not be loaded.")));
+  return box;
 }
 function repBar(v) {
   return el("span", { class: "row", style: "gap:6px;justify-content:flex-end;flex-wrap:nowrap" }, el("span", {}, Math.round(v)),
@@ -1318,7 +1320,7 @@ function repChart(ev, cur) {
   const W = 600, H = 90, xs = (i) => 10 + i / Math.max(1, pts.length - 1) * (W - 20), ys = (r) => H - 10 - (Math.max(0, Math.min(100, r)) / 100) * (H - 20);
   return svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "chart" }, svg("line", { x1: 0, x2: W, y1: ys(70), y2: ys(70), stroke: "#e2ede2", "stroke-dasharray": "4 4" }),
     svg("polyline", { points: pts.map((p, i) => `${xs(i)},${ys(p[1])}`).join(" "), fill: "none", stroke: "#4e8b5c", "stroke-width": 2.5 }),
-    svg("text", { x: W - 4, y: ys(70) - 4, "text-anchor": "end", "font-size": 11, fill: "#8a97ad" }, "premium pool from 70"));
+    svg("text", { x: W - 4, y: ys(70) - 4, "text-anchor": "end", "font-size": 11, fill: "#8a97ad" }, "standing orders from 70"));
 }
 function truckProfileForm(pid, t) {
   t = t || { truck: "", capacity_kg: "", routes: [], rate_per_kg: "", min_charge: "", days: [] };

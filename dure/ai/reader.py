@@ -236,7 +236,7 @@ class RuleReader:
             m = re.match(r"bid\s+(?:(w\d+(?:-\d+)?)\s+)?(a|b|c|blend|blended|mix)\s+(?:k\s*)?([\d.]+)\s+([\d.,]+)", low)
             if m:
                 book = m.group(2)
-                book = "blended" if book in ("blend", "blended", "mix") else "premium-" + book.upper()
+                book = "blended" if book in ("blend", "blended", "mix") else "grade-" + book.upper()
                 return Intent("bid", {"auction": (m.group(1) or "").upper() or None, "book": book,
                                       "price": float(m.group(3)), "kg": float(m.group(4).replace(",", ""))})
             return Intent("bid", {}, confidence=0.3)

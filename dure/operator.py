@@ -138,6 +138,8 @@ class Operator:
                 self.m.verify_farmer(p["farmer_id"])
             else:
                 self.m.db.x("UPDATE participants SET active=0 WHERE id=?", (p["farmer_id"],))
+        elif act == "approve_standing_order":
+            self.m.set_standing_order(p["order_id"], approve, note or "operator")
         elif act == "approve_auction_plan":
             if approve:
                 self.m.approve_plan(p["auction_id"], note or "operator")
@@ -352,6 +354,10 @@ class Operator:
                         top[b["buyer_id"]] = max(top.get(b["buyer_id"], 0), b["price"])
                 if len(top) >= 3 and len(set(top.values())) == 1:
                     flags.append(f"{book}: all {len(top)} buyers bid exactly {money(next(iter(top.values())))}")
+                # sealed bids that all sit on the opening price: buyers may have agreed not to compete
+                st = ((json.loads(au["plan"] or "{}").get("start") or {}).get(book) or {}).get("price")
+                if st and len(top) >= 3 and sum(1 for v in top.values() if v <= st * 1.01) / len(top) >= 0.8:
+                    flags.append(f"{book}: {len(top)} buyers, nearly all bidding at the opening price {money(st)}")
             al = db.q("SELECT buyer_id, SUM(kg) kg FROM allocations WHERE auction_id=? AND dropped=0 GROUP BY buyer_id", (au["id"],))
             tot = sum(a["kg"] for a in al)
             small = au["kind"] == "express" or tot < m.s.guardrails.min_auction_kg   # one buyer taking a small lot is normal
@@ -470,9 +476,9 @@ class Operator:
             m.set_phase(w["id"], "postponed")
             m.db.set_flag("postpones_in_a_row", (m.db.flag("postpones_in_a_row", 0) or 0) + 1, m.nows())
             for l in m.db.q("SELECT * FROM lots WHERE week_id=? AND status='offered'", (w["id"],)):
-                m.send_to(l["farmer_id"], f"Not enough buyers or coffee this week, so the auction moves to next week. "
-                                          f"{m.talk.describe(l)[0].upper() + m.talk.describe(l)[1:]} stays in the pool; "
-                                          f"tell me if you'd rather take it out (no penalty).")
+                m.send_to(l["farmer_id"], f"Not enough buyers or coffee this week, so the auction moves to next week.\n\n"
+                                          f"{m.talk.describe(l)[0].upper() + m.talk.describe(l)[1:]} stays in the pool.\n"
+                                          f"Tell me if you'd rather take it out (no penalty).")
             for b in m.db.q("SELECT * FROM participants WHERE role='buyer' AND active=1"):
                 m.send_to(b["id"], f"{w['label']} auction postponed to next week (low volume or demand).")
         elif action == "express_auction":
@@ -482,7 +488,7 @@ class Operator:
                 l = m.lot(c)
                 tip = ("dry it more in the sun and keep it covered at night" if l["dryness"] == "not_dry"
                        else "keep the sacks off the floor, away from walls and covered from rain")
-                m.send_to(l["farmer_id"], f"Rain is coming. To keep the grade of {m.talk.describe(l)}, {tip}.")
+                m.send_to(l["farmer_id"], f"Rain is coming.\n\nTo keep the grade of {m.talk.describe(l)}, {tip}.")
                 m.db.x("UPDATE lots SET advice_sent=1 WHERE id=?", (l["id"],))
         elif action == "send_vote_reminder":
             for au in m.db.q("SELECT * FROM auctions WHERE status='vote'"):

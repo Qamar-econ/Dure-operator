@@ -151,6 +151,9 @@ def deal_detail(m, deal_id) -> dict | None:
                     "AND b.book=? ORDER BY b.round, b.price DESC", (au["id"], book))
         books[book] = {"supply_kg": sum(l["kg"] for l in lots if l["book"] == book), "bids": bids,
                        "clearing": (result.get(book) or {}).get("price"),
+                       "low": (result.get(book) or {}).get("low"), "high": (result.get(book) or {}).get("high"),
+                       "sold_kg": (result.get(book) or {}).get("sold_kg"), "top_share": (result.get(book) or {}).get("top_share"),
+                       "contract": book.startswith("contract-"),
                        "reserve": (result.get("_pricing", {}).get("books", {}).get(book, {}) or {}).get("reserve")
                        or (result.get(book) or {}).get("reserve"),
                        "plan": (plan.get("books") or {}).get(book)}

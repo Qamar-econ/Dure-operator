@@ -9,7 +9,6 @@ answers with the same secret. Only then is it saved to settings.json.
 """
 from __future__ import annotations
 
-import os
 import re
 import shutil
 import subprocess
@@ -25,6 +24,11 @@ PKG = "org.dure.relay"
 SERIAL_RE = re.compile(r"^[A-Za-z0-9.:_-]{4,64}$")
 
 
+# The Windows app has no console: without this flag every adb call flashes an empty black window on screen
+# (the USB link is re-opened every 15 s, so it blinked all the time while a phone was plugged in).
+from .sms.gateway import NO_WINDOW  # noqa: E402  (one definition, shared)
+
+
 def adb_path() -> str:
     return shutil.which("adb") or "adb"
 
@@ -32,7 +36,7 @@ def adb_path() -> str:
 def run(args: list[str], timeout: int = 20) -> subprocess.CompletedProcess:
     # list arguments only: nothing is ever passed through a shell
     try:
-        return subprocess.run([adb_path(), *args], capture_output=True, text=True, timeout=timeout, check=False)
+        return subprocess.run([adb_path(), *args], capture_output=True, text=True, timeout=timeout, check=False, **NO_WINDOW)
     except FileNotFoundError:
         raise SystemExit("adb was not found. Use the Dure.exe build, which includes it.")
     except subprocess.TimeoutExpired:

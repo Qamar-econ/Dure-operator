@@ -90,8 +90,8 @@ def register(app, ctx: dict) -> None:
             st = "idle"
         out = {"stage": st, "steps": [{"key": k, "name": n} for k, n in STEPS]}
         est = (estimate(m).get("grades") or {})
-        base = {b: (est.get(b[-1]) or est.get("B") or {}).get("price") if b.startswith("premium-") else (est.get("B") or {}).get("price")
-                for b in ("premium-A", "premium-B", "premium-C", "blended")}
+        base = {b: (est.get(b[-1]) or est.get("B") or {}).get("price") if b.startswith("grade-") else (est.get("B") or {}).get("price")
+                for b in ("grade-A", "grade-B", "grade-C", "blended")}
         au = live or db.one("SELECT * FROM auctions WHERE week_id=? ORDER BY (kind='main') DESC, id DESC LIMIT 1", (w["id"],))
         if au:
             plan = json.loads(au["plan"] or "{}")

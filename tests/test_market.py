@@ -70,11 +70,22 @@ def test_blended_settlement_preserves_the_clearing_total():
     db = s.rt.db
     au = db.one("SELECT * FROM auctions WHERE kind='main'")
     meta = json.loads(au["result"])["_pricing"]
-    lots = [l for l in db.q("SELECT * FROM lots WHERE auction_id=? AND status IN ('priced','yes','no') AND pool='blended'",
-                            (au["id"],))]
-    paid = sum(l["offered_price"] * l["kg"] for l in lots)
-    expected = meta["books"]["blended"]["price"] * sum(l["kg"] for l in lots)
-    assert abs(paid - expected) / expected < 0.002   # rounding of per-kg prices only
+    # every product: what its farmers are offered adds up to its pool price x their kg (same grade, same pay)
+    checked = 0
+    for book, info in meta["books"].items():
+        if not info.get("price"):
+            continue
+        lots = [l for l in db.q("SELECT * FROM lots WHERE auction_id=? AND status IN ('priced','yes','no')", (au["id"],))
+                if s.m.book_of(l) == book]
+        if not lots:
+            continue
+        paid = sum(l["offered_price"] * l["kg"] for l in lots)
+        expected = info["price"] * sum(l["kg"] for l in lots)
+        assert abs(paid - expected) / expected < 0.002, book   # rounding of per-kg prices only
+        if book != "blended":
+            assert len({l["offered_price"] for l in lots}) == 1, book
+        checked += 1
+    assert checked
 
 
 def test_sms_fit_one_joined_message():
@@ -106,7 +117,7 @@ def test_offer_is_only_saved_after_ok():
     rt.market.add_participant("farmer", "Mary Banda", "+2609710001", "Chikanta School")
     clock.advance(90); rt.step()
     reply = say(rt, gw, "+2609710001", "I have 6 bags soya dry K9.5")
-    assert reply.split('\n')[1].startswith('300 kg of soybean') and "Pickup at Chikanta School" in reply
+    assert reply.split('\n\n')[1].startswith('300 kg of soybean') and "Pickup at Chikanta School" in reply
     assert rt.db.val("SELECT COUNT(*) FROM lots") == 0
     reply = say(rt, gw, "+2609710001", "OK")
     assert "in this week's pool" in reply
@@ -124,7 +135,7 @@ def test_missing_quantity_and_pickup_are_asked_for():
     rt.market.verify_farmer(p["id"]); clock.advance(3); rt.step()
     assert p["farmer_code"] in " ".join(gw.inbox_of["+2609710009"][-2:])
     assert "How much" in say(rt, gw, "+2609710009", "sell soya")
-    assert say(rt, gw, "+2609710009", "4 bags").split('\n')[1].startswith('200 kg of soybean')   # pickup came from registration
+    assert say(rt, gw, "+2609710009", "4 bags").split('\n\n')[1].startswith('200 kg of soybean')   # pickup came from registration
     rt.market.add_participant("farmer", "No Place", "+2609710008")
     say(rt, gw, "+2609710008", "300kg dry")
     assert "Where should the truck" in gw.inbox_of["+2609710008"][-1]
@@ -138,7 +149,7 @@ def test_selling_code_from_another_phone():
     code = rt.market.participant(pid)["farmer_code"]
     reply = say(rt, gw, "+2609710099", f"{code.replace('-', '')} 4 bags dry")
     assert "Replies go to the farmer's own phone" in reply            # the borrowed phone learns nothing
-    assert gw.inbox_of["+2609710021"][-1].split('\n')[1].startswith('200 kg of soybean')   # the owner confirms on their phone
+    assert gw.inbox_of["+2609710021"][-1].split('\n\n')[1].startswith('200 kg of soybean')   # the owner confirms on their phone
     assert rt.db.val("SELECT COUNT(*) FROM participants WHERE phone='+2609710099'") == 0
 
 
@@ -253,10 +264,10 @@ def test_buyer_who_does_not_confirm_is_replaced():
     assert dropped
     events = db.q("SELECT * FROM reputation_events WHERE kind='no_confirm'")
     assert events
-    # re-clearing used one uniform price per book
-    for book in {a["book"] for a in db.q("SELECT book FROM allocations WHERE dropped=0")}:
-        prices = {a["price"] for a in db.q("SELECT price FROM allocations WHERE dropped=0 AND book=?", (book,))}
-        assert len(prices) == 1
+    # pay-as-bid: every award, after the re-clearing too, is at a price that buyer bid for that product
+    for a in db.q("SELECT * FROM allocations WHERE dropped=0 AND book NOT LIKE 'contract-%'"):
+        assert db.val("SELECT COUNT(*) FROM bids WHERE auction_id=? AND buyer_id=? AND book=? AND abs(price-?)<1e-9",
+                      (a["auction_id"], a["buyer_id"], a["book"], a["price"])), a
 
 
 def test_buyer_conditions_but_no_blocking():
@@ -277,7 +288,7 @@ def test_buyer_conditions_but_no_blocking():
 
 # ---------------------------------------------------------------- trucks
 def test_truck_retender_then_alert_when_nobody_bids():
-    s = Simulator(seed=7, drivers=2)
+    s = Simulator(seed=7, drivers=2, rescue_trucks=False)   # nobody phones a driver: the alert stays
     s.m.s.trucks.auto_book = False                # this test is about the open SMS tender
     for p in s.people:
         if p.role == "driver":
@@ -373,7 +384,7 @@ def test_reader_falls_back_to_rules_when_model_unsure():
 
 def test_rule_reader_commands():
     rr = RuleReader()
-    assert rr.read("BID W46 A 9.80 4,000", "buyer").fields == {"auction": "W46", "book": "premium-A", "price": 9.8, "kg": 4000.0}
+    assert rr.read("BID W46 A 9.80 4,000", "buyer").fields == {"auction": "W46", "book": "grade-A", "price": 9.8, "kg": 4000.0}
     assert rr.read("bid t-118 1450", "driver").fields == {"job": "T-118", "price": 1450.0}
     assert rr.read("Six bags, still drying, K8.5", "farmer").fields == {"bags": 6, "price": 8.5, "dryness": "not_dry"}
 
@@ -429,7 +440,10 @@ def test_backfill_fills_declined_kg_at_the_same_price_cap():
     for ph in phones:
         say(rt, gw, ph, "2000 kg dry"); say(rt, gw, ph, "OK")
     advance_to(rt, clock, datetime(2026, 11, 12, 8, 30))           # intake closed, plan reviewed, bidding open
-    say(rt, gw, "+260961000001", f"BID BLEND 9.0 4000 #{pin}", "buy")
+    au = rt.db.one("SELECT * FROM auctions")
+    assert len(m.open_supply(au["id"])) == 1                         # one pool: all four lots are the same grade
+    book = next(iter(m.open_supply(au["id"])))
+    say(rt, gw, "+260961000001", f"BID {'BLEND' if book == 'blended' else book[-1]} 9.0 4000 #{pin}", "buy")
     advance_to(rt, clock, datetime(2026, 11, 12, 14, 15))          # cleared
     say(rt, gw, "+260961000001", f"CONFIRM #{pin}", "buy")
     advance_to(rt, clock, datetime(2026, 11, 12, 15, 30))          # priced, vote open
@@ -471,7 +485,8 @@ def test_express_lots_are_picked_up_the_next_day():
         rt.operator.resolve(task["id"], True)
     au = rt.db.one("SELECT * FROM auctions WHERE kind='express'")
     assert au
-    say(rt, gw, "+260961000001", f"BID BLEND 9 1500 #{pin}", "buy")
+    book = next(iter(m.open_supply(au["id"])))
+    say(rt, gw, "+260961000001", f"BID {'BLEND' if book == 'blended' else book[-1]} 9 1500 #{pin}", "buy")
     from dure.clock import parse as p_
     advance_to(rt, clock, p_(au["round2_close"]) + timedelta(minutes=15))     # cleared
     say(rt, gw, "+260961000001", f"CONFIRM #{pin}", "buy")
@@ -502,7 +517,11 @@ def test_late_start_and_offers_after_close_roll_to_next_week():
 
 def test_dispute_retest_corrects_pay_and_reverses_penalty():
     s = Simulator(seed=7)
-    s.run_until(datetime(2026, 11, 13, 23, 0), operator=False)
+    while s.clock.now() < datetime(2026, 11, 13, 23, 0):           # no operator, except to book the truck if over budget
+        s.step(15, operator=False)
+        for a in s.rt.db.q("SELECT id FROM approvals WHERE status='pending' AND action='award_truck_over_cap'"):
+            s.rt.operator.resolve(a["id"], True)
+        s.rescue_failed_trucks()
     db, m = s.rt.db, s.m
     l = db.one("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.status='inspected' "
                "AND l.dryness='dry' LIMIT 1")
@@ -610,7 +629,7 @@ def test_buyer_can_bid_with_just_a_price_and_confirm_with_ok():
     s.gw.inject("buy", b.phone, f"2.95 #{b.traits['pin']}")
     s.rt.step()
     assert s.rt.db.val("SELECT COUNT(*) FROM bids WHERE buyer_id=?", (b.pid,)) == n + 1, s.gw.inbox_of[b.phone][-1]
-    assert "Got your bid" in s.gw.inbox_of[b.phone][-1]
+    assert "Got your sealed bid" in s.gw.inbox_of[b.phone][-1]
     s.gw.inject("buy", b.phone, "2.97")                                    # no PIN: refused
     s.rt.step()
     assert "PIN" in s.gw.inbox_of[b.phone][-1]
@@ -644,8 +663,8 @@ def test_auction_plan_review_edit_approve_and_deadline():
     assert s.rt.db.one("SELECT * FROM approvals WHERE action='approve_auction_plan' AND status='pending'")
     # the operator folds grade B into the mixed lot and lowers one opening price: the total stays the same
     b0 = list(v["start"])[0]
-    v2 = s.m.edit_plan(au["id"], {"premium-B": 0}, {b0: round(v["start"][b0]["fair"] * 0.9, 2)}, "maria")
-    assert abs(v2["total_kg"] - total) < 0.01 and "premium-B" not in v2["books"]
+    v2 = s.m.edit_plan(au["id"], {"grade-B": 0}, {b0: round(v["start"][b0]["fair"] * 0.9, 2)}, "maria")
+    assert abs(v2["total_kg"] - total) < 0.01 and "grade-B" not in v2["books"]
     import pytest as _pt
     with _pt.raises(ValueError):
         s.m.edit_plan(au["id"], {}, {"blended": 0.01}, "maria")          # outside the allowed band
@@ -653,7 +672,7 @@ def test_auction_plan_review_edit_approve_and_deadline():
     s.run_until(datetime(2026, 11, 12, 8, 15), operator=False)
     au = s.rt.db.one("SELECT * FROM auctions WHERE id=?", (au["id"],))
     assert au["status"] == "round1" and au["approved_by"]
-    assert any("starting at $" in t for box in s.gw.inbox_of.values() for t in box)
+    assert any(", from $" in t for box in s.gw.inbox_of.values() for t in box)
 
 
 def test_registry_brief_checks_every_number_and_workbook_is_text_safe(tmp_path):
@@ -766,3 +785,103 @@ def test_a_message_naming_a_lot_is_read_as_about_that_lot():
     clock.advance(5)
     assert "out of the pool" in say(rt, gw, "+67071000001", "cancel S-0001, I need the money now")
     assert rt.db.one("SELECT status FROM lots")["status"] == "cancelled"
+
+
+# ---------------------------------------------------------------- v3.1 market rules
+def test_allocation_is_pay_as_bid_in_units_with_a_soft_cap():
+    rt, clock, gw = small_market(Settings.for_profile("coffee-tl"), ref=3.0)
+    m = rt.market
+    bids = [{"buyer_id": 1, "price": 3.2, "kg": 1000, "round": 1}, {"buyer_id": 2, "price": 3.0, "kg": 130, "round": 1}]
+    al = {b: (kg, p) for b, kg, p in m.allocate(bids, 1000)}
+    # the top bidder is held to half in the first pass; the second takes whole 25 kg units; the rest goes back to the top
+    assert al[2] == (125, 3.0) and al[1] == (875, 3.2)
+    assert sum(k for k, _ in al.values()) == 1000
+    # one bidder alone is not capped
+    assert m.allocate(bids[:1], 600) == [(1, 600, 3.2)]
+
+
+def test_standing_orders_fill_from_good_records_and_keep_a_share_for_newcomers():
+    st = Settings.for_profile("coffee-tl"); st.guardrails.min_buyers = 1
+    rt, clock, gw = small_market(st, ref=3.0)
+    m = rt.market
+    b = m.add_participant("buyer", "Roaster", "+67061000001")
+    clock.advance(90); rt.step()
+    good = [m.add_participant("farmer", f"G{i}", f"+6707300{i:04d}", "Hatugau", reputation=85) for i in range(4)]
+    new = [m.add_participant("farmer", f"N{i}", f"+6707400{i:04d}", "Hatugau", reputation=50) for i in range(3)]
+    for pid in good + new:
+        p = m.participant(pid)
+        say(rt, gw, p["phone"], "50 kg grade B dry"); say(rt, gw, p["phone"], "yes")
+    oid = m.propose_standing_order(b, "B", 200, 0.03)
+    assert rt.db.val("SELECT status FROM standing_orders WHERE id=?", (oid,)) == "proposed"   # waits for a person
+    ap = rt.db.one("SELECT * FROM approvals WHERE action='approve_standing_order'")
+    rt.operator.resolve(ap["id"], True)
+    assert rt.db.val("SELECT status FROM standing_orders WHERE id=?", (oid,)) == "active"
+    aid = m.open_auction("main")
+    lots = rt.db.q("SELECT l.*, p.reputation rep FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE pool='contract'")
+    assert sum(l["kg"] for l in lots) == 200
+    assert sum(1 for l in lots if l["farmer_id"] in new) == 0 or sum(l["kg"] for l in lots if l["farmer_id"] in new) <= 40
+    assert any(l["farmer_id"] in new for l in lots) or 200 * st.guardrails.newcomer_share < 50   # 20% of 200 = 40 < one 50 kg lot
+    a = rt.db.one("SELECT * FROM allocations WHERE book='contract-B'")
+    assert a["buyer_id"] == b and a["confirmed"] == 1 and a["kg"] == 200
+    assert "contract-B" not in m.open_supply(aid)                      # nobody bids for standing-order coffee
+
+
+def test_last_call_sells_what_sealed_bids_left_at_a_fixed_price():
+    st = Settings.for_profile("coffee-tl"); st.guardrails.min_buyers = 1
+    rt, clock, gw = small_market(st, ref=3.0)
+    m = rt.market
+    b1 = m.add_participant("buyer", "One", "+67061000001"); p1 = m.issue_pin(b1)
+    b2 = m.add_participant("buyer", "Two", "+67061000002"); p2 = m.issue_pin(b2)
+    clock.advance(90); rt.step()
+    for i in range(6):
+        ph = f"+6707300{i:04d}"
+        m.add_participant("farmer", f"F{i}", ph, "Hatugau")
+        say(rt, gw, ph, "100 kg grade B dry"); say(rt, gw, ph, "yes")
+    aid = m.open_auction("express")
+    book = next(iter(m.open_supply(aid)))
+    g = "" if len(m.open_supply(aid)) == 1 else " " + book[-1]
+    say(rt, gw, "+67061000001", f"3.10{g} 300kg #{p1}", "buy")
+    clock.advance(2); rt.step()                                   # the outbox sends at most 20 texts a minute
+    assert any("Got your sealed bid" in t for t in gw.inbox_of["+67061000001"])
+    au = rt.db.one("SELECT * FROM auctions WHERE id=?", (aid,))
+    from dure.clock import parse as p_
+    advance_to(rt, clock, p_(au["round1_close"]) + timedelta(minutes=5))
+    au = rt.db.one("SELECT * FROM auctions WHERE id=?", (aid,))
+    assert au["status"] == "round2"
+    lc = json.loads(au["plan"])["last_call"][book]
+    assert lc["kg"] == 300 and lc["price"] >= 3.10 - 1e-9
+    assert "first come" in gw.inbox_of["+67061000002"][-1]
+    assert "reserved for you" in say(rt, gw, "+67061000002", f"take 200{g} #{p2}", "buy")
+    advance_to(rt, clock, p_(au["round2_close"]) + timedelta(minutes=5))
+    al = {a["buyer_id"]: a for a in rt.db.q("SELECT * FROM allocations WHERE auction_id=? AND dropped=0", (aid,))}
+    assert al[b1]["kg"] == 300 and al[b1]["price"] == 3.10 and al[b2]["kg"] == 200 and al[b2]["price"] == lc["price"]
+
+
+def test_farmers_are_always_asked_for_a_photo_and_it_is_kept_without_the_grader():
+    st = Settings.for_profile("coffee-tl")
+    rt, clock, gw = small_market(st, ref=3.0)
+    m = rt.market
+    m.grader = None                                           # no photo model installed
+    m.add_participant("farmer", "Ana", "+67073000001", "Hatugau")
+    clock.advance(90); rt.step()
+    say(rt, gw, "+67073000001", "100 kg dry")
+    assert "photo" in say(rt, gw, "+67073000001", "yes").lower()
+    advance_to(rt, clock, clock.now() + timedelta(hours=2, minutes=30))
+    assert any("send a photo" in t for t in gw.inbox_of["+67073000001"][-3:])
+    n = len(gw.inbox_of["+67073000001"])
+    advance_to(rt, clock, clock.now() + timedelta(hours=3))
+    assert not any("send a photo" in t for t in gw.inbox_of["+67073000001"][n:])     # asked once, not again and again
+    m.handle_photo(st.sell_channel, "+67073000001", b"not an image at all"); m.pump_outbox()
+    assert "couldn't read" in gw.inbox_of["+67073000001"][-1]
+    m.handle_photo(st.sell_channel, "+67073000001", b"\xff\xd8\xff" + b"0" * 64); m.pump_outbox()
+    assert "saved with your coffee" in gw.inbox_of["+67073000001"][-1]
+
+
+def test_adb_never_opens_a_console_window_on_windows():
+    import subprocess
+    from dure import pair
+    from dure.sms import gateway
+    assert pair.NO_WINDOW is gateway.NO_WINDOW
+    import os
+    if os.name == "nt":
+        assert pair.NO_WINDOW["creationflags"] & subprocess.CREATE_NO_WINDOW
