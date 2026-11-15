@@ -65,7 +65,7 @@ Overview shows a **Getting ready** list until everything is done:
 ## Practise with the simulation
 
 Choose **Simulation**. Dure prepares five past weeks (about a minute), then asks you to plan a cycle.
-Use the speed buttons by the clock (×1 to ×1440; a 3-day cycle takes about 4 minutes at ×1440). The
+Use the speed buttons by the clock (×1 to ×1440; a 3-day cycle takes about 3.5 minutes at ×1440, plus the time you spend on tasks). The
 simulation stops by itself when a decision needs you and carries on when you have made it.
 
 To text Dure as a farmer, buyer or driver yourself: plug in any Android phone and press **Connect test

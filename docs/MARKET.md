@@ -66,8 +66,9 @@ When farmers say NO, the kilograms are offered again to unsold lots in the same 
 - Trucks are booked from driver profiles, with an SMS tender as fallback. Pickup lists carry lot
   codes, never farmers' names. Farmers show a 4-digit pickup code.
 - The intake check sets the final grade and weight. Payouts to farmers and drivers are operator
-  tasks. **The escrow is a ledger**: "Pay now" records the payout; the money itself moves outside
-  Dure (mobile money or cash) until a payment integration is added.
+  tasks. **The escrow is a ledger**: the operator sends the money outside Dure (mobile money or
+  cash), then presses **Money sent**; only then is the payout recorded and the farmer told they were
+  paid. A payment integration can come later.
 
 ## Reputation
 

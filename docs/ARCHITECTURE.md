@@ -11,7 +11,7 @@ clock). Switching between them in the dashboard is instant; the live market neve
 | Entry point | `dure/__main__.py` | parses options, loads settings, starts both markets and the window |
 | Hub | `dure/hub.py` | prepares the simulation in the background (five past weeks) and switches modes |
 | Runtime | `dure/app.py` | `build()` wires one market: database, clock, SMS gateway, readers, operator |
-| Live loop | `app.Loop` | runs `Runtime.step()` every 20 s (`--interval`) |
+| Live loop | `app.Loop` | runs `Runtime.step()` every 10 s (`--interval`), and keeps a daily copy of the database in `snapshots/` |
 | Simulation runner | `web/api2.py` `run_sim` | moves simulated time at the chosen speed, see [SIMULATION.md](SIMULATION.md) |
 | Web server | `dure/web/server.py`, `api2.py`, `api3.py` | FastAPI on 127.0.0.1; the dashboard is static files in `web/static/` |
 

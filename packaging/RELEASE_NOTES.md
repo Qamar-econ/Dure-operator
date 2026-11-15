@@ -9,9 +9,11 @@ Dure Market Operator for Windows, with its AI built in (offline). SMS in and out
 - New phone app icons: the Dure D in a message bubble. Dure Relay is cherry; Dure Test Phone is navy with an amber dot.
 - The GitHub page and documents are reorganised for developers (`docs/`).
 
+**How to install:** see [docs/INSTALL.md](https://github.com/Qamar-econ/dure-operator/blob/main/docs/INSTALL.md). Full history: [CHANGELOG.md](https://github.com/Qamar-econ/dure-operator/blob/main/CHANGELOG.md).
+
 **Files**
 - `Dure-Setup-*.exe`: the program for the market laptop (Windows 10 or 11, 64-bit; 16 GB of memory recommended, 8 GB minimum; about 6 GB of free disk with the Small AI). It includes the SMS readers, the photo grader and both phone apps.
-- `dure-small-ai-2026.11.2.durepack`: the Small AI model pack (about 2 GB). Bring it on a USB stick and choose it on Settings, AI.
+- `dure-small-ai-2026.11.2.durepack`: the Small AI model pack (about 2 GB, attached separately after the build). Bring it on a USB stick and choose it on Settings, AI.
 - `DureRelay.apk`: for the two market phones with SIM cards (real SMS). Android 8 or later.
 - `DureTestPhone.apk`: for practice with the simulation. No SIM, no internet, USB cable only. Android 8 or later.
 
