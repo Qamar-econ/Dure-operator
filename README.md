@@ -16,6 +16,7 @@ Timor-Leste (`coffee-tl`); the original Zambian soybean market is kept as `soy-z
 
 **Windows (users):** download `Dure-Setup-<version>.exe` from
 [Releases](../../releases), install, open **Dure** and choose **Simulation** or **Live market**.
+Step by step, including the Small AI pack and the phones: **[docs/INSTALL.md](docs/INSTALL.md)**.
 
 **From source (developers):**
 
@@ -56,6 +57,7 @@ buyers, drivers  ─SMS─┤  market phones (USB)    │  Registry · Data · M
 
 | Document | For |
 | --- | --- |
+| [docs/INSTALL.md](docs/INSTALL.md) | installing, phones, getting the market ready, updating |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | modules, data flow, how decisions are made |
 | [docs/MARKET.md](docs/MARKET.md) | the market cycle and auction rules, as the code runs them |
 | [docs/SIMULATION.md](docs/SIMULATION.md) | the simulator, speeds, stopping for tasks, the Test Phone |
