@@ -413,9 +413,14 @@ class Operator:
                                               f"{inv['buyer']} prepaid {money(-inv['balance'])} more than the final invoice "
                                               f"for {label} (checked weight and grades). Approve the refund.")
                 ledger.take_fees(m, au["id"])
-                pend = db.q("SELECT s.* FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE l.auction_id=? AND s.status='pending'",
+                pend = db.q("SELECT s.*, l.updated_at checked_at FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE l.auction_id=? AND s.status='pending'",
                             (au["id"],))
-                if pend:
+                # farmers are paid in batches: once every lot of the deal has been checked, or when the oldest
+                # checked lot has waited six hours (not one task per sack as the intake works through the pickup)
+                waiting = db.val("SELECT 1 FROM lots WHERE auction_id=? AND status IN ('yes','picked')", (au["id"],))
+                oldest = min((parse(x["checked_at"]) for x in pend if x.get("checked_at")), default=None)
+                batch_due = not waiting or (oldest is not None and m.now - oldest >= timedelta(hours=6))
+                if pend and batch_due:
                     owed = sum(s["amount"] for s in pend)
                     held = ledger.escrow(m, au["id"])
                     if held + 0.01 >= owed:

@@ -122,6 +122,7 @@ class Understander:
         self._llm = llm                         # a model, or a function returning the current one (it can be swapped)
         self.intent = intent or IntentModel()
         self.fast = False                       # the simulation's warm-up reads with the intent model and rules only
+        self.mode = SMALL_AI_MODE               # "all" or "unsure"; the simulation uses "unsure" at its fastest speeds
         self.tetum = False                      # Tetum is read only when the market has it switched on
 
     @property
@@ -210,7 +211,7 @@ class Understander:
         fine_tuned = "reader-v4" in str(getattr(self.llm, "model_path", ""))
         # The Small AI settles the messages the intent model is unsure about (SMALL_AI_MODE "all": a fine-tune reads all).
         if self.llm is not None and getattr(self.llm, "available", False) and \
-                ((fine_tuned and SMALL_AI_MODE == "all") or ic < UNSURE):
+                ((fine_tuned and self.mode == "all") or ic < UNSURE):
             if fine_tuned:
                 ai = clean(self.llm.complete(llama_prompt(SYSTEM, f"ctx={ctx}\n{msg}"), max_tokens=48))
             else:                                       # the released instruct model: the task spelled out

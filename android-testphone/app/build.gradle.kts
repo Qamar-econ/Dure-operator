@@ -11,8 +11,8 @@ android {
         // Android 11+: other apps cannot write into this app's files folder (used for pairing).
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "3.1.0"
+        versionCode = 3
+        versionName = "3.2.0"
     }
     // CI signs with Dure's own key (secrets DURE_KEYSTORE_B64 / DURE_KEYSTORE_PASS), so every update installs over
     // the last one. A local build without the key is signed with the debug key.

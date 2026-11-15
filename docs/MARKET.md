@@ -1,0 +1,84 @@
+# The market
+
+How a cycle runs, as the code in `dure/market.py` and `dure/planning.py` runs it.
+
+## A cycle
+
+The operator plans cycles on the **Plan** tab. Each cycle has these steps, and every step can be
+moved before offers open:
+
+| Step | 3 days | 1 week | 2 weeks |
+| --- | --- | --- | --- |
+| Offers open | day 0, 06:00 | Mon 06:00 | day 0, 06:00 |
+| Offers close | day 1, 18:00 | Wed 18:00 | day 9, 18:00 |
+| Bidding opens | day 2, 08:00 | Thu 08:00 | day 10, 08:00 |
+| Sealed bids close | day 2, 11:00 | Thu 11:00 | day 10, 11:00 |
+| Results (after last call) | day 2, 14:00 | Thu 14:00 | day 10, 14:00 |
+| Farmers' answers due | day 2, 20:00 | Thu 20:00 | day 10, 20:00 |
+| Truck booked | day 2, 22:00 | Thu 22:00 | day 10, 22:00 |
+| Pickup | day 3 | Fri | day 11 |
+
+Dure Mind checks a plan before it is locked: step order, clashes with other cycles, harvest
+season, registered farmers and buyers, rain, Sunday pickups.
+
+## Offers
+
+- A farmer texts an offer in plain words ("coffee 50 kg A, minimum 2.80"). Dure reads it back and
+  saves it after YES. A photo is asked for, with one reminder; the photo grader gives a first-look
+  grade. The intake check at pickup decides the pay.
+- Coffee that did not sell is **carried** into the next pool automatically. The farmer is told when
+  the new pool opens and is not asked to offer it again. The dashboard marks it "from W46".
+
+## Products and the auction
+
+- **Grade pools.** Every lot goes into the pool for its grade (A, B, C). A grade with less than
+  200 kg (`min_book_kg`) goes into one mixed lot instead.
+- **Fixed orders.** A buyer with reputation 70+ can take the same grade every cycle at the fair
+  price plus a premium (0–15%). The operator approves each one. Farmers with reputation 70+ fill
+  them first; 20% is kept for farmers new to Dure (fewer than 3 sales, no strikes).
+- **Sealed bids, pay as bid.** Buyers bid in 25 kg units. Coffee goes to the highest prices first;
+  in the first pass no buyer takes more than half a pool (when two or more bid), then the rest goes
+  back to capped buyers. Each buyer pays their own bid.
+- **Last call.** Whatever is left is offered at one fixed price (the higher of the average winning
+  bid, the start price and the reserve), first come, first served (`take 100 B`).
+- **Pool price.** Every farmer in a pool gets the kg-weighted average: same grade, same pay.
+
+## Which lots sell when buyers take less than the pool
+
+Lots are filled in this order until the sold kilograms (plus the buyers' 10% tolerance) are used:
+
+1. lots whose minimum the pool price meets, then lots with no minimum, then the rest;
+2. within each, farmers with reputation 70+ first;
+3. then the lots most at risk of losing quality; then by lot number.
+
+Sacks are not split, so a large lot can stay unsold while a smaller one behind it fits. Each unsold
+lot records why (`lots.unsold_reason`): no bids for that grade, the pool filled first, or too
+little left for the lot. The farmer's SMS says why, and the dashboard shows it next to the lot.
+When farmers say NO, the kilograms are offered again to unsold lots (backfill).
+
+## Votes, pickup and money
+
+- A price at or above the farmer's minimum is a YES without another text; otherwise the farmer
+  replies YES or NO. No reply means NO. A NO can be taken back before the deadline.
+- Buyers prepay goods, freight and the 1.5% fee into the escrow ledger before pickup. A buyer who
+  has not paid raises a task: allow on credit, remind by SMS (at most every 6 h) or drop.
+- Trucks are booked from driver profiles, with an SMS tender as fallback. Pickup lists carry lot
+  codes, never farmers' names. Farmers show a 4-digit pickup code.
+- The intake check sets the final grade and weight. Payouts to farmers and drivers are operator
+  tasks. **The escrow is a ledger**: "Pay now" records the payout; the money itself moves outside
+  Dure (mobile money or cash) until a payment integration is added.
+
+## Reputation
+
+Farmers and buyers start at 50. Buyers: +2 for confirming on time, −10 for not confirming, −20 for a
+default. Farmers: +3 for delivering as promised, −10 for a no-show, −8 for a grade mismatch, −5 for
+a reused photo (these farmer values are to be confirmed before a pilot). Every change is listed with
+its reason on the person's page.
+
+## Answers to price questions
+
+"Why only this price? Last week was more" is checked against the farmer's own record. If the price
+rose or held, or the farmer is comparing another grade, Dure answers with the numbers. If it really
+fell, Dure says by how much and what happened in that auction (pool size, kilograms sold, number of
+bidders), and the complaint also goes to the operator as a call-back task. Dure never changes a
+price in reply to an SMS.

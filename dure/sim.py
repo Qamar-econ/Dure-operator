@@ -336,6 +336,26 @@ class Simulator:
                       "my coffee was grade A not B, not fair", "nobody answers my questions"],
     }
 
+    def price_reaction(self, p: Person, l: dict) -> str:
+        """What a farmer says when the price comes in, from what really happened to their price: a fall brings a
+        complaint, a rise mostly a question; some farmers complain anyway (they remember the wrong week, compare
+        another grade, or think of the price per sack)."""
+        r = p.rng
+        prev = self.m.db.one("SELECT offered_price, prelim_grade FROM lots WHERE farmer_id=? AND id<? AND offered_price "
+                             "IS NOT NULL ORDER BY id DESC LIMIT 1", (p.pid, l["id"]))
+        now_p = l["offered_price"] or 0
+        if prev and now_p < prev["offered_price"] - 0.005:
+            return r.choice(["why only this price? last week was more", "the price went down, why?",
+                             f"last time I got {prev['offered_price']:.2f}, now less. not fair"])
+        x = r.random()
+        if prev and x < 0.25:                                  # misremembers: complains though the price rose or held
+            return r.choice(["why only this price? last week was more", "price is lower than before?"])
+        if x < 0.35:
+            return r.choice([f"only {now_p:.2f} for a whole sack??", "is that price per bag or per kilo?"])
+        if prev and prev["prelim_grade"] != l["prelim_grade"] and x < 0.5:
+            return "my neighbour got more than me, why?"
+        return r.choice(self.QUESTIONS["priced"])
+
     def farmer_policy(self, p: Person) -> None:
         """A virtual farmer acts on their own situation, like a person who knows where their coffee is. Everything
         they do still goes through Dure as SMS (or MMS for photos), so the record matches what was said."""
@@ -363,7 +383,7 @@ class Simulator:
             if l["status"] == "priced" and ("vote", l["id"]) not in done and t["answers"]:
                 done.add(("vote", l["id"]))
                 if r.random() < 0.18:
-                    self.say(p, r.choice(self.QUESTIONS["priced"]), r.randint(3, 40))
+                    self.say(p, self.price_reaction(p, l), r.randint(3, 40))
                 price = l["offered_price"] or 0
                 ok = t["ask"] is None or price >= t["ask"] * 0.97 or r.random() < 0.3
                 self.say(p, r.choice(self.YES_WORDS if ok else self.NO_WORDS), r.randint(45, 240))

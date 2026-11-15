@@ -225,17 +225,26 @@ async function loadState() {
   // clock and simulation speed: market time runs at a multiple of real time; the clock only ever moves forward
   const clock = $("clock");
   // speed, as in the website demo: slower · play/pause · faster, and the current multiple of real time
-  const SP = [1, 60, 120, 240, 480], cur = ST.mode === "sim" ? ST.speed : 0;
+  const SP = [1, 60, 120, 240, 480, 1440], cur = ST.mode === "sim" ? ST.speed : 0, held = !!(cur && ST.hold);
   if (cur) CLK.last = cur;
   const setSp = (v) => act(() => api("/api/sim/speed", { multiplier: v }));
   const i = Math.max(0, SP.indexOf(cur || CLK.last || 60));
-  const spdTip = { 1: "real time", 60: "1 real minute = 60 market minutes", 120: "1 real minute = 120 market minutes", 240: "1 real minute = 240 market minutes", 480: "1 real minute = 480 market minutes: a 3-day cycle in 9 minutes" };
+  const spdTip = { 1: "Real time", 60: "1 real minute = 1 market hour", 120: "1 real minute = 2 market hours", 240: "1 real minute = 4 market hours",
+    480: "1 real minute = 8 market hours: a 3-day cycle in about 9 minutes", 1440: "1 real minute = 1 market day: a 3-day cycle in about 3 minutes" };
   {
-    const srv = dt(ST.now).getTime(), sp = cur * (cur > 1 ? (ST.boost || 1) : 1);
+    const srv = dt(ST.now).getTime(), sp = held ? 0 : cur;
+    // a new simulation, or a switch between the simulation and the live market, starts the clock afresh;
+    // otherwise it only moves forward
+    if (CLK.mode !== ST.mode || srv < CLK.server - 3600000) { CLK.shown = 0; CLK.mode = ST.mode; }
     if (!CLK.shown || srv > CLK.shown || sp !== CLK.speed) { CLK.base = Math.max(srv, CLK.shown || 0); CLK.at = performance.now(); }
     CLK.server = srv; CLK.speed = sp;
   }
   clock.classList.toggle("running", CLK.speed > 0);
+  clock.classList.toggle("held", held);
+  const holdBtn = ST.mode === "sim" ? el("button", { class: "hold" + (ST.hold_on ? " on" : ""), "aria-pressed": String(!!ST.hold_on),
+    title: ST.hold_on ? "Running fast, the simulation stops when a task needs you (money, prices, penalties, disputes, trucks, collusion checks) and goes on by itself once it is done. Click to keep running instead."
+      : "The simulation keeps running when a task needs you. Click to stop for tasks.",
+    onclick: () => act(() => api("/api/sim/hold", { on: !ST.hold_on })) }, ST.hold_on ? "Stops for tasks" : "Runs through tasks") : null;
   clock.replaceChildren(...[el("span", { class: "pulse", "aria-hidden": "true" }),
     el("span", { class: "t", id: "clockt", title: ST.mode === "sim" ? "simulated market time" : "market time" }, clockText(new Date(Math.max(CLK.base, CLK.shown)))),
     ST.next ? el("span", { class: "nx", title: `${ST.next.what}: ${dayhm(ST.next.at)}` }, (() => { const u = until(ST.next.at); return u === "now" ? `${ST.next.what} now` : `${ST.next.what} in ${u}`; })()) : null,
@@ -244,9 +253,14 @@ async function loadState() {
       el("button", { class: "pp" + (cur ? " on" : ""), title: cur ? "pause" : "play", "aria-label": cur ? "pause" : "play",
         onclick: () => setSp(cur ? 0 : (CLK.last || 60)) }, cur ? "❚❚" : "▶"),
       el("button", { title: "faster", "aria-label": "faster", disabled: cur && i === SP.length - 1 ? true : null, onclick: () => setSp(SP[Math.min(SP.length - 1, cur ? i + 1 : i)]) }, "›"),
-      el("span", { class: "lbl", title: spdTip[cur || CLK.last || 60] }, cur ? (cur === 1 ? "real time" : `1 min = ${cur} min` + (ST.boost > 1 ? ` · quiet hours ×${ST.boost}` : "")) : "paused")) : el("span", { class: "tag good" }, "live")].filter(Boolean));
+      el("span", { class: "lbl", title: (spdTip[cur || CLK.last || 60] || "") + (cur > 1 && ST.rate && ST.rate < cur * 0.8 && !held ? `. This computer manages about ×${Math.round(ST.rate)} right now.` : "") },
+        cur ? `×${cur}` : "paused"),
+      holdBtn) : el("span", { class: "tag good" }, "live")].filter(Boolean));
   const b = [];
   if (ST.paused) b.push(el("div", { class: "banner paused" }, "The market is paused. No automatic decisions are made until you resume it."));
+  if (ST.mode === "sim" && ST.speed && ST.hold) b.push(el("div", { class: "banner hold" },
+    `The simulation is waiting for you: ${ST.hold.what}` + (ST.hold.count > 1 ? ` and ${ST.hold.count - 1} more task${ST.hold.count > 2 ? "s" : ""}` : "") + ". It goes on by itself once they are done.",
+    el("a", { href: "#/overview", onclick: () => setTimeout(() => $("alerts") && $("alerts").scrollIntoView({ behavior: "smooth" }), 50) }, "Open the tasks")));
   if (ST.critical && ROUTE[0] !== "overview") b.push(el("div", { class: "banner crit" }, `${ST.critical} problem(s) need attention now.`,
     el("a", { href: "#/overview", onclick: () => setTimeout(() => $("alerts") && $("alerts").scrollIntoView({ behavior: "smooth" }), 50) }, "See them")));
   $("banners").replaceChildren(...b);
@@ -254,11 +268,11 @@ async function loadState() {
 
 // The clock moves smoothly at the chosen speed between server updates, never ahead of the server by more than one
 // market step, and never backwards.
-const CLK = { base: 0, at: 0, speed: 0, shown: 0, server: 0 };
+const CLK = { base: 0, at: 0, speed: 0, shown: 0, server: 0, mode: null };
 function clockText(d) { return d ? `${DAYS[(d.getDay() + 6) % 7]} ${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })} ${d.toTimeString().slice(0, 5)}` : ""; }
 setInterval(() => {
   if (!CLK.base) return;
-  const step = CLK.speed <= 60 ? 60000 : CLK.speed <= 480 ? 300000 : 900000;
+  const step = CLK.speed <= 60 ? 60000 : CLK.speed <= 480 ? 300000 : 900000;    // the server's step at this speed
   const ahead = CLK.speed ? (performance.now() - CLK.at) * CLK.speed : 0;
   const t = Math.max(CLK.shown, Math.min(CLK.base + ahead, CLK.server + step));
   CLK.shown = t;
@@ -1028,8 +1042,16 @@ function lotsTable(lots, withPhoto) {
     { h: "Lot", f: l => l.code }, { h: "Farmer", f: l => l.farmer }, { h: "Rep.", num: 1, f: l => repMini(l.rep) }, { h: "Village", f: l => l.village || "" }, { h: "Kg", num: 1, f: l => n0(l.kg) },
     { h: "Farmer said", f: l => gdot(l.stated_grade) }, { h: "Photo", f: l => l.photo_grade ? el("span", {}, gdot(l.photo_grade), " ", Math.round((l.photo_conf || 0) * 100) + "%") : withPhoto ? photoButton(l.code) : "-" },
     { h: "Checked", f: l => gdot(l.final_grade) }, { h: "Asks", num: 1, f: l => l.ask_price ? money(l.ask_price) : "any" },
-    { h: "Price", num: 1, f: l => l.offered_price ? money(l.offered_price) : "-" }, { h: "Status", f: l => tag(words(l.status), { yes: "good", settled: "good", no: "", rejected: "bad", unsold: "warn" }[l.status]) },
+    { h: "Price", num: 1, f: l => l.offered_price ? money(l.offered_price) : "-" }, { h: "Status", f: l => el("span", {}, tag(words(l.status), { yes: "good", settled: "good", no: "", rejected: "bad", unsold: "warn" }[l.status]), carriedNote(l)) },
   ], lots, { max: 560, click: l => l.farmer_id && openPerson(l.farmer_id) });
+}
+// a lot that did not sell and was rolled into a later pool: say where it came from (it was offered back then)
+function carriedNote(l) {
+  const why = l.unsold_reason || "";
+  const short = /^No buyer bid/.test(why) ? "no bids" : /Only .* was left/.test(why) ? "too big for what was left" : why ? "pool filled first" : "";
+  if (l.status === "unsold" && why) return el("span", { class: "small muted", title: why }, " " + short);
+  return l.carried_from && ["offered", "in_auction", "priced"].includes(l.status)
+    ? el("span", { class: "small muted", title: `Did not sell in ${l.carried_from}${why ? ": " + why : ""}. Carried into this pool; the farmer offered it then, so there is no new offer SMS.` }, ` from ${l.carried_from}`) : null;
 }
 // reputation as a short bar and the number; gold from the fixed-order level (70) up
 function repMini(r, kind) {
@@ -1311,7 +1333,7 @@ async function openPerson(pid) {
     { h: "Photo", f: l => gdot(l.photo_grade) }, { h: "Checked", f: l => gdot(l.final_grade) },
     { h: "Sold in", f: l => ({ contract: "fixed order", grade: "grade pool", blended: "mixed lot" })[l.pool] || "" },
     { h: "Price", num: 1, f: l => l.offered_price ? money(l.offered_price) : "-" },
-    { h: "Paid", num: 1, f: l => l.amount ? money(l.amount) : "" }, { h: "Status", f: l => tag(words(l.status)) }], d.lots, { empty: "No offers yet." }) :
+    { h: "Paid", num: 1, f: l => l.amount ? money(l.amount) : "" }, { h: "Status", f: l => el("span", {}, tag(words(l.status)), carriedNote(l)) }], d.lots, { empty: "No offers yet." }) :
     p.role === "buyer" ? el("div", { class: "stack" }, el("h3", {}, "Demand survey answers"), table([{ h: "Week", f: r => r.week }, { h: "Grade", f: r => gdot(r.grade) }, { h: "Kg", num: 1, f: r => n0(r.kg) },
       { h: "Up to", num: 1, f: r => r.price ? money(r.price) : "open" }], d.demand, { empty: "No answers yet." }),
       el("h3", {}, "Awards"), table([{ h: "Deal", f: a => a.auction_id }, { h: "Product", f: a => a.book }, { h: "Kg", num: 1, f: a => n0(a.kg) }, { h: "Price", num: 1, f: a => money(a.price) },
@@ -1376,7 +1398,7 @@ function msgBubble(r, pr, fromDure) {
       const rd = pr._read || {}, by = rd.by || {};
       const who = Object.entries(by).map(([k, v]) => k === "act" ? `meaning: ${v}` : `${k}: ${v}`).join(" · ") || (r.parser ? "read by " + r.parser : "");
       read = el("div", { class: "read" }, `Read as ${f.join(", ")}`, who ? el("span", { class: "by" }, who) : null,
-        rd.second && rd.second.act && by.act === "Small AI" ? el("span", { class: "by" }, `intent model: ${words(rd.second.act)}${rd.second.topic ? " / " + words(rd.second.topic) : ""} (${Math.round(rd.second.confidence * 100)}%)`) : null);
+        rd.second && rd.second.act && by.act === "Small AI" ? el("span", { class: "by", title: "The Small AI's reading is the one Dure acted on; the intent model's is a second opinion." }, `second opinion, intent model: ${words(rd.second.act)}${rd.second.topic ? " / " + words(rd.second.topic) : ""} (${Math.round(rd.second.confidence * 100)}%)`) : null);
     }
   }
   return el("div", { class: "msg " + (fromDure ? "dure" : "them") }, el("div", { class: "bub" + (r.media ? " ph" : "") }, kids),

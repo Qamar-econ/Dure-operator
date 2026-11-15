@@ -890,3 +890,41 @@ def test_adb_never_opens_a_console_window_on_windows():
     import os
     if os.name == "nt":
         assert pair.NO_WINDOW["creationflags"] & subprocess.CREATE_NO_WINDOW
+
+
+# ---------------------------------------------------------------- v3.2: carried lots, unsold reasons, price questions
+def _lot(rt, code, wid, fid, price, grade="B", status="settled", auction=None, created="2026-11-02 08:00"):
+    rt.db.x("INSERT INTO lots(code,week_id,farmer_id,kg,bags,dryness,prelim_grade,status,offered_price,auction_id,"
+            "created_at,updated_at,pool) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'grade')",
+            (code, wid, fid, 100, 2, "dry", grade, status, price, auction, created, created))
+
+
+def test_price_question_is_checked_against_the_farmers_record():
+    rt, clock, gw = small_market()
+    m = rt.market
+    fid = m.add_participant("farmer", "Ana Belo", "+2609710031", "Chikanta School")
+    wid = m.week()["id"]
+    _lot(rt, "S-9001", wid, fid, 2.97)
+    _lot(rt, "S-9002", wid, fid, 3.08)
+    reply, fell = m.talk.price_check(m.participant(fid), "why only this price? last week was more")
+    assert not fell and "up from $2.97" in reply and "$3.08" in reply
+    _lot(rt, "S-9003", wid, fid, 2.80)
+    reply, fell = m.talk.price_check(m.participant(fid), "the price went down")
+    assert fell and "down from $3.08" in reply
+    _lot(rt, "S-9004", wid, fid, 2.20, grade="C")
+    reply, fell = m.talk.price_check(m.participant(fid), "only 2.20 for a whole sack??")
+    assert not fell and "grade B" in reply and "per kg" in reply
+
+
+def test_a_lot_carried_into_a_new_pool_is_announced_to_its_farmer():
+    rt, clock, gw = small_market()
+    m = rt.market
+    fid = m.add_participant("farmer", "Ana Belo", "+2609710032", "Chikanta School")
+    old = rt.db.x("INSERT INTO weeks(label,anchor,phase) VALUES('W45','2026-11-02 00:00','closed')")
+    au = rt.db.x("INSERT INTO auctions(week_id,kind,status) VALUES(?,'main','done')", (old,))
+    _lot(rt, "S-9010", old, fid, None, status="unsold", auction=au)
+    m.open_intake(m.week())
+    l = rt.db.one("SELECT * FROM lots WHERE code='S-9010'")
+    assert l["status"] == "offered" and l["carried_from"] == "W45" and l["week_id"] == m.week()["id"]
+    m.pump_outbox()
+    assert "already in it" in gw.inbox_of["+2609710032"][-1]

@@ -315,8 +315,9 @@ class Market:
         # Roll unsold or postponed lots from earlier weeks into this week.
         rolled = self.db.q("SELECT * FROM lots WHERE status IN ('offered','unsold') AND week_id<>?", (w["id"],))
         for l in rolled:
+            was = self.db.val("SELECT label FROM weeks WHERE id=?", (l["week_id"],)) if l["auction_id"] else None
             self.db.x("UPDATE lots SET week_id=?, status='offered', auction_id=NULL, offered_price=NULL, "
-                      "updated_at=? WHERE id=?", (w["id"], self.nows(), l["id"]))
+                      "carried_from=COALESCE(?, carried_from), updated_at=? WHERE id=?", (w["id"], was, self.nows(), l["id"]))
         self.set_phase(w["id"], "intake")
         ref = self.reference_price()
         close = self.times(w)["intake_close"]
@@ -331,11 +332,22 @@ class Market:
         except Exception:
             ranges = ""
         from .planning import grows
+        # a close more than six days away is named with its date: "Mon 18:00" would read as this coming Monday
+        close_txt = f"{close:%a %d %b %H:%M}" if (close - self.now).days >= 6 else f"{close:%a %H:%M}"
+        carried = {}
+        for l in rolled:
+            if l["auction_id"]:                       # was in an auction and did not sell (not an early offer)
+                carried.setdefault(l["farmer_id"], l["code"])
         for f in self.db.q("SELECT * FROM participants WHERE role='farmer' AND active=1"):
             if self.suspended(f) or not grows(self, f, w.get("crop")):
                 continue
             ref_txt = ranges or (self.tr(f, "open_ref", p=money(ref)) if ref else "")
-            self.send(f["phone"], self.tr(f, "open", week=w["label"], close=f"{close:%a %H:%M}", ref=ref_txt),
+            if f["id"] in carried:
+                # coffee that did not sell is already in the new pool: say so, rather than asking for it again
+                self.send(f["phone"], self.tr(f, "open_carried", code=carried[f["id"]], close=close_txt,
+                                              ref=ref_txt), self.s.sell_channel)
+                continue
+            self.send(f["phone"], self.tr(f, "open", week=w["label"], close=close_txt, ref=ref_txt),
                       self.s.sell_channel)
         self.demand_survey(w)
 
@@ -922,6 +934,15 @@ class Market:
                             (p["id"], iso(self.now - timedelta(days=14))))
             if l and not self.db.val("SELECT 1 FROM disputes WHERE lot_id=?", (l["id"],)):
                 return self._in_farmer(p, Intent("dispute", {"lot": l["code"], "note": text[:200]}), {})
+        if topic == "price":
+            chk = self.talk.price_check(p, text)
+            if chk and not chk[1]:
+                # the record does not bear the complaint out (the price rose, held, or it was another grade): answer
+                # with the numbers instead of an apology and a call; the farmer can still ask for a person
+                self.send(p["phone"], chk[0] + "\nIf something else is wrong, tell me and the Dure officer will call you.")
+                return
+            if chk:
+                self.send(p["phone"], chk[0])
         what = {"payment": "your payment", "grade": "your grade", "pickup": "the pickup", "price": "the price"}.get(topic or "", "this")
         lot = self.db.one("SELECT code FROM lots WHERE farmer_id=? ORDER BY updated_at DESC LIMIT 1", (p["id"],))
         if self.operator:
@@ -2083,10 +2104,21 @@ class Market:
                 return 0 if want <= est else 2
             lots.sort(key=lambda l: (_fits(l), 0 if (l["rep"] or 0) >= self.s.guardrails.premium_reputation else 1,
                                      -(l["risk"] or 0), l["id"]))
-            cum, chosen = 0.0, []
+            cum, chosen, why = 0.0, [], {}
+            cap = sold * 1.10                                   # within the buyers' ±10% delivery tolerance
+            gname = {"blended": "mixed-grade"}.get(book, f"grade {book[-1]}" if book.startswith("grade-") else book)
             for l in lots:
-                if allocs and cum + l["kg"] <= sold * 1.10:     # within the buyers' ±10% delivery tolerance
+                if allocs and cum + l["kg"] <= cap:
                     chosen.append(l); cum += l["kg"]
+                elif not allocs:
+                    why[l["id"]] = f"No buyer bid for {gname} coffee in this auction."
+                else:
+                    left = max(0.0, cap - cum)
+                    why[l["id"]] = (f"Buyers took {sold:,.0f} kg of {gname} coffee and the pool had more. "
+                                    + (f"Only {left:,.0f} kg was left when your turn came, too little for your "
+                                       f"{l['kg']:,.0f} kg (sacks are not split)." if left >= 1 else
+                                       "Lots ahead in line filled it: first those whose minimum the price met, then "
+                                       "reputation 70+, then the lots most at risk of losing quality."))
             wavg = (sum(weights[l["prelim_grade"]] * l["kg"] for l in chosen) / cum) if cum else 1.0
             meta["books"][book]["wavg"] = wavg
             for l in lots:
@@ -2109,8 +2141,10 @@ class Market:
                     self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "priced", code=l["code"], p=money(p),
                                                          g=l["prelim_grade"], est=money(est), t=f"{vote_close:%a %H:%M}"))
                 else:
-                    self.db.x("UPDATE lots SET status='unsold', updated_at=? WHERE id=?", (self.nows(), l["id"]))
-                    self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "unsold", code=l["code"]))
+                    self.db.x("UPDATE lots SET status='unsold', unsold_reason=?, updated_at=? WHERE id=?",
+                              (why.get(l["id"]), self.nows(), l["id"]))
+                    self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "unsold", code=l["code"],
+                                                         why=why.get(l["id"], "")))
         result["_pricing"] = meta
         self.db.x("UPDATE auctions SET status='vote', result=? WHERE id=?", (json.dumps(result), au["id"]))
         if au["kind"] == "main":

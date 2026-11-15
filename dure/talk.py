@@ -108,7 +108,12 @@ class Talk:
 
     def describe(self, l: dict) -> str:
         g = l.get("final_grade") or l.get("photo_grade") or l.get("prelim_grade")
-        day = DAYS[parse(l["created_at"]).weekday()] if l.get("created_at") else ""
+        t = parse(l["created_at"]) if l.get("created_at") else None
+        day = ""
+        if t:
+            day = DAYS[t.weekday()]
+            if (self.m.now - t).days >= 6:          # older than a week: "from Monday" would be the wrong Monday
+                day += f" {t.day} {t:%b}"
         return f"your {kgs(l.get('final_kg') or l['kg'])} of grade {g} {self.m.s.crop}" + (f" from {day}" if day else "")
 
     def schedule(self) -> dict:
@@ -129,7 +134,8 @@ class Talk:
                    if ph in ("pre", "intake") else "It goes into the next auction.")
             photo = (f" Your photo looked like grade {l['photo_grade']}." if l.get("photo_grade") else
                      " A photo of the beans would give buyers a first look at the grade.")
-            return f"{d[0].upper() + d[1:]} is in this week's pool.{photo} {nxt} I'll text you the price."
+            past = (f" It did not sell last time: {l['unsold_reason']}" if l.get("carried_from") and l.get("unsold_reason") else "")
+            return f"{d[0].upper() + d[1:]} is in this pool.{past}{photo} {nxt} I'll text you the price."
         if st == "in_auction":
             return (f"Buyers are bidding on {d} right now. The result comes {when(self.m, t['round2_close'])}; "
                     f"I'll text you the price right after (the same for everyone with your grade).")
@@ -151,10 +157,59 @@ class Talk:
                         f"{money(s['amount'])} for you. " + ("Paid." if s["status"] == "paid" else "Payment is on its way."))
             return f"{d[0].upper() + d[1:]} was checked at intake. Payment follows."
         if st == "unsold":
-            return f"No buyer took {d} this time. It stays in the pool for the next auction unless you tell me to cancel."
+            why = f" {l['unsold_reason']}" if l.get("unsold_reason") else ""
+            return f"No buyer took {d} this time.{why} It stays in the pool for the next auction unless you tell me to cancel."
         if st == "no":
             return f"You chose to keep {d}. Nothing more to do; you're free to sell it anywhere."
         return f"{d[0].upper() + d[1:]}: {st}."
+
+    # ------------------------------------------------------------------ "why only this price?": check it against the record
+    def price_check(self, p, text: str = "") -> tuple[str, bool] | None:
+        """A farmer questioning their price gets the facts from their own record: this price, the last one, the grade
+        each was, and (if it did fall) why, from the auction's own numbers. Returns (reply, fell) or None when the
+        farmer has no priced coffee to compare. It explains; it never changes a price."""
+        import re
+        rows = self.db.q("SELECT l.*, w.label wk, a.result res FROM lots l JOIN weeks w ON w.id=l.week_id "
+                         "LEFT JOIN auctions a ON a.id=l.auction_id WHERE l.farmer_id=? AND l.offered_price IS NOT NULL "
+                         "ORDER BY l.id DESC LIMIT 2", (p["id"],))
+        if not rows:
+            return None
+        cur, prev = rows[0], (rows[1] if len(rows) > 1 else None)
+        low = (text or "").lower()
+        g = cur.get("final_grade") or cur["prelim_grade"]
+        pc = cur["offered_price"]
+        out = [f"{self.describe(cur)[0].upper() + self.describe(cur)[1:]} got {money(pc)}/kg in {cur['wk']}, "
+               f"the same price as everyone with grade {g} in that pool."]
+        fell = False
+        if prev:
+            pg = prev.get("final_grade") or prev["prelim_grade"]
+            pp = prev["offered_price"]
+            if pg != g:
+                out.append(f"Last time ({prev['wk']}) your coffee was grade {pg} at {money(pp)}/kg. Grade {g} sells "
+                           f"{'higher' if g < pg else 'lower'} than grade {pg}, so the two prices are not the same kind.")
+                # a different grade is not a fall in the price: fell stays False
+            elif pc >= pp + 0.005:
+                out.append(f"That is up from {money(pp)}/kg last time ({prev['wk']}).")
+            elif pc <= pp - 0.005:
+                fell = True
+                out.append(f"That is down from {money(pp)}/kg last time ({prev['wk']}).")
+            else:
+                out.append(f"That is the same as last time ({prev['wk']}).")
+        if fell:
+            try:
+                b = json.loads(cur["res"] or "{}").get(self.m.book_of(cur)) or {}
+            except (ValueError, TypeError):
+                b = {}
+            why = []
+            if b.get("supply_kg") and b.get("sold_kg") is not None:
+                why.append(f"the pool had {kgs(b['supply_kg'])} of grade {g} and buyers took {kgs(b['sold_kg'])}")
+            if b.get("bidders"):
+                why.append(f"{b['bidders']} buyer{'s' if b['bidders'] != 1 else ''} bid")
+            if why:
+                out.append("In that auction " + " and ".join(why) + ".")
+        if re.search(r"\b(sack|sacks|bag|bags)\b", low):
+            out.append(f"Prices are per kg: a 50 kg sack at {money(pc)}/kg is about {money(pc * 50)}.")
+        return " ".join(out), fell
 
     def _vote_close(self, l):
         au = self.db.one("SELECT result FROM auctions WHERE id=?", (l["auction_id"],)) if l.get("auction_id") else None
@@ -183,9 +238,9 @@ class Talk:
         if len(ls) >= 2 and all(l["status"] == "offered" for l in ls[:3]):
             t = self.schedule()
             names = " and ".join(self.describe(l) for l in ls[:3])
-            return (f"Both are in this week's pool: {names}. Offers close {when(self.m, t['intake_close'])} and buyers bid "
+            return (f"Both are in this pool: {names}. Offers close {when(self.m, t['intake_close'])} and buyers bid "
                     f"{when(self.m, t['bidding_open'])}; I'll text you the price." if len(ls) == 2 else
-                    f"All in this week's pool: {names}. Buyers bid {when(self.m, t['bidding_open'])}; I'll text you the prices.")
+                    f"All in this pool: {names}. Buyers bid {when(self.m, t['bidding_open'])}; I'll text you the prices.")
         return " ".join(self.lot_story(p, l) for l in ls[:2])
 
     def a_price_now(self, p, text, seed):
@@ -220,6 +275,11 @@ class Talk:
                 " That's Dure's estimate from recent auctions and what buyers told us; the auction sets the real price.")
 
     def a_price_why(self, p, text, seed):
+        import re
+        if re.search(r"\b(this|my|only|last (week|time))\b", text.lower()):
+            chk = self.price_check(p, text)     # "why only this price?" is about their own price: start from the record
+            if chk:
+                return chk[0]
         pr = self.prices()
         g = self.grade_of(p)
         e = (pr.get("grades") or {}).get(g)

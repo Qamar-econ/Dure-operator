@@ -77,7 +77,20 @@ class NetworkIn(BaseModel):
 
 
 class Speed(BaseModel):
-    multiplier: Literal[0, 1, 60, 120, 240, 480]      # market minutes per real minute (0 = paused); 480 runs a 3-day cycle in 9 minutes
+    # market minutes per real minute (0 = paused); 480 runs a 3-day cycle in about 9 minutes, 1440 in about 3 minutes
+    multiplier: Literal[0, 1, 60, 120, 240, 480, 1440]
+
+
+class HoldIn(BaseModel):
+    on: bool
+
+
+# Tasks the simulation stops for when it runs fast: decisions only the operator makes (money, prices, penalties,
+# disputes, trucks over budget, signs of collusion). It runs on by itself once they are done. A call-back, a new
+# farmer's registration and the auction plan (which runs within the operator's limits) do not stop it.
+HOLD_FOR = ("accept_below_reserve", "award_truck_over_cap", "apply_quality_penalty", "resolve_dispute", "postpone_week",
+            "early_auction", "express_auction", "pay_farmers", "pay_drivers", "refund_buyer", "buyer_not_prepaid",
+            "review_competition", "review_photo")
 
 
 class Mode(BaseModel):
@@ -120,57 +133,72 @@ def register(app, ctx: dict) -> None:
     rt, data_dir, port, sim = ctx["rt"], ctx["data_dir"], ctx["port"], ctx["sim"]
     session, write_lock, audit = ctx["session"], ctx["write_lock"], ctx["audit"]
     db, m, op = rt.db, rt.market, rt.operator
-    state = {"speed": 0, "boost": 1, "quiet_checked": None}
-    QUIET_BOOST = 4      # hours with nothing scheduled run this many times faster in the simulation
+    state = {"speed": 0, "hold_on": True, "hold": None, "rate": 0.0}
+    hold_sql = ("SELECT id, action FROM approvals WHERE status='pending' AND action IN (" + ",".join("?" * len(HOLD_FOR)) +
+                ") ORDER BY id LIMIT 1")
 
-    def quiet_now() -> bool:
-        """Nothing is scheduled now or in the next hour (no offers window, auction, vote, truck, pickup or payment
-        step under way), or it is night and only an offers window is open: time can pass faster."""
-        from . import views
-        now = m.now
-        try:
-            blocks = views.calendar(m, rolling=True, days=3)["blocks"]
-        except Exception:
-            return False
-        soon = now + timedelta(hours=1)
-        live = [b for b in blocks if parse(b["start"]) <= soon and parse(b["end"]) > now]
-        if not live:
-            return True
-        night = now.hour >= 22 or now.hour < 5
-        return night and all(parse(b["end"]) - parse(b["start"]) >= timedelta(hours=24) for b in live)
+    def holding() -> dict | None:
+        """The first operator task the fast simulation waits for, or None."""
+        if not state["hold_on"] or state["speed"] <= 1:
+            return None
+        a = db.one(hold_sql, HOLD_FOR)
+        if not a:
+            return None
+        n = db.val("SELECT COUNT(*) FROM approvals WHERE status='pending' AND action IN (" + ",".join("?" * len(HOLD_FOR)) + ")", HOLD_FOR)
+        return {"id": a["id"], "what": TASK_KIND.get(a["action"], ("", a["action"]))[1], "count": n}
 
     # ---------------------------------------------------------------- simulation clock runner
     if sim is not None:
+        default_mode = getattr(m.understander, "mode", "all")
+
         def run_sim():
-            """Market time moves at the chosen multiple of real time. The market works in steps (1 minute at slow
-            speeds, up to 15 minutes at the fastest); the clock never moves backwards."""
+            """Market time moves at the chosen multiple of real time, at a steady rate (no hidden fast-forward), in
+            steps of 1 minute at slow speeds up to 15 at the fastest. The clock never moves backwards. Running fast, it
+            stops while an operator task waits (HOLD_FOR) and goes on by itself when the task is done. When the laptop
+            cannot keep up, time runs as fast as it can and the shortfall is dropped, not saved up for a jump."""
             acc, last = 0.0, time.monotonic()
+            window = []                                   # (real seconds, market minutes) for the measured rate
             while True:
-                time.sleep(0.25)
+                time.sleep(0.2)
                 now_ = time.monotonic()
                 dt, last = now_ - last, now_
                 sp = state["speed"]
                 if sp <= 0:
-                    acc = 0.0
+                    acc, state["hold"], state["rate"] = 0.0, None, 0.0
+                    window.clear()
                     continue
-                if sp > 1 and (state["quiet_checked"] is None or abs((m.now - state["quiet_checked"]).total_seconds()) >= 900):
-                    state["boost"] = QUIET_BOOST if quiet_now() else 1     # looked at again every 15 market minutes
-                    state["quiet_checked"] = m.now
-                boost = state["boost"] if sp > 1 else 1
-                acc += sp * boost * dt
-                step = 1 if sp * boost <= 60 else 5 if sp * boost <= 480 else 15
-                guard = 0
-                while acc >= step * 60 and guard < 8:          # catch up a little, never run away
+                try:
+                    state["hold"] = holding()
+                except Exception:
+                    state["hold"] = None
+                if state["hold"]:
+                    acc = 0.0
+                    window.clear(); state["rate"] = 0.0
+                    continue
+                # the Small AI takes about 2 s a message: at the fastest speeds it reads only the messages the
+                # fast intent model is unsure about, so a cycle still runs in minutes
+                m.understander.mode = "unsure" if sp >= 480 else default_mode
+                acc += sp * dt
+                step = 1 if sp <= 60 else 5 if sp <= 480 else 15
+                moved, t_end = 0, time.monotonic() + 0.6
+                while acc >= step * 60 and time.monotonic() < t_end:
                     acc -= step * 60
-                    guard += 1
                     try:
                         sim.step(step, operator=False)  # the person at the dashboard makes the decisions
                     except Exception as e:      # keep running; the error is shown on the dashboard
                         m.alert(f"Simulation error: {e!r}", "critical")
                         state["speed"] = 0
                         break
-                if guard >= 8:
-                    acc = min(acc, step * 60)            # the laptop is slower than the chosen speed: just go flat out
+                    moved += step
+                    if state["hold_on"] and sp > 1 and db.val(hold_sql.replace("id, action", "1"), HOLD_FOR):
+                        acc = 0.0                       # a task has just appeared: stop on this step
+                        break
+                if acc >= step * 60:
+                    acc = acc % (step * 60)              # could not keep up: drop the shortfall rather than jump later
+                window.append((time.monotonic(), moved))
+                window[:] = [w for w in window if w[0] > time.monotonic() - 4]
+                span = max(1.0, time.monotonic() - window[0][0]) if window else 1.0
+                state["rate"] = round(sum(w[1] for w in window) / span * 60, 1)    # market minutes per real minute
         threading.Thread(target=run_sim, daemon=True).start()
 
     # ---------------------------------------------------------------- the header strip
@@ -198,7 +226,7 @@ def register(app, ctx: dict) -> None:
     @app.get("/api/state")
     def state_(s=Depends(session)):
         w = m.week()
-        return {"mode": "sim" if sim is not None else "live", "now": m.nows(), "speed": state["speed"], "boost": state["boost"] if state["speed"] > 1 else 1,
+        return {"mode": "sim" if sim is not None else "live", "now": m.nows(), "speed": state["speed"], "hold": state["hold"], "hold_on": state["hold_on"], "rate": state["rate"],
                 "paused": bool(db.flag("paused")), "theme": db.flag("theme") or "light", "market": rt.settings.market_name, "crop": rt.settings.crop,
                 "currency": rt.settings.currency, "profile": rt.settings.profile, "week": w["label"], "phase": w["phase"], "timezone": rt.settings.timezone, "needs_plan": needs_plan(), "next": next_step(),
                 "tasks": db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'"),
@@ -484,6 +512,13 @@ def register(app, ctx: dict) -> None:
             raise HTTPException(404, "not in simulation mode")
         state["speed"] = body.multiplier
         return {"speed": state["speed"]}
+
+    @app.post("/api/sim/hold")
+    def set_hold(body: HoldIn, s=Depends(session)):
+        if sim is None:
+            raise HTTPException(404, "not in simulation mode")
+        state["hold_on"] = body.on
+        return {"hold_on": state["hold_on"]}
 
     # ---------------------------------------------------------------- model packs (upgrade the AI without reinstalling)
     from pathlib import Path as _P
