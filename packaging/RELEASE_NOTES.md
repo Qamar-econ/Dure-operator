@@ -9,6 +9,7 @@ Dure Market Operator for Windows, with its AI built in (offline). SMS in and out
 - New phone app icons: the Dure D in a message bubble. Dure Relay is cherry; Dure Test Phone is navy with an amber dot.
 - The GitHub page and documents are reorganised for developers (`docs/`).
 
+**Operator manual:** [Dure-Prototype-Operator-Manual.pdf](https://github.com/Qamar-econ/dure-operator/blob/main/docs/manual/Dure-Prototype-Operator-Manual.pdf).
 **How to install:** see [docs/INSTALL.md](https://github.com/Qamar-econ/dure-operator/blob/main/docs/INSTALL.md). Full history: [CHANGELOG.md](https://github.com/Qamar-econ/dure-operator/blob/main/CHANGELOG.md).
 
 **Files**

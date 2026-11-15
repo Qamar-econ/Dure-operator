@@ -1,5 +1,7 @@
 # Installing Dure
 
+The [operator manual](manual/Dure-Prototype-Operator-Manual.pdf) explains every screen.
+
 ## What you need
 
 | | Minimum | Recommended |
