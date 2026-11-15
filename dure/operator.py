@@ -269,7 +269,7 @@ class Operator:
         today = now.strftime("%Y-%m-%d")
         if (last is None or (now - parse(last)).days >= 7) and m.db.flag("backup_alert_day") != today \
                 and not isinstance(m.clock, __import__("dure.clock", fromlist=["SimClock"]).SimClock):
-            m.alert("No backup in the last 7 days. Make an encrypted backup on 'Prices & backup'.", "warn")
+            m.alert("No backup in the last 7 days. Make an encrypted backup on Settings, Safety.", "warn")
             m.db.set_flag("backup_alert_day", today, m.nows())
         age = s["reference_age_days"]
         if (age is None or age > g.stale_price_days) and m.db.flag("stale_alert_day") != now.strftime("%Y-%m-%d"):
@@ -411,7 +411,8 @@ class Operator:
                     if inv["final"] and inv["balance"] < -0.01:
                         self.request_approval("refund_buyer", {"auction_id": au["id"], "buyer_id": inv["buyer_id"]},
                                               f"{inv['buyer']} prepaid {money(-inv['balance'])} more than the final invoice "
-                                              f"for {label} (checked weight and grades). Approve the refund.")
+                                              f"for {label} (checked weight and grades). Send the refund first (Dure does not move "
+                                              f"money), then press Money sent.")
                 ledger.take_fees(m, au["id"])
                 pend = db.q("SELECT s.*, l.updated_at checked_at FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE l.auction_id=? AND s.status='pending'",
                             (au["id"],))
@@ -426,7 +427,9 @@ class Operator:
                     if held + 0.01 >= owed:
                         self.request_approval("pay_farmers", {"auction_id": au["id"]},
                                               f"Escrow for {label} holds {money(held)}. Pay {len(pend)} farmer(s) {money(owed)} "
-                                              f"for their checked lots.")
+                                              f"for their checked lots. Dure does not move money: send each farmer's payment by mobile money or "
+                                              f"cash first (amounts on Deals, Buyers & money), then press Money sent. Each farmer "
+                                              f"is then texted that they were paid.")
                     elif not db.flag(f"escrow_short:{au['id']}"):
                         db.set_flag(f"escrow_short:{au['id']}", True, m.nows())
                         m.alert(f"{label}: farmers are owed {money(owed)} but escrow holds {money(held)}. Waiting for buyers.", "warn")
@@ -448,7 +451,8 @@ class Operator:
                     jobs.append(j["code"])
             if jobs:
                 self.request_approval("pay_drivers", {"jobs": sorted(jobs)},
-                                      f"Pay drivers for delivered trucks: {', '.join(sorted(jobs))}.")
+                                      f"Pay drivers for delivered trucks: {', '.join(sorted(jobs))}. Send the money first (Dure "
+                                      f"does not move it), then press Money sent.")
 
     def execute(self, action, params, reason, source="rules", state=None) -> str:
         v = check(self.m, action, params)

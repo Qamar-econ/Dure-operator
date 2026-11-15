@@ -26,8 +26,9 @@ season, registered farmers and buyers, rain, Sunday pickups.
 - A farmer texts an offer in plain words ("coffee 50 kg A, minimum 2.80"). Dure reads it back and
   saves it after YES. A photo is asked for, with one reminder; the photo grader gives a first-look
   grade. The intake check at pickup decides the pay.
-- Coffee that did not sell is **carried** into the next pool automatically. The farmer is told when
-  the new pool opens and is not asked to offer it again. The dashboard marks it "from W46".
+- Coffee that went to auction and did not sell is **not** carried over. It is the farmer's again;
+  to have buyers bid on it, the farmer offers it again in a later pool. (Offers made before a cycle
+  opens, or in a postponed cycle, were never auctioned and do join the next pool.)
 
 ## Products and the auction
 
@@ -54,7 +55,7 @@ Lots are filled in this order until the sold kilograms (plus the buyers' 10% tol
 Sacks are not split, so a large lot can stay unsold while a smaller one behind it fits. Each unsold
 lot records why (`lots.unsold_reason`): no bids for that grade, the pool filled first, or too
 little left for the lot. The farmer's SMS says why, and the dashboard shows it next to the lot.
-When farmers say NO, the kilograms are offered again to unsold lots (backfill).
+When farmers say NO, the kilograms are offered again to unsold lots in the same auction (backfill).
 
 ## Votes, pickup and money
 

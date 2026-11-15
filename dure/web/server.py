@@ -37,6 +37,10 @@ class Login(BaseModel):
     password: str = Field(max_length=128)
 
 
+class FarmerImport(BaseModel):
+    csv: str = Field(min_length=1, max_length=200_000)
+
+
 class NewParticipant(BaseModel):
     role: Literal["farmer", "buyer", "driver", "inspector"]
     name: str = Field(pattern=NAME_RE)
@@ -500,8 +504,40 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
         if body.min_grade and body.role == "buyer":
             db.x("UPDATE participants SET min_grade=? WHERE id=?", (body.min_grade, pid))
         pin = m.issue_pin(pid) if body.role != "farmer" else None
+        if body.role == "farmer":
+            m.welcome_farmer(pid)                      # the form promises it: the farmer gets the selling code by SMS
         audit(s["username"], "add_participant", {"id": pid, "role": body.role})
         return {"id": pid, "pin": pin}
+
+    @app.post("/api/participants/import")
+    def import_farmers(body: FarmerImport, s=Depends(session), _l=Depends(write_lock)):
+        """Register many farmers at once from a list (name, phone, village), e.g. from a field survey. Each row is
+        checked like the one-by-one form; rows with a problem are skipped and reported, nothing else changes."""
+        from pydantic import ValidationError
+        rows = list(csv.reader(io.StringIO(body.csv)))
+        if len(rows) > 2001:
+            raise HTTPException(413, "at most 2,000 farmers in one list")
+        added, skipped = 0, []
+        for i, r in enumerate(rows, 1):
+            r = [c.strip() for c in r]
+            if not any(r) or (i == 1 and r and r[0].lower() == "name"):
+                continue                                   # blank line or a header row
+            try:
+                p = NewParticipant(role="farmer", name=r[0], phone=(r[1] if len(r) > 1 else "").replace(" ", ""),
+                                   pickup_point=(r[2] if len(r) > 2 and r[2] else None))
+            except (ValidationError, IndexError) as e:
+                skipped.append({"row": i, "why": "name, phone or village is not valid"})
+                continue
+            if db.one("SELECT id FROM participants WHERE phone=?", (p.phone,)):
+                skipped.append({"row": i, "why": "phone already registered"})
+                continue
+            try:
+                m.welcome_farmer(m.add_participant("farmer", p.name, p.phone, p.pickup_point))
+                added += 1
+            except ValueError as e:
+                skipped.append({"row": i, "why": str(e)[:80]})
+        audit(s["username"], "import_farmers", {"added": added, "skipped": len(skipped)})
+        return {"added": added, "skipped": skipped[:200]}
 
     @app.post("/api/participants/{pid}/pin")
     def reset_pin(pid: int, s=Depends(session), _l=Depends(write_lock)):

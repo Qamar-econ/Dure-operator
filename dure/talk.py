@@ -84,9 +84,12 @@ class Talk:
         return {"kg": r["kg"] or 0, "farms": r["farms"] or 0, "target": self.m.s.guardrails.min_auction_kg}
 
     def open_lots(self, p) -> list[dict]:
-        return self.db.q("SELECT * FROM lots WHERE farmer_id=? AND status IN "
-                         "('offered','in_auction','priced','yes','picked','inspected','unsold','no') "
-                         "ORDER BY id DESC LIMIT 4", (p["id"],))
+        # coffee still under way, plus the last week's finished ones (a NO or no buyer) so a question about them
+        # still gets an answer; older finished lots are history
+        since = (self.m.now - timedelta(days=7)).strftime("%Y-%m-%d %H:%M")
+        return self.db.q("SELECT * FROM lots WHERE farmer_id=? AND (status IN "
+                         "('offered','in_auction','priced','yes','picked','inspected') OR "
+                         "(status IN ('unsold','no') AND updated_at>=?)) ORDER BY id DESC LIMIT 4", (p["id"], since))
 
     def past(self, p, n: int = 6) -> list[dict]:
         return self.db.q("SELECT l.kg, COALESCE(l.final_grade,l.prelim_grade) g, s.price, s.amount, s.status, s.paid_at "
@@ -134,8 +137,7 @@ class Talk:
                    if ph in ("pre", "intake") else "It goes into the next auction.")
             photo = (f" Your photo looked like grade {l['photo_grade']}." if l.get("photo_grade") else
                      " A photo of the beans would give buyers a first look at the grade.")
-            past = (f" It did not sell last time: {l['unsold_reason']}" if l.get("carried_from") and l.get("unsold_reason") else "")
-            return f"{d[0].upper() + d[1:]} is in this pool.{past}{photo} {nxt} I'll text you the price."
+            return f"{d[0].upper() + d[1:]} is in this pool.{photo} {nxt} I'll text you the price."
         if st == "in_auction":
             return (f"Buyers are bidding on {d} right now. The result comes {when(self.m, t['round2_close'])}; "
                     f"I'll text you the price right after (the same for everyone with your grade).")
@@ -158,7 +160,8 @@ class Talk:
             return f"{d[0].upper() + d[1:]} was checked at intake. Payment follows."
         if st == "unsold":
             why = f" {l['unsold_reason']}" if l.get("unsold_reason") else ""
-            return f"No buyer took {d} this time.{why} It stays in the pool for the next auction unless you tell me to cancel."
+            return (f"No buyer took {d} this time.{why} The coffee is yours again; to try the next auction, offer it "
+                    f"again when the next pool opens.")
         if st == "no":
             return f"You chose to keep {d}. Nothing more to do; you're free to sell it anywhere."
         return f"{d[0].upper() + d[1:]}: {st}."

@@ -32,7 +32,7 @@ TASK_KIND = {
     "review_competition": ("market", "Check competition"), "review_photo": ("quality", "Same photo twice"), "express_auction": ("market", "Express auction"),
     "approve_auction_plan": ("market", "Auction plan"),
 }
-APPROVE_LABEL = {"farmer_followup": "Done, I called", "pay_farmers": "Pay now", "pay_drivers": "Pay now", "refund_buyer": "Refund", "verify_farmer": "Approve farmer",
+APPROVE_LABEL = {"farmer_followup": "Done, I called", "pay_farmers": "Money sent", "pay_drivers": "Money sent", "refund_buyer": "Money sent", "verify_farmer": "Approve farmer",
                  "buyer_not_prepaid": "Allow on credit", "accept_below_reserve": "Accept price",
                  "award_truck_over_cap": "Book truck", "apply_quality_penalty": "Apply penalty",
                  "resolve_dispute": "Order re-test", "postpone_week": "Postpone", "early_auction": "Open auction",
@@ -81,12 +81,8 @@ class Speed(BaseModel):
     multiplier: Literal[0, 1, 60, 120, 240, 480, 1440]
 
 
-class HoldIn(BaseModel):
-    on: bool
-
-
-# Tasks the simulation stops for when it runs fast: decisions only the operator makes (money, prices, penalties,
-# disputes, trucks over budget, signs of collusion). It runs on by itself once they are done. A call-back, a new
+# Tasks the simulation always stops for when it runs fast: decisions only the operator makes (money, prices,
+# penalties, disputes, trucks over budget, signs of collusion). It runs on by itself once they are done. A call-back, a new
 # farmer's registration and the auction plan (which runs within the operator's limits) do not stop it.
 HOLD_FOR = ("accept_below_reserve", "award_truck_over_cap", "apply_quality_penalty", "resolve_dispute", "postpone_week",
             "early_auction", "express_auction", "pay_farmers", "pay_drivers", "refund_buyer", "buyer_not_prepaid",
@@ -133,13 +129,13 @@ def register(app, ctx: dict) -> None:
     rt, data_dir, port, sim = ctx["rt"], ctx["data_dir"], ctx["port"], ctx["sim"]
     session, write_lock, audit = ctx["session"], ctx["write_lock"], ctx["audit"]
     db, m, op = rt.db, rt.market, rt.operator
-    state = {"speed": 0, "hold_on": True, "hold": None, "rate": 0.0}
+    state = {"speed": 0, "hold": None, "rate": 0.0}
     hold_sql = ("SELECT id, action FROM approvals WHERE status='pending' AND action IN (" + ",".join("?" * len(HOLD_FOR)) +
                 ") ORDER BY id LIMIT 1")
 
     def holding() -> dict | None:
         """The first operator task the fast simulation waits for, or None."""
-        if not state["hold_on"] or state["speed"] <= 1:
+        if state["speed"] <= 1:
             return None
         a = db.one(hold_sql, HOLD_FOR)
         if not a:
@@ -190,7 +186,7 @@ def register(app, ctx: dict) -> None:
                         state["speed"] = 0
                         break
                     moved += step
-                    if state["hold_on"] and sp > 1 and db.val(hold_sql.replace("id, action", "1"), HOLD_FOR):
+                    if sp > 1 and db.val(hold_sql.replace("id, action", "1"), HOLD_FOR):
                         acc = 0.0                       # a task has just appeared: stop on this step
                         break
                 if acc >= step * 60:
@@ -223,10 +219,16 @@ def register(app, ctx: dict) -> None:
                     best = (at, short[k])
         return {"at": iso(best[0]), "what": best[1]} if best else None
 
+    @app.get("/api/clock")
+    def clock_(s=Depends(session)):
+        """Just the clock, for the header to poll several times a second while the simulation runs."""
+        return {"mode": "sim" if sim is not None else "live", "now": m.nows(), "speed": state["speed"],
+                "hold": bool(state["hold"])}
+
     @app.get("/api/state")
     def state_(s=Depends(session)):
         w = m.week()
-        return {"mode": "sim" if sim is not None else "live", "now": m.nows(), "speed": state["speed"], "hold": state["hold"], "hold_on": state["hold_on"], "rate": state["rate"],
+        return {"mode": "sim" if sim is not None else "live", "now": m.nows(), "speed": state["speed"], "hold": state["hold"], "rate": state["rate"],
                 "paused": bool(db.flag("paused")), "theme": db.flag("theme") or "light", "market": rt.settings.market_name, "crop": rt.settings.crop,
                 "currency": rt.settings.currency, "profile": rt.settings.profile, "week": w["label"], "phase": w["phase"], "timezone": rt.settings.timezone, "needs_plan": needs_plan(), "next": next_step(),
                 "tasks": db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'"),
@@ -513,12 +515,6 @@ def register(app, ctx: dict) -> None:
         state["speed"] = body.multiplier
         return {"speed": state["speed"]}
 
-    @app.post("/api/sim/hold")
-    def set_hold(body: HoldIn, s=Depends(session)):
-        if sim is None:
-            raise HTTPException(404, "not in simulation mode")
-        state["hold_on"] = body.on
-        return {"hold_on": state["hold_on"]}
 
     # ---------------------------------------------------------------- model packs (upgrade the AI without reinstalling)
     from pathlib import Path as _P

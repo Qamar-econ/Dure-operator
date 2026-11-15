@@ -10,25 +10,50 @@ Simulation and time
   3.5 minutes). The hidden "quiet hours ×4" fast-forward is gone: time runs at the chosen rate.
 - Running faster than ×1, the simulation stops when a decision only the operator makes is waiting
   (money, prices, penalties, disputes, trucks over budget, collusion checks) and resumes by itself
-  when it is done. A button turns this off.
+  when it is done. Always on. Farmer payouts come as one task per batch, not one per sack.
 - The clock restarts cleanly on a new simulation or a switch between live and simulation (it used
   to freeze on the other market's time). A laptop that cannot keep up runs as fast as it can and
   drops the shortfall instead of jumping later; the speed tooltip shows the real rate.
 - At ×480 and above the Small AI reads only the messages the intent model is unsure about.
 
 Market and SMS
-- Fixed: a lot carried over from an auction where it did not sell showed as "offered" with no SMS
-  about it. The farmer now gets a pool-open message that says the coffee is already in the new pool,
-  and the dashboard marks it "from W46" (`lots.carried_from`).
+- Unsold coffee is no longer carried into the next pool (it showed as "offered" with no SMS about
+  it). It goes back to the farmer, who offers it again to have buyers bid on it. Offers made before a
+  cycle opens still join it.
 - Unsold lots record why (`lots.unsold_reason`): no bids for the grade, the pool filled first, or
   too little left for the lot (sacks are not split). The farmer's SMS and the dashboard show it.
 - "Why only this price? Last week was more" is checked against the farmer's own record: Dure
   answers with the numbers when the price rose or held or another grade is being compared, and
   explains a real fall from the auction's numbers (and hands it to the operator).
 - A pool open for more than six days names its closing date ("Mon 30 Nov 18:00"). Lots older than a
-  week are described with their date ("from Monday 9 Nov").
+  week are described with their date ("from Monday 9 Nov"). A farmer's status answers leave out
+  finished lots older than a week.
 - Simulated farmers react to what really happened to their price, with some mistaken complaints
   (wrong week, another grade, price per sack) to exercise the answers.
+
+Live market (pilot readiness)
+- SMS that fail to send are retried for about half an hour (1, 2, 4, 8, 16 minutes) instead of
+  giving up after three tries in three minutes; a phone that is unplugged does not use up tries, and
+  the operator is told which texts are waiting or could not be sent.
+- The same unread alert is not repeated within the hour (no alert every 10 s from a loop error).
+- A daily safety copy of the database (`snapshots/`, last 7 kept) next to it.
+- Live market steps every 10 s (was 20 s): faster replies.
+- Payment tasks say Dure does not move money: send it, then press **Money sent**; only then is the
+  farmer told they were paid.
+- Register many farmers from a CSV list (name, phone, village); each row is checked.
+- Fixed: a farmer registered on the dashboard was told on screen they had been texted their selling
+  code, but no SMS was sent.
+
+Models
+- Fast intent model retrained with hand-written messages for thin topics: 35 of 40 on the newest test
+  set with the rules (was 30).
+- Small AI context 512 tokens (saves about 170 MB).
+
+Interface
+- Clock reads the server several times a second while the simulation runs; no backward steps,
+  shorter pauses at high speed.
+- Getting ready list ticks off finished steps; empty Live messages explain themselves; alerts
+  sorted by time.
 
 Phones and docs
 - New app icons: the Dure D in a message bubble; Relay in cherry, Test Phone in navy with an amber

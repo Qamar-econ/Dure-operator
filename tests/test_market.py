@@ -916,15 +916,17 @@ def test_price_question_is_checked_against_the_farmers_record():
     assert not fell and "grade B" in reply and "per kg" in reply
 
 
-def test_a_lot_carried_into_a_new_pool_is_announced_to_its_farmer():
+def test_unsold_coffee_is_not_carried_into_the_next_pool():
     rt, clock, gw = small_market()
     m = rt.market
     fid = m.add_participant("farmer", "Ana Belo", "+2609710032", "Chikanta School")
     old = rt.db.x("INSERT INTO weeks(label,anchor,phase) VALUES('W45','2026-11-02 00:00','closed')")
     au = rt.db.x("INSERT INTO auctions(week_id,kind,status) VALUES(?,'main','done')", (old,))
     _lot(rt, "S-9010", old, fid, None, status="unsold", auction=au)
+    _lot(rt, "S-9011", old, fid, None, status="offered")          # offered early, never auctioned: joins the pool
     m.open_intake(m.week())
-    l = rt.db.one("SELECT * FROM lots WHERE code='S-9010'")
-    assert l["status"] == "offered" and l["carried_from"] == "W45" and l["week_id"] == m.week()["id"]
+    assert rt.db.one("SELECT * FROM lots WHERE code='S-9010'")["status"] == "unsold"
+    assert rt.db.one("SELECT week_id FROM lots WHERE code='S-9010'")["week_id"] == old
+    assert rt.db.one("SELECT week_id FROM lots WHERE code='S-9011'")["week_id"] == m.week()["id"]
     m.pump_outbox()
-    assert "already in it" in gw.inbox_of["+2609710032"][-1]
+    assert "new Dure pool is open" in gw.inbox_of["+2609710032"][-1]

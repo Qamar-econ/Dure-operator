@@ -984,12 +984,13 @@ html[data-theme="dark"] .fx-track i.band, html[data-theme="dark"] .fx-leg i.band
 .ladder svg .bid { cursor: pointer; } .ladder svg .bid:hover path { filter: brightness(.94); }
 .bk.so { background: none; border: 1px dashed var(--line2); }
 .repmini.pur b { background: #6d4fc2; } .repmini.pur { color: #5a3fa8; font-weight: 600; }
-/* v3.2 speed strip: ×N only, and the "stops for tasks" switch */
+/* v3.2 speed strip: ×N only; the clock dot turns amber while the simulation waits for a task */
 .spd .lbl { min-width: 46px; font-variant-numeric: tabular-nums; }
-.spd button.hold { width: auto; padding: 0 9px; font: 600 11.5px var(--head); color: var(--ink2); white-space: nowrap; }
-.spd button.hold.on { border-color: var(--amber); color: #8a5a10; background: var(--amber2); }
-html[data-theme="dark"] .spd button.hold.on { color: #f3d9a4; background: rgba(201,138,43,.18); }
 .clock.held .pulse { animation: none !important; background: var(--amber) !important; }
 .banner.hold { background: var(--amber2); color: #6d4708; }
 .banner.hold a { color: inherit; font-weight: 600; margin-left: 8px; }
 html[data-theme="dark"] .banner.hold { background: rgba(201,138,43,.2); color: #f3d9a4; }
+
+/* Getting ready: finished steps are struck through with a tick */
+ol.ready li.done a { text-decoration: line-through; color: var(--ink2); }
+ol.ready li .ok { color: var(--leaf, #4e8b5c); font-weight: 700; }

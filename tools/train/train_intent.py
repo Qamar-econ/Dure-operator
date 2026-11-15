@@ -33,6 +33,17 @@ def load_train(p):
     return out
 
 
+def load_extra(p):
+    """Hand-written messages for thin acts and topics (intent_extra.tsv); kept apart from the test sets: any line
+    closer than 0.75 (difflib ratio) to a test message was removed when the file was written."""
+    out = []
+    for l in open(p, encoding="utf-8"):
+        if l.strip() and not l.startswith("#"):
+            ctx, text, lab = l.rstrip("\n").split("\t")
+            out.append((text, ctx, lab))
+    return out
+
+
 def train(data, labs, epochs=25, lr=0.4, seed=0, keep=0.75):
     rng = np.random.default_rng(seed)
     E = (rng.standard_normal((B, D)) * 0.05).astype(np.float32)
@@ -70,6 +81,8 @@ def predict(m, labs, t, c):
 if __name__ == "__main__":
     here = Path(__file__).parent
     tr = load_train(here / "reader_v4.jsonl")
+    extra = load_extra(here / "intent_extra.tsv")
+    tr += extra * 3                                   # hand-written lines count three times against the generated ones
     labs = sorted({l for _, _, l in tr})
     te = [(t, c, label(y)) for c, t, y in json.load(open(here / "test_reader_v4.json"))]
     m = train(tr, labs)

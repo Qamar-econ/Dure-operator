@@ -71,6 +71,10 @@ class Market:
                   (self.nows(), source, "acted", "plan_cycles", "{}", text, "act", 1))
 
     def alert(self, text: str, level: str = "warn") -> None:
+        # the same unread alert within the hour is not repeated (a phone that stays unplugged, a loop error every 20 s)
+        if self.db.val("SELECT 1 FROM alerts WHERE text=? AND seen=0 AND created_at>=?",
+                       (text, iso(self.now - timedelta(hours=1)))):
+            return
         self.db.x("INSERT INTO alerts(created_at,level,text) VALUES(?,?,?)", (self.nows(), level, text))
 
     def participant(self, pid: int) -> dict | None:
@@ -113,6 +117,14 @@ class Market:
         if not p or p["role"] != "farmer" or p["verified"]:
             return
         self.db.x("UPDATE participants SET verified=1 WHERE id=?", (pid,))
+        self.welcome_farmer(pid)
+
+    def welcome_farmer(self, pid: int) -> None:
+        """The registration text with the farmer's selling code (after an SMS sign-up is checked, or when the
+        operator registers a farmer on the dashboard)."""
+        p = self.participant(pid)
+        if not p or p["role"] != "farmer" or not p.get("farmer_code"):
+            return
         self.send_to(pid, f"You are registered with Dure. Your code is {p['farmer_code']}. To sell, text e.g. "
                           f"'{self.s.example_offer}'. From another phone, start with your code: "
                           f"'{p['farmer_code'].replace('-', '')} {self.s.example_offer}'.")
@@ -208,27 +220,57 @@ class Market:
         if p:
             self.send(p["phone"], text, self.channel_for(p))
 
+    SEND_TRIES = 6           # one try, then retries after 1, 2, 4, 8 and 16 minutes (about half an hour in all)
+
     def pump_outbox(self) -> int:
-        """Send queued texts, respecting a per-minute rate limit to avoid carrier blocks."""
+        """Send queued texts, respecting a per-minute rate limit to avoid carrier blocks. A phone that is unplugged
+        or off does not use up a text's tries: its texts wait until it is back. A send that fails is retried with a
+        growing pause; after the last try the operator is told which text did not go out."""
         minute = self.nows()
         used = self._sent_this_minute[1] if self._sent_this_minute[0] == minute else 0
         room = max(0, self.s.guardrails.max_sms_per_minute - used)
+        try:
+            st = self.gw.status() or {}
+        except Exception:
+            st = {}
+        down = {ch for ch, v in st.items() if isinstance(v, dict) and v.get("connected") is False}
         rows = self.db.q("SELECT * FROM messages WHERE direction='out' AND status IN ('queued','retry') "
-                         "ORDER BY id LIMIT ?", (room,))
-        fails = 0
+                         "AND (next_at IS NULL OR next_at<=?) ORDER BY id LIMIT ?", (minute, room + 50))
+        fails, sent, broken = 0, 0, set(down)
         for m in rows:
+            if sent >= room:
+                break
+            if m["channel"] in broken:
+                continue                                  # the phone is not there: try again when it is
             try:
                 ok = self.gw.send(m["channel"], m["phone"], m["text"])
             except Exception:
                 ok = False
+            sent += 1
             attempts = m["attempts"] + 1
-            status = "sent" if ok else ("failed" if attempts >= 3 else "retry")
-            self.db.x("UPDATE messages SET status=?, attempts=? WHERE id=?", (status, attempts, m["id"]))
-            fails += 0 if ok else 1
+            if ok:
+                self.db.x("UPDATE messages SET status='sent', attempts=?, next_at=NULL WHERE id=?", (attempts, m["id"]))
+                continue
+            fails += 1
+            broken.add(m["channel"])                      # one failure: leave this phone's other texts for later
+            if attempts >= self.SEND_TRIES:
+                self.db.x("UPDATE messages SET status='failed', attempts=? WHERE id=?", (attempts, m["id"]))
+                who = self.by_phone(m["phone"])
+                self.alert(f"An SMS to {who['name'] if who else m['phone']} could not be sent after {attempts} tries: "
+                           f"\u201c{m['text'][:80]}\u201d. Check the {m['channel']} phone, then send it again from their page.")
+            else:
+                nxt = self.now + timedelta(minutes=2 ** (attempts - 1))
+                self.db.x("UPDATE messages SET status='retry', attempts=?, next_at=? WHERE id=?", (attempts, iso(nxt), m["id"]))
+        for ch in down:
+            waiting = self.db.val("SELECT COUNT(*) FROM messages WHERE direction='out' AND channel=? AND status IN "
+                                  "('queued','retry') AND created_at<=?", (ch, iso(self.now - timedelta(minutes=10))))
+            if waiting:
+                self.alert(f"The {ch} phone is not connected: {waiting} SMS waiting. Check its USB cable and the Dure "
+                           f"Relay app.", "critical")
         if fails >= 3:
             self.alert(f"{fails} SMS failed to send in one batch. Check the phones and carrier limits.")
-        self._sent_this_minute = (minute, used + len(rows))
-        return len(rows)
+        self._sent_this_minute = (minute, used + sent)
+        return sent
 
     def poll(self) -> int:
         # The phones keep 30 days of SMS. Where we stopped reading is saved in the database, so a
@@ -312,12 +354,12 @@ class Market:
         self.db.x("UPDATE weeks SET phase=? WHERE id=?", (phase, wid))
 
     def open_intake(self, w: dict) -> None:
-        # Roll unsold or postponed lots from earlier weeks into this week.
-        rolled = self.db.q("SELECT * FROM lots WHERE status IN ('offered','unsold') AND week_id<>?", (w["id"],))
+        # Offers made before this cycle opened (or in a postponed cycle) were never auctioned: they join this pool.
+        # Coffee that went to auction and did not sell is not carried over: it is the farmer's again, and they offer
+        # it anew if they want buyers to bid on it in this cycle.
+        rolled = self.db.q("SELECT * FROM lots WHERE status='offered' AND auction_id IS NULL AND week_id<>?", (w["id"],))
         for l in rolled:
-            was = self.db.val("SELECT label FROM weeks WHERE id=?", (l["week_id"],)) if l["auction_id"] else None
-            self.db.x("UPDATE lots SET week_id=?, status='offered', auction_id=NULL, offered_price=NULL, "
-                      "carried_from=COALESCE(?, carried_from), updated_at=? WHERE id=?", (w["id"], was, self.nows(), l["id"]))
+            self.db.x("UPDATE lots SET week_id=?, updated_at=? WHERE id=?", (w["id"], self.nows(), l["id"]))
         self.set_phase(w["id"], "intake")
         ref = self.reference_price()
         close = self.times(w)["intake_close"]
@@ -334,19 +376,10 @@ class Market:
         from .planning import grows
         # a close more than six days away is named with its date: "Mon 18:00" would read as this coming Monday
         close_txt = f"{close:%a %d %b %H:%M}" if (close - self.now).days >= 6 else f"{close:%a %H:%M}"
-        carried = {}
-        for l in rolled:
-            if l["auction_id"]:                       # was in an auction and did not sell (not an early offer)
-                carried.setdefault(l["farmer_id"], l["code"])
         for f in self.db.q("SELECT * FROM participants WHERE role='farmer' AND active=1"):
             if self.suspended(f) or not grows(self, f, w.get("crop")):
                 continue
             ref_txt = ranges or (self.tr(f, "open_ref", p=money(ref)) if ref else "")
-            if f["id"] in carried:
-                # coffee that did not sell is already in the new pool: say so, rather than asking for it again
-                self.send(f["phone"], self.tr(f, "open_carried", code=carried[f["id"]], close=close_txt,
-                                              ref=ref_txt), self.s.sell_channel)
-                continue
             self.send(f["phone"], self.tr(f, "open", week=w["label"], close=close_txt, ref=ref_txt),
                       self.s.sell_channel)
         self.demand_survey(w)
@@ -399,7 +432,7 @@ class Market:
         rain = bool(self.db.flag("rain_forecast", False))
         now, upd = self.now, []
         for l in self.db.q("SELECT l.id, l.dryness, l.created_at, l.risk, p.strikes FROM lots l JOIN participants p "
-                           "ON p.id=l.farmer_id WHERE l.status IN ('offered','in_auction','priced','yes','unsold')"):
+                           "ON p.id=l.farmer_id WHERE l.status IN ('offered','in_auction','priced','yes')"):
             base = {"dry": 10, "not_dry": 45, "unknown": 25}.get(l["dryness"], 25)
             age = (now - parse(l["created_at"])).total_seconds() / 86400
             risk = float(round(min(100, base + 3 * age + (25 if rain else 0) + 10 * (l["strikes"] or 0))))   # whole points
@@ -563,7 +596,7 @@ class Market:
             return
         mid = self.db.x("INSERT INTO messages(direction,channel,phone,text,status,created_at) VALUES('in',?,?,?,?,?)",
                         (channel, phone, "[photo of the beans]", "handled", self.nows()))
-        l = self.db.one("SELECT * FROM lots WHERE farmer_id=? AND status IN ('offered','unsold') ORDER BY id DESC LIMIT 1",
+        l = self.db.one("SELECT * FROM lots WHERE farmer_id=? AND status='offered' ORDER BY id DESC LIMIT 1",
                         (p["id"],))
         if not l:
             self.send(phone, self.tr(p, "photo_no_lot"))
@@ -819,7 +852,7 @@ class Market:
         if i in ("yes", "no") and state.get("ask") == "withdraw":
             self.set_convo(ph, {})
             l = self.lot(state.get("lot") or "")
-            if i == "yes" and l and l["farmer_id"] == p["id"] and l["status"] in ("offered", "unsold"):
+            if i == "yes" and l and l["farmer_id"] == p["id"] and l["status"] == "offered":
                 self.db.x("UPDATE lots SET status='cancelled', updated_at=? WHERE id=?", (self.nows(), l["id"]))
                 self.send(ph, self.tr(p, "withdrawn", code=l["code"]))
             elif i == "yes":
@@ -845,16 +878,16 @@ class Market:
                 self.send(ph, self.tr(p, "draft_cancelled"))
                 return
             code = it.fields.get("lot")
-            l = self.lot(code) if code else self._choose_lot(p, "cancel", {}, ("offered", "unsold"))
+            l = self.lot(code) if code else self._choose_lot(p, "cancel", {}, ("offered",))
             if not code and l is None and self.db.val("SELECT COUNT(*) FROM lots WHERE farmer_id=? AND status IN "
-                                                      "('offered','unsold')", (p["id"],)) > 1:
+                                                      "('offered')", (p["id"],)) > 1:
                 return                                   # asked which one
             if l is None and not code:
                 l = self.db.one("SELECT * FROM lots WHERE farmer_id=? AND status IN ('in_auction','priced') ORDER BY id DESC "
                                 "LIMIT 1", (p["id"],))
             if not l or l["farmer_id"] != p["id"]:
                 self.send(ph, self.tr(p, "lot_not_found"))
-            elif l["status"] in ("offered", "unsold"):
+            elif l["status"] == "offered":
                 txt = state.get("_text", "")
                 plain = re.search(r"\b(withdraw|cancel|remove|delete|take (it |my \w+ )?(out|back)|pull (it )?out|"
                                   r"(do not|don'?t|not) (want to )?sell|keep (it|my coffee))\b", txt.lower())

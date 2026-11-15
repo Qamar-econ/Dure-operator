@@ -545,7 +545,7 @@ function stageCards(o, offered, pool) {
     : el("div", { class: "stack" }, el("p", {}, last ? "No cycle is running or planned. Plan the next one and Dure runs it at its time." : "Plan the first cycle: choose when offers open and Dure runs every step at its time."),
       el("a", { class: "btn primary", href: "#/plan" }, last ? "Plan the next cycle" : "Plan the first cycle"))),
   (sv.setup && sv.setup.some(x => !x.done) && !last) ? card("Getting ready", el("span", { class: "muted small" }, `${sv.setup.filter(x => x.done).length} of ${sv.setup.length} done`),
-    el("ol", { class: "ready" }, sv.setup.map(x => el("li", { class: x.done ? "done" : "" }, el("a", { href: x.href }, x.label))))) :
+    el("ol", { class: "ready" }, sv.setup.map(x => el("li", { class: x.done ? "done" : "" }, el("a", { href: x.href }, x.label), x.done ? el("span", { class: "ok", "aria-label": "done" }, " ✓") : null)))) :
   card("Last cycle", null, last ? el("div", { class: "facts" }, fact(last.label, "cycle"), fact(kg(last.kg), "sold"), fact(money(last.amt), "paid to farmers"), fact(n0(last.farmers), "farmers")) : el("p", { class: "muted" }, "No finished cycle yet."))];
 }
 const PAGES_overview = async function () {
@@ -585,7 +585,8 @@ const PAGES_overview = async function () {
       el("button", { class: "ghost small", onclick: () => act(() => api("/api/alerts/seen", {}), "Marked as seen") }, "Mark as seen")) : null,
     !o.tasks.length && !o.problems.length ? el("div", { class: "empty-rail" }, "Nothing waits for you. Dure puts decisions that need a person here.") : null);
   const top = o.feed.length ? o.feed[0].id : 0;
-  const list = el("div", { class: "feed-list", "data-top": top }, o.feed.map(feedRow));
+  const list = el("div", { class: "feed-list", "data-top": top }, o.feed.length ? o.feed.map(feedRow)
+    : el("p", { class: "muted small", style: "padding:8px 2px" }, ST.mode === "live" ? "No SMS yet. Texts from farmers, buyers and drivers appear here as they arrive." : "No SMS yet."));
   const dot = el("button", { class: "newdot", hidden: true, title: "New messages above", "aria-label": "New messages: go to the newest",
     onclick: () => list.scrollTo({ top: 0, behavior: "smooth" }) }, "New");
   list.addEventListener("scroll", () => { if (list.scrollTop < 4) { FEED.seen = Math.max(FEED.seen, top); dot.hidden = true; } });

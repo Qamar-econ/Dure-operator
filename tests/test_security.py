@@ -583,3 +583,19 @@ def test_sensitive_functions_ask_for_the_password_again(tmp_path):
     assert c.post("/api/reauth", json={"password": "wrong password!"}, headers=h).status_code == 401
     assert c.post("/api/reauth", json={"password": "correct horse battery"}, headers=h).status_code == 200
     assert c.post("/api/price/formula", json=body, headers=h).status_code == 200
+
+
+def test_farmer_list_import_checks_every_row(tmp_path):
+    rt, c, _ = make(tmp_path)
+    csrf = login(c)
+    lines = ("name,phone,village\nAna Belo,+260971110001,Chikanta School\n<b>x</b>,+260971110002,Mbabala\n"
+             "Peter Phiri,not-a-phone,Mbabala\nAna Again,+260971110001,Chikanta School\n=HYPERLINK(1),+260971110003,x\n"
+             "Mary Banda,+260 97 111 0004,\n")
+    r = c.post("/api/participants/import", json={"csv": lines}, headers={"X-CSRF": csrf})
+    assert r.status_code == 200
+    d = r.json()
+    assert d["added"] == 2 and len(d["skipped"]) == 4
+    assert rt.db.val("SELECT COUNT(*) FROM participants WHERE role='farmer'") == 2
+    rt.market.pump_outbox()
+    assert rt.db.val("SELECT COUNT(*) FROM messages WHERE direction='out' AND text LIKE 'You are registered%'") == 2
+    assert c.post("/api/participants/import", json={"csv": lines}).status_code in (401, 403)   # CSRF still needed

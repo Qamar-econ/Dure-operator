@@ -340,7 +340,7 @@ def register(app, ctx: dict) -> None:
                 "grades": by_grade, "price": {g: e for g, e in (est.get("grades") or {}).items()},
                 "tasks": tasks, "n_tasks": n_tasks, "feed": feed, "weather": db.flag("weather"),
                 "problems": db.q("SELECT id, level, text, created_at FROM alerts WHERE seen=0 AND level IN ('critical','warn') "
-                                 "ORDER BY CASE level WHEN 'critical' THEN 0 ELSE 1 END, id DESC LIMIT 4"),
+                                 "ORDER BY CASE level WHEN 'critical' THEN 0 ELSE 1 END, created_at DESC, id DESC LIMIT 4"),
                 "rain": bool(db.flag("rain_forecast")), "stage": sv}
 
     def views_when(m_, t_):

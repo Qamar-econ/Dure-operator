@@ -296,7 +296,7 @@ def main() -> None:
     ap.add_argument("--check-window", action="store_true", help=argparse.SUPPRESS)  # build self-test
     ap.add_argument("--wait-port", action="store_true", help=argparse.SUPPRESS)     # restart after a mode switch
     ap.add_argument("--profile", default="coffee-tl", help="crop profile for a new market: coffee-tl or soy-zm")
-    ap.add_argument("--interval", type=float, default=20.0, help="seconds between market steps (live mode)")
+    ap.add_argument("--interval", type=float, default=10.0, help="seconds between market steps (live mode)")
     a = ap.parse_args()
     if a.check_window:
         # Used by the build: proves the packaged app can load its window engine, then exits.

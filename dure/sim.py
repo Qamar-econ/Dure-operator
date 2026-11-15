@@ -393,29 +393,21 @@ class Simulator:
             done.add(("cash", now.date()))
             self.say(p, "received, thank you" if r.random() < 0.95 else "I did not get the money", r.randint(10, 120)); return
         w = m.week()
-        # coffee that did not sell last time and was carried into this pool: a real farmer does something about it
-        if w["phase"] == "intake":
-            opened = m.times(w)["intake_open"]
-            for l in lots:
-                if l["status"] != "offered" or ("carried", l["id"], w["id"]) in done:
-                    continue
-                created = m.db.val("SELECT created_at FROM lots WHERE id=?", (l["id"],))
-                if not created or parse(created) >= opened:
-                    continue
-                done.add(("carried", l["id"], w["id"]))
-                x = r.random()
-                if t["ask"] and x < 0.45:
-                    t["ask"] = round(t["ask"] * r.uniform(0.9, 0.95), 2)
-                    self.say(p, r.choice([f"lower my minimum to {t['ask']:.2f} for {l['code']}",
-                                          f"{l['code']} ok to sell at {t['ask']:.2f} now"]), r.randint(30, 600))
-                elif x < 0.7:
-                    self.say(p, r.choice([f"please take {l['code']} out, I will sell to the trader",
-                                          f"cancel {l['code']}, I need the money now"]), r.randint(30, 900))
-                else:
-                    self.say(p, r.choice(["why did nobody buy my coffee last week?", f"is {l['code']} still in the pool?",
-                                          "will my coffee sell this time?"]), r.randint(30, 900))
-                return
-        has_open = any(l["status"] in ("offered", "unsold", "in_auction", "priced") for l in lots)
+        # coffee that did not sell last time is the farmer's again: at the next pool a real farmer offers it again,
+        # often a little cheaper, sells it to a trader, or first asks why it did not sell
+        if w["phase"] == "intake" and lots and lots[0]["status"] == "unsold" and ("unsold", lots[0]["id"]) not in done:
+            done.add(("unsold", lots[0]["id"]))
+            x = r.random()
+            if x < 0.2:
+                self.say(p, r.choice(["why did nobody buy my coffee last week?", "will my coffee sell this time?"]),
+                         r.randint(30, 600))
+            if x < 0.3:
+                t["sells_off"] = w["id"]                 # sold it to a trader instead; back next cycle
+            elif t["ask"] and x < 0.65:
+                t["ask"] = round(t["ask"] * r.uniform(0.9, 0.95), 2)
+        if t.get("sells_off") == w["id"]:
+            return
+        has_open = any(l["status"] in ("offered", "in_auction", "priced") for l in lots)
         if w["phase"] == "intake" and t["sells"] and ("offer", w["id"]) not in done and not has_open:
             done.add(("offer", w["id"]))
             close = m.times(w)["intake_close"]

@@ -130,6 +130,12 @@ def load_coffee_models(settings: Settings):
 SMALL_AI_FILES = ("dure-reader-v4-3b-q4_k_m.gguf", "Llama-3.2-3B-Instruct-Q4_K_M.gguf")   # the 1B fine-tune scored below the intent model
 
 
+def small_ai_ctx(path: str) -> int:
+    """Context for the Small AI. Dure's fine-tune reads one SMS with a one-line instruction (under 300 tokens), so 512
+    is enough and saves about 170 MB against 2048; the released model needs room for its long few-shot prompt."""
+    return 512 if "reader-v4" in Path(path).name else 2048
+
+
 def load_small_ai(settings: Settings):
     """The Small AI that reads meaning (Llama 3.2 3B): Dure's own fine-tune if installed, else the released instruct
     model with a few-shot prompt. Loaded once and shared by the live market and the simulation. None if absent."""
@@ -140,7 +146,7 @@ def load_small_ai(settings: Settings):
     if path:                                              # a signed model pack (the usual way to get the 3B)
         key = ("small_ai", path)
         if key not in _LOADED:
-            _LOADED[key] = LocalLLM(path, n_ctx=2048, n_threads=settings.ai.n_threads, max_tokens=48, expected_sha256=sha)
+            _LOADED[key] = LocalLLM(path, n_ctx=small_ai_ctx(path), n_threads=settings.ai.n_threads, max_tokens=48, expected_sha256=sha)
         if _LOADED[key].available:
             return _LOADED[key]
     for name in SMALL_AI_FILES:
@@ -150,7 +156,7 @@ def load_small_ai(settings: Settings):
                 key = ("small_ai", str(f))
                 if key not in _LOADED:
                     sha = (KNOWN_MODELS.get(name) or {}).get("sha256", "")
-                    _LOADED[key] = LocalLLM(str(f), n_ctx=2048, n_threads=settings.ai.n_threads, max_tokens=48,
+                    _LOADED[key] = LocalLLM(str(f), n_ctx=small_ai_ctx(str(f)), n_threads=settings.ai.n_threads, max_tokens=48,
                                             expected_sha256=sha)
                 llm = _LOADED[key]
                 if llm.available:
@@ -194,7 +200,34 @@ class Loop(threading.Thread):
             try:
                 self.rt.step()
                 self.last_error = None
-            except Exception as e:  # keep the market alive; show the error on the dashboard
+            except Exception as e:  # keep the market alive; show the error on the dashboard (once an hour, see alert)
                 self.last_error = repr(e)
                 self.rt.market.alert(f"Loop error: {e!r}", "critical")
+            try:
+                self.snapshot()
+            except Exception as e:
+                self.rt.market.alert(f"Daily safety copy failed: {e!r}", "warn")
             self.stop_flag.wait(self.interval)
+
+    KEEP_SNAPSHOTS = 7
+
+    def snapshot(self) -> None:
+        """Once a day, a copy of the database next to it (snapshots/dure-YYYY-MM-DD.db, the last seven kept), so a
+        damaged disk file or a mistake costs at most a day. It stays in the same owner-only folder as the database;
+        the encrypted backup for taking off the laptop is still made by the operator on Settings."""
+        db = self.rt.db
+        if db.path == ":memory:":
+            return
+        today = self.rt.market.now.strftime("%Y-%m-%d")
+        folder = Path(db.path).parent / "snapshots"
+        target = folder / f"dure-{today}.db"
+        if target.exists():
+            return
+        folder.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".tmp")
+        db.backup(tmp)
+        tmp.replace(target)
+        from .security import restrict_file
+        restrict_file(target)
+        for old in sorted(folder.glob("dure-*.db"))[:-self.KEEP_SNAPSHOTS]:
+            old.unlink(missing_ok=True)

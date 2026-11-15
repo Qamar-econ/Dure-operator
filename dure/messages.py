@@ -11,7 +11,6 @@ EN = {
     # Written for a person, not a system: no lot codes, the facts a farmer cares about (grade, kg, price, when and
     # where), one clear thing to do, and a friendly tone. {lot} is "your 40 kg of grade B coffee" (Market.tr).
     "open": "Good morning! A new Dure pool is open until {close}.{ref}\nHave coffee to sell? Just tell me in your own words, e.g. '{example}'.",
-    "open_carried": "Good morning! A new Dure pool is open until {close}.{ref}\n{Lot} is already in it, carried over from the last auction. You don't need to offer it again.\nTo take it out or change your minimum, just tell me.",
     "open_ref": "\nLast week's reference price: about {p}/kg.",
     "welcome": "Welcome to Dure, {name}!\n\nWhen you have {crop} to sell, just text me how much, e.g. '{example}'.\n\nAsk me anything about prices, pickup or payment.",
     "register": "Welcome to Dure! To join, reply with your name and village, e.g. 'REG Ana Belo, Hatugau'.",
@@ -45,7 +44,7 @@ EN = {
     "vote_no": "OK, you keep {lot}.\nNo penalty, and you're free to sell it anywhere.{until}",
     "vote_no_until": "\n\nChanged your mind? Reply YES before {t}.",
     "priced": "The auction is done.\nBuyers offered {p}/kg for {lot}: about {est} in total.\n\nReply YES to sell or NO to keep it.\nAnswer by {t}.",
-    "unsold": "No buyer took {lot} this time. {why}\n\nIt stays in the pool for the next auction.\nTell me if you'd rather take it out.",
+    "unsold": "No buyer took {lot} this time. {why}\n\nThe coffee is yours again. To try the next auction, offer it again when the next pool opens.",
     "reminder": "Just checking: buyers offered {p}/kg for {lot}.\n\nReply YES to sell or NO to keep it.\nNo reply means you keep it.",
     "backfill": "Good news! Another buyer can take {lot} at {p}/kg.\n\nReply YES within 90 minutes to sell, or NO to keep it.",
     "no_answer": "I didn't hear back, so {lot} was not sold and stays with you.\nNo penalty.",
@@ -114,7 +113,7 @@ TET = {
     "vote_no_until": " Se ita la haruka LAE, hatan LOOS {code} antes {t}.",
     "priced": "{code}: folin di'ak liu {p}/kg ba grau {g}.\nSelu besik {est} se konfirma iha pickup.\n\nHatan LOOS atu fan "
               "ka LAE atu rai.\nPrazu {t}.",
-    "unsold": "Dala ne'e la iha sosa-na'in ba {code}.\n\nNia hela ba leilaun tuir mai.\nHatan CANCEL {code} atu hasai.",
+    "unsold": "Dala ne'e la iha sosa-na'in ba {code}.\n\nKafé ne'e fila ba ita. Atu tama leilaun tuir mai, haruka fali oferta bainhira pool foun loke.",
     "reminder": "Hanoin: hatan LOOS ka LAE ba {code} ho {p}/kg. La hatan katak LAE.",
     "backfill": "Notísia di'ak: sosa-na'in ida bele sosa {code} ho {p}/kg. Hatan LOOS iha minutu 90 nia laran atu fan, ka LAE.",
     "no_answer": "La iha resposta ba {code}, entaun la fan. La iha multa.",

@@ -30,7 +30,9 @@ The answer is then written by `talk.py` or `market.py` from the database.
 
 | Test | Result | Honest note |
 | --- | --- | --- |
-| Small AI on fresh hand-written English test messages | 38 of 40 fully right (95%); 30 of 40 without it (75%) | written by the team, not real farmers' texts |
+| Small AI on fresh hand-written English test messages (`test_reader_v4c`) | 38 of 40 fully right (95%) | written by the team, not real farmers' texts; about 3.5 s a message on 2 CPU cores |
+| Intent model + rules, same 40 messages | 35 of 40 (88%) since v3.2 (was 30 of 40) | retrained with `intent_extra.tsv`; v4c was used to pick between two weightings, so it is no longer fully held out |
+| Intent model + rules, `test_reader_v4` (151) and `v4b` (40) | 140/151 and 39/40 | unchanged |
 | 151-message set, Llama 3.2 3B as released (few-shot, no fine-tune) | 69% alone, 91% as tie-breaker; intent model + rules 93% | so the untuned 3B is not used |
 | Llama 3.2 1B LoRA fine-tune | scored below the intent model | not used |
 | Number reader v3, farmer test 6 | 54 of 64 with rules (rules alone 50) | |
@@ -61,6 +63,7 @@ free runners have too little memory.
 
 ## Measured on a laptop
 
+The Small AI runs with a 512-token context (its prompt is one SMS), about 170 MB less than before.
 About 4.5 GB of memory with every model loaded (about 1 GB without the Small AI); the Small AI takes
 about two seconds per message on four cores with AVX2. 16 GB of memory recommended, 8 GB minimum,
 about 6 GB of free disk.

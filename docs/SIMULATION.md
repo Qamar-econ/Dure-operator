@@ -6,7 +6,7 @@ so the dashboard has history (about a minute), and then waits for you to plan a 
 
 Every virtual person talks to Dure only by SMS (MMS for photos), through the same code path as a
 real phone. What they do follows their own situation: a farmer whose price fell complains, one
-whose coffee did not sell may lower the minimum or take it out, a buyer who forgot to prepay pays
+whose coffee did not sell may offer it again with a lower minimum or sell it to a trader, a buyer who forgot to prepay pays
 after a reminder, a driver bids on a tender. Some get things wrong on purpose (a mistaken
 complaint, a price per sack instead of per kg) so the answers can be tested.
 
@@ -41,8 +41,8 @@ minimum, a truck over budget, a quality penalty, a grade dispute, postponing or 
 an auction, an express auction, a check for collusion, a photo sent twice.
 
 It does not stop for a call-back request, a new farmer's registration or the auction plan (which
-runs within your limits at its deadline). The **Stops for tasks** button next to the speed turns
-this off, so the simulation runs straight through and tasks wait in Alerts.
+runs within your limits at its deadline). Stopping for tasks is always on; at ×1 the simulation
+runs at real time and does not stop.
 
 ## The Test Phone
 
