@@ -19,7 +19,7 @@ Timor-Leste (`coffee-tl`); the original Zambian soybean market is kept as `soy-z
 ## Quick start
 
 **Windows (users):** download `Dure-Setup-<version>.exe` from
-[Releases](../../releases), install, open **Dure** and choose **Simulation** or **Live market**.
+the [latest release](../../releases/latest) (v3.2.0), install, open **Dure** and choose **Simulation** or **Live market**.
 Step by step, including the Small AI pack and the phones: **[docs/INSTALL.md](docs/INSTALL.md)**.
 
 **From source (developers):**
@@ -80,6 +80,9 @@ is written to a hash-chained audit log. More in [docs/ARCHITECTURE.md](docs/ARCH
 | `packaging/` | PyInstaller spec, Inno Setup script, release notes |
 | `tools/` | reader training and evaluation, model pack builder |
 | `tests/` | simulated weeks, scenarios, security and attack tests |
+| `data/` | reader training, evaluation and held-out test messages (JSONL) |
+| `.github/workflows/` | CI: Android apps, Windows installer, reader training and evaluation, model pack attach |
+| `run-demo.bat`, `build-exe.bat` | Windows shortcuts for developers: run the simulation from source; build `Dure.exe` locally |
 | `docs/` | the documents below |
 
 ## Documents
