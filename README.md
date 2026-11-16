@@ -109,4 +109,8 @@ is written to a hash-chained audit log. More in [docs/ARCHITECTURE.md](docs/ARCH
 - **Offline and local.** The dashboard listens on 127.0.0.1 only; the network is off unless the
   operator allows weather and a mobile-money host.
 
-Built with Llama. Font and KaTeX licences are in `dure/web/static/`.
+## Licence
+
+Proprietary, all rights reserved: no use, copying or redistribution without written permission.
+See [LICENSE](LICENSE). Built with Llama (Llama 3.2 Community License); font and KaTeX licences
+are in `dure/web/static/`.
