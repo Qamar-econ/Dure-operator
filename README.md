@@ -12,6 +12,10 @@ Timor-Leste (`coffee-tl`); the original Zambian soybean market is kept as `soy-z
 > Status: prototype for the World Bank Small AI for Development hackathon (2026). It has run in
 > simulation only. Read [docs/ROADMAP.md](docs/ROADMAP.md) for what a pilot still needs.
 
+![The Dure dashboard: Overview during the auction-plan review](docs/images/dashboard.png)
+
+*Illustrations on this page are from the [operator manual](docs/manual/Dure-Prototype-Operator-Manual.pdf).*
+
 ## Quick start
 
 **Windows (users):** download `Dure-Setup-<version>.exe` from
@@ -32,14 +36,39 @@ The simulation prepares five weeks of history (about a minute) and then asks you
 
 ## How it fits together
 
-```
-farmers' phones ─SMS─┐                         ┌─ Overview · Plan · Deals · Price
-buyers, drivers  ─SMS─┤  market phones (USB)    │  Registry · Data · Money · Settings
-                      └─ Dure Relay app ──adb──▶ Dure on the laptop (127.0.0.1 only)
-                                                 │
-                         SMS reading: rules ▸ intent model ▸ Small AI (Llama 3.2 3B)
-                         market engine ▸ guardrails ▸ operator tasks
-```
+**One laptop, two phones.** The market laptop needs no internet. Two Android phones running
+Dure Relay connect to it by USB cable: the sell phone (SIM 1) for farmers, the buy phone (SIM 2)
+for buyers and truck drivers. Everyone else just sends ordinary SMS.
+
+![The market office: a laptop running Dure with the sell phone and the buy phone on USB cables](docs/images/market-setup.png)
+
+**One cycle, from plan to payment.** Each cycle sells one round of pooled coffee. Dure keeps the
+calendar, pools, bids and ledger on the laptop and does the routine work; the operator approves
+the plan, new farmers, prices below the minimum and every payout. Rules: [docs/MARKET.md](docs/MARKET.md).
+
+![The eight steps of a cycle: plan, offers, review, auction, farmers decide, truck, pickup, paid](docs/images/cycle.png)
+
+**The auction and the fair price.** Buyers send one sealed bid each. Dure fills the pool from the
+highest bid down (no buyer takes more than half in the first pass), and every farmer in the grade
+gets the same Pool price: the kilogram-weighted average of the winning bids.
+
+![Worked example: a 1,000 kg Grade A pool filled by four buyers gives a Pool price of $3.35/kg](docs/images/auction.png)
+
+**How Dure reads a message.** Farmers write in their own words. Four local steps turn an SMS into
+an understood request in about three seconds; the reply itself is always built from the market's
+records, never written by a model. Models and measurements: [docs/AI.md](docs/AI.md).
+
+![A farmer's SMS conversation next to the four steps: rules engine, intent model, Small AI, safety check](docs/images/reading-a-message.png)
+
+![Inside the AI: intake, understanding and control, with the Small AI training figures](docs/images/inside-the-ai.png)
+
+**Who decides what.** Money, prices and people's reputations wait for the operator; some steps
+go ahead on time unless the operator steps in; routine work runs by itself. Every operator action
+is written to a hash-chained audit log. More in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+![Three columns: waits for your approval, proceeds under your rules unless you intervene, done automatically](docs/images/who-decides.png)
+
+### Code layout
 
 | Folder | What is in it |
 | --- | --- |
