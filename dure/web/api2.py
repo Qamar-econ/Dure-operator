@@ -563,6 +563,23 @@ def register(app, ctx: dict) -> None:
             raise HTTPException(409, "an install is already running")
         user_models.mkdir(parents=True, exist_ok=True)
         dest, part = user_models / name, user_models / (name + ".upload")
+        import asyncio as _aio
+
+        async def retry(fn):
+            # Windows: an antivirus scan holds a freshly written file for a few seconds (PermissionError); wait it out
+            for wait in (0.5, 1, 2, 4, 8, 0):
+                try:
+                    return fn()
+                except PermissionError:
+                    if not wait:
+                        raise
+                    await _aio.sleep(wait)
+
+        async def drop():
+            try:
+                await retry(lambda: part.unlink(missing_ok=True))
+            except OSError:
+                pass                                      # a leftover .upload is overwritten by the next try
         got = 0
         try:
             with open(part, "wb") as out:
@@ -574,15 +591,18 @@ def register(app, ctx: dict) -> None:
             if got != size:
                 raise HTTPException(400, "the upload was cut off; try again")
             _packs.read_manifest(part)                    # refuse anything that is not signed by Dure before keeping it
-            part.replace(dest)
+            await retry(lambda: part.replace(dest))
         except _packs.PackError as e:
-            part.unlink(missing_ok=True)
+            await drop()
             raise HTTPException(400, str(e))
         except HTTPException:
-            part.unlink(missing_ok=True)
+            await drop()
             raise
+        except PermissionError:
+            await drop()
+            raise HTTPException(409, "Windows kept the file busy (often a virus scan of the new file). Wait a minute and choose it again.")
         except Exception:
-            part.unlink(missing_ok=True)
+            await drop()
             raise HTTPException(400, "not a Dure model pack")
         audit(s["username"], "model_pack_uploaded", {"file": name, "bytes": got})
         return {"ok": True, "file": name}
