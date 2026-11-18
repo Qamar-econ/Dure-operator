@@ -1,0 +1,19 @@
+Copyright (c) 2026 Tae Yoon Moon. All rights reserved.
+
+This repository and everything in it (source code, Android apps, trained models, model packs,
+data, documents, illustrations and the operator manual) is proprietary.
+
+No licence is granted. You may not use, copy, modify, merge, publish, distribute, sublicense,
+sell or create works based on any part of it, in whole or in part, without prior written
+permission from the copyright holder. Access to this repository, or to a release download, does
+not by itself give any of these rights.
+
+Third-party components keep their own licences and are not covered by this notice:
+- Llama 3.2 is licensed under the Llama 3.2 Community License, Copyright (c) Meta Platforms, Inc.
+  All Rights Reserved. Dure's Small AI is built with Llama.
+- The fonts and KaTeX files in dure/web/static/ are under the licences listed in
+  dure/web/static/fonts-license.txt.
+- Python and Android libraries installed from requirements*.txt and the Gradle files are under
+  their own licences.
+
+Requests for permission: taeyoonmoon@uos.ac.kr

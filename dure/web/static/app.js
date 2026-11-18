@@ -207,8 +207,8 @@ async function startApp() {
   });
   readRoute();
   await render(true);
-  let tick = 0;       // every 1.5 s while simulated time runs, every 4.5 s otherwise
-  timer = setInterval(() => { tick++; if ((ST && ST.mode === "sim" && ST.speed > 0) || tick % 3 === 0) refresh(); }, 1500);
+  let tick = 0;       // every 1.5 s while simulated time runs, every 4.5 s otherwise (also while a task holds it)
+  timer = setInterval(() => { tick++; if ((ST && ST.mode === "sim" && ST.speed > 0 && !ST.hold) || tick % 3 === 0) refresh(); }, 1500);
 }
 
 async function loadState() {
@@ -251,7 +251,7 @@ async function loadState() {
     el("a", { href: "#/overview", onclick: () => setTimeout(() => $("alerts") && $("alerts").scrollIntoView({ behavior: "smooth" }), 50) }, "Open the tasks")));
   if (ST.critical && ROUTE[0] !== "overview") b.push(el("div", { class: "banner crit" }, `${ST.critical} problem(s) need attention now.`,
     el("a", { href: "#/overview", onclick: () => setTimeout(() => $("alerts") && $("alerts").scrollIntoView({ behavior: "smooth" }), 50) }, "See them")));
-  $("banners").replaceChildren(...b);
+  swapIfChanged($("banners"), b);
 }
 
 // The clock moves smoothly at the chosen speed between server updates, never ahead of the server by more than one
@@ -304,6 +304,13 @@ function innerScroll(saved) {
     e.scrollLeft = v[1];
   }
 }
+// Replace an element's children only when the new ones would look different; returns whether it replaced them.
+const PAGE_SIG = new WeakMap();
+function swapIfChanged(box, kids) {
+  const ser = new XMLSerializer(), html = kids.map(k => ser.serializeToString(k)).join("");   // a comparison key only, never parsed back
+  if (PAGE_SIG.get(box) === html && box.childElementCount === kids.length) return false;
+  box.replaceChildren(...kids); PAGE_SIG.set(box, html); return true;
+}
 let rendering = false;
 async function render(fresh) {
   if (rendering) return; rendering = true;
@@ -313,7 +320,8 @@ async function render(fresh) {
     const y = window.scrollY;
     const kept = fresh ? null : innerScroll();       // a refresh keeps every inner list where the reader left it
     const content = await page(ROUTE.slice(1));
-    $("main").replaceChildren(el("div", { class: "page" }, content));
+    // an unchanged page is left alone: rebuilding it would restart charts, photos and animations (a visible blink)
+    if (!swapIfChanged($("main"), [el("div", { class: "page" }, content)]) && !fresh) return;
     requestAnimationFrame(syncWx);
     if (!fresh) { window.scrollTo(0, y); innerScroll(kept); } else window.scrollTo(0, 0);
     if (typeof feedDot === "function") feedDot();
