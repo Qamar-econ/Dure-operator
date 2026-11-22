@@ -262,6 +262,18 @@ def load_settings(data: Path, profile: str, demo: bool):
     from .security import restrict_file
     cfg = data / "settings.json"
     settings = Settings.load(cfg, profile)
+    if getattr(settings, "migrated_from", ""):
+        # Settings from a crop profile Dure no longer ships (the soybean pilot in kwacha). The market's records are
+        # in that crop and currency, so they are kept aside, not mixed with coffee in dollars; accounts carry over.
+        import time as _t
+        dbf = data / ("demo.db" if demo else "dure.db")
+        if dbf.exists():
+            stamp = _t.strftime("%Y%m%d-%H%M%S")
+            for suffix in ("", "-wal", "-shm"):
+                f = Path(str(dbf) + suffix)
+                if f.exists():
+                    f.rename(data / f"archive-{settings.migrated_from}-{stamp}.db{suffix}")
+        settings.save(cfg)
     if settings.profile != profile and cfg.exists():
         import sqlite3
         dbf = data / ("demo.db" if demo else "dure.db")
@@ -295,7 +307,7 @@ def main() -> None:
     ap.add_argument("--no-window", action="store_true", help="open in the web browser instead of an app window")
     ap.add_argument("--check-window", action="store_true", help=argparse.SUPPRESS)  # build self-test
     ap.add_argument("--wait-port", action="store_true", help=argparse.SUPPRESS)     # restart after a mode switch
-    ap.add_argument("--profile", default="coffee-tl", help="crop profile for a new market: coffee-tl or soy-zm")
+    ap.add_argument("--profile", default="coffee-tl", help="crop profile for a new market (only coffee-tl for now)")
     ap.add_argument("--interval", type=float, default=10.0, help="seconds between market steps (live mode)")
     a = ap.parse_args()
     if a.check_window:
@@ -358,7 +370,8 @@ def main() -> None:
     loop = Loop(rt, a.interval)
     loop.start()
     rt.weather = True
-    accounts = carry_accounts([live_dir / "dure.db", *sorted(sim_dir.glob("demo*.db"), reverse=True)])
+    accounts = carry_accounts([live_dir / "dure.db", *sorted(sim_dir.glob("demo*.db"), reverse=True),
+                               *sorted(live_dir.glob("archive-*.db"), reverse=True)])
     if not rt.db.val("SELECT COUNT(*) FROM users") and accounts:
         for u in accounts:
             rt.db.x("INSERT OR IGNORE INTO users(username,pw_hash,role,created_at) VALUES(?,?,?,?)",

@@ -12,6 +12,7 @@ from dure.config import Settings
 from dure.guardrails import check
 from dure.sim import Simulator
 from dure.sms.gateway import SimGateway
+from legacy_profile import soy
 
 MON = datetime(2026, 11, 9, 5, 0)
 
@@ -32,7 +33,7 @@ class FakeLLM:
 def small_market(settings=None, ref=9.0):
     clock = SimClock(MON)
     gw = SimGateway()
-    rt = build(settings or Settings(), ":memory:", clock, gw)
+    rt = build(settings or soy(), ":memory:", clock, gw)
     rt.db.x("INSERT INTO market_prices(date,source,price) VALUES('2026-11-09','test',?)", (ref,))
     return rt, clock, gw
 
@@ -52,7 +53,7 @@ def advance_to(rt, clock, t, step=15):
 # ---------------------------------------------------------------- full week
 @pytest.mark.parametrize("seed", [7, 11, 23])
 def test_full_week_closes_and_balances(seed):
-    s = Simulator(seed=seed)
+    s = Simulator(settings=soy(), seed=seed)
     s.run_week()
     db = s.rt.db
     assert db.one("SELECT phase FROM weeks")["phase"] == "closed"
@@ -65,7 +66,7 @@ def test_full_week_closes_and_balances(seed):
 
 
 def test_blended_settlement_preserves_the_clearing_total():
-    s = Simulator(seed=7)
+    s = Simulator(settings=soy(), seed=7)
     s.run_until(datetime(2026, 11, 12, 15, 0))     # Thu after clearing and confirmation
     db = s.rt.db
     au = db.one("SELECT * FROM auctions WHERE kind='main'")
@@ -90,14 +91,14 @@ def test_blended_settlement_preserves_the_clearing_total():
 
 def test_sms_fit_one_joined_message():
     """Texts go out whole (the relay joins up to 4 SMS parts), never as '1/2' fragments."""
-    s = Simulator(seed=11)
+    s = Simulator(settings=soy(), seed=11)
     s.run_week()
     out = [m["text"] for m in s.rt.db.q("SELECT text FROM messages WHERE direction='out'")]
     assert all(len(t) <= 600 for t in out) and not any(t[:4] in ("1/2 ", "2/2 ") for t in out)
 
 
 def test_pickup_list_is_anonymous():
-    s = Simulator(seed=7)
+    s = Simulator(settings=soy(), seed=7)
     s.run_week()
     db = s.rt.db
     drv = {p["phone"] for p in db.q("SELECT phone FROM participants WHERE role='driver'")}
@@ -193,7 +194,7 @@ def test_suspended_farmer_cannot_sell():
 
 # ---------------------------------------------------------------- operator judgement
 def test_low_volume_is_postponed_only_with_approval_and_rolls_over():
-    s = Simulator(seed=3, farmers=4, buyers=3)
+    s = Simulator(settings=soy(), seed=3, farmers=4, buyers=3)
     s.run_until(datetime(2026, 11, 11, 18, 30), operator=False)
     db = s.rt.db
     ap = db.one("SELECT * FROM approvals WHERE action='postpone_week'")
@@ -209,7 +210,7 @@ def test_low_volume_is_postponed_only_with_approval_and_rolls_over():
 
 
 def test_rejected_postpone_opens_the_auction_instead():
-    s = Simulator(seed=3, farmers=4, buyers=3)
+    s = Simulator(settings=soy(), seed=3, farmers=4, buyers=3)
     s.run_until(datetime(2026, 11, 11, 18, 30), operator=False)
     ap = s.rt.db.one("SELECT * FROM approvals WHERE action='postpone_week'")
     s.rt.operator.resolve(ap["id"], False)
@@ -220,7 +221,7 @@ def test_rejected_postpone_opens_the_auction_instead():
 def test_bids_far_below_the_opening_price_never_reach_farmers():
     """Buyers bidding far under the fair price are refused at the opening price; if a product still clears under its
     reserve, a person decides. Either way no farmer is offered a low price."""
-    s = Simulator(seed=7, reference_price=12.0)   # buyers bid around 9, fair price ~12
+    s = Simulator(settings=soy(), seed=7, reference_price=12.0)   # buyers bid around 9, fair price ~12
     s.ref = 9.0
     s.run_until(datetime(2026, 11, 12, 14, 30), operator=False)
     db = s.rt.db
@@ -257,7 +258,7 @@ def test_rain_triggers_storage_advice_and_express_auction():
 
 
 def test_buyer_who_does_not_confirm_is_replaced():
-    s = Simulator(seed=11)
+    s = Simulator(settings=soy(), seed=11)
     s.run_until(datetime(2026, 11, 12, 17, 0))
     db = s.rt.db
     dropped = db.q("SELECT * FROM allocations WHERE dropped=1 AND confirmed=0")
@@ -288,7 +289,7 @@ def test_buyer_conditions_but_no_blocking():
 
 # ---------------------------------------------------------------- trucks
 def test_truck_retender_then_alert_when_nobody_bids():
-    s = Simulator(seed=7, drivers=2, rescue_trucks=False)   # nobody phones a driver: the alert stays
+    s = Simulator(settings=soy(), seed=7, drivers=2, rescue_trucks=False)   # nobody phones a driver: the alert stays
     s.m.s.trucks.auto_book = False                # this test is about the open SMS tender
     for p in s.people:
         if p.role == "driver":
@@ -301,7 +302,7 @@ def test_truck_retender_then_alert_when_nobody_bids():
 
 
 def test_driver_who_does_not_accept_is_replaced():
-    s = Simulator(seed=7, drivers=4)
+    s = Simulator(settings=soy(), seed=7, drivers=4)
     s.m.s.trucks.auto_book = False                # this test is about the open SMS tender
     for p in s.people:
         if p.role == "driver":
@@ -328,7 +329,7 @@ def test_guardrails_block_bad_proposals():
 
 
 def test_brain_in_shadow_mode_only_logs():
-    st = Settings(); st.ai.brain_mode = "shadow"
+    st = soy(); st.ai.brain_mode = "shadow"
     rt, clock, gw = small_market(st)
     rt.operator.brain = Brain(FakeLLM({"proposals": [{"action": "early_auction", "reason": "test"}]}))
     clock.advance(90); rt.step()
@@ -339,7 +340,7 @@ def test_brain_in_shadow_mode_only_logs():
 
 
 def test_a_language_model_never_acts_even_if_settings_ask_for_it():
-    st = Settings(); st.ai.brain_mode = "active"; st.ai.brain_actions_enabled = ["send_storage_advice", "early_auction"]
+    st = soy(); st.ai.brain_mode = "active"; st.ai.brain_actions_enabled = ["send_storage_advice", "early_auction"]
     rt, clock, gw = small_market(st)
     m = rt.market
     m.add_participant("farmer", "A", "+2609710001", "X")
@@ -356,12 +357,12 @@ def test_a_language_model_never_acts_even_if_settings_ask_for_it():
 
 
 def test_guardrails_hold_market_rules_for_any_proposer():
-    s = Simulator(seed=3, farmers=4, buyers=3)
+    s = Simulator(settings=soy(), seed=3, farmers=4, buyers=3)
     s.run_until(datetime(2026, 11, 11, 18, 30), operator=False)
     m = s.rt.market
     # thin market: opening the auction is not automatic, a person decides
     assert check(m, "open_main_auction", {}).level == "approve"
-    s2 = Simulator(seed=7)
+    s2 = Simulator(settings=soy(), seed=7)
     s2.run_until(datetime(2026, 11, 11, 17, 45), operator=False)
     s2.clock.advance(30); s2.m.tick()
     assert check(s2.m, "postpone_week", {}).level == "blocked"   # healthy market: no postponing
@@ -402,11 +403,11 @@ def test_send_failures_are_retried_three_times():
 
 def test_restart_recovers_mid_week(tmp_path):
     db = tmp_path / "dure.db"
-    s = Simulator(seed=7, db_path=str(db))
+    s = Simulator(settings=soy(), seed=7, db_path=str(db))
     s.run_until(datetime(2026, 11, 12, 9, 0))
     before = s.rt.db.val("SELECT COUNT(*) FROM bids")
     # a new runtime on the same file picks up exactly where the old one stopped
-    rt2 = build(Settings(), str(db), s.clock, s.gw)
+    rt2 = build(soy(), str(db), s.clock, s.gw)
     s.rt, s.m = rt2, rt2.market
     s.run_week()
     assert rt2.db.val("SELECT COUNT(*) FROM bids") >= before
@@ -414,7 +415,7 @@ def test_restart_recovers_mid_week(tmp_path):
 
 
 def test_dispute_goes_to_a_person():
-    s = Simulator(seed=7)
+    s = Simulator(settings=soy(), seed=7)
     s.run_until(datetime(2026, 11, 13, 23, 0))
     l = s.rt.db.one("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id "
                     "WHERE l.status IN ('inspected','settled') LIMIT 1")
@@ -426,7 +427,7 @@ def test_dispute_goes_to_a_person():
 
 def test_backfill_fills_declined_kg_at_the_same_price_cap():
     """A farmer says NO; an unsold lot in the same book fills the gap at the same price, never higher."""
-    st = Settings(); st.guardrails.min_buyers = 1
+    st = soy(); st.guardrails.min_buyers = 1
     rt, clock, gw = small_market(st)
     m = rt.market
     bid = m.add_participant("buyer", "Processor A", "+260961000001")
@@ -467,7 +468,7 @@ def test_backfill_fills_declined_kg_at_the_same_price_cap():
 
 
 def test_express_lots_are_picked_up_the_next_day():
-    st = Settings(); st.guardrails.min_buyers = 1
+    st = soy(); st.guardrails.min_buyers = 1
     rt, clock, gw = small_market(st)
     m = rt.market
     bid = m.add_participant("buyer", "P", "+260961000001"); pin = m.issue_pin(bid)
@@ -503,7 +504,7 @@ def test_express_lots_are_picked_up_the_next_day():
 def test_late_start_and_offers_after_close_roll_to_next_week():
     clock = SimClock(datetime(2026, 11, 14, 10, 0))      # a Saturday
     gw = SimGateway()
-    rt = build(Settings(), ":memory:", clock, gw)
+    rt = build(soy(), ":memory:", clock, gw)
     rt.market.add_participant("farmer", "F", "+260971000001", "X")
     rt.step()
     assert rt.db.one("SELECT phase FROM weeks")["phase"] == "closed"
@@ -516,7 +517,7 @@ def test_late_start_and_offers_after_close_roll_to_next_week():
 
 
 def test_dispute_retest_corrects_pay_and_reverses_penalty():
-    s = Simulator(seed=7)
+    s = Simulator(settings=soy(), seed=7)
     while s.clock.now() < datetime(2026, 11, 13, 23, 0):           # no operator, except to book the truck if over budget
         s.step(15, operator=False)
         for a in s.rt.db.q("SELECT id FROM approvals WHERE status='pending' AND action='award_truck_over_cap'"):
@@ -546,7 +547,7 @@ def test_briefing_is_text_only_and_sees_no_sms():
     def reply(user):
         seen["facts"] = user
         return {"summary": "Week W46 is in intake. Lots are coming in."}
-    s = Simulator(seed=7)
+    s = Simulator(settings=soy(), seed=7)
     s.run_until(datetime(2026, 11, 10, 9, 0))
     before = s.rt.db.val("SELECT COUNT(*) FROM decisions")
     text = s.rt.operator.write_briefing(FakeLLM(reply))
@@ -561,7 +562,7 @@ def test_briefing_is_text_only_and_sees_no_sms():
 
 
 def test_trucks_are_booked_from_the_driver_database():
-    s = Simulator(seed=7, drivers=4)
+    s = Simulator(settings=soy(), seed=7, drivers=4)
     s.run_until(datetime(2026, 11, 13, 7, 0))
     db = s.rt.db
     jobs = db.q("SELECT * FROM truck_jobs")
@@ -586,7 +587,7 @@ def test_escrow_never_goes_negative():
     """Payouts and fees come only from money buyers paid in, even when the operator lets pickups go ahead on credit."""
     from dure.sim import Simulator
     from dure import ledger
-    s = Simulator(seed=7, db_path=":memory:")
+    s = Simulator(settings=soy(), seed=7, db_path=":memory:")
     for _ in range(4 * 24 * 6):
         s.step(15, operator=False)
         for a in s.rt.db.q("SELECT id FROM approvals WHERE status='pending'"):
@@ -706,7 +707,7 @@ def test_a_loosely_read_withdrawal_is_confirmed_first():
 def test_a_buyer_not_prepaid_alert_clears_once_the_buyer_pays():
     """The question 'allow on credit or drop?' goes away by itself when the money arrives."""
     from dure import ledger
-    s = Simulator(seed=7)
+    s = Simulator(settings=soy(), seed=7)
     s.run_week()
     m, db = s.m, s.rt.db
     au = db.one("SELECT * FROM auctions WHERE status='done' ORDER BY id DESC LIMIT 1")

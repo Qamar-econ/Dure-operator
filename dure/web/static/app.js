@@ -137,6 +137,13 @@ function showCodeField(mode) {
     (mode === "sim" ? "demo" : "live") + "\\setup-code.txt  and paste the code here.";
 }
 async function switchMode(mode) { return switchModeTo(mode); }
+function prepText(st) {
+  if (!st) return "";
+  if (st.state === "ready") return "Ready: five past weeks played out";
+  if (st.state === "error") return "Could not be prepared: " + (st.error || "unknown error");
+  if (st.state === "warming") return `Preparing… ${Math.round(st.pct || 0)}% · sign in now, it opens when ready`;
+  return "";
+}
 function showAuth(setup, mode, simState) {
   $("app").classList.add("hidden"); $("auth").classList.remove("hidden");
   $("auth-title").textContent = setup ? "Create the operator account" : "Sign in";
@@ -148,9 +155,10 @@ function showAuth(setup, mode, simState) {
     b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
     if (b.dataset.mode === "sim" && simState) {
       const s = b.querySelector(".prep") || b.appendChild(el("span", { class: "prep small" }));
-      s.textContent = simState.state === "ready" ? "Ready: five past weeks played out" : simState.state === "warming" ? `Preparing… ${Math.round(simState.pct || 0)}%` : "";
+      s.textContent = prepText(simState);
     }
-    b.onclick = async () => {        // before sign-in: only choose where to go; signing in takes you there
+    b.onclick = async (ev) => {      // before sign-in: only choose where to go; signing in takes you there
+      if (ev) sessionStorage.setItem("dure_mode_chosen", "1");
       if (b.dataset.mode === mode) return;
       await fetch("/api/mode", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mode: b.dataset.mode }) }).catch(() => null);
@@ -158,11 +166,20 @@ function showAuth(setup, mode, simState) {
       document.querySelectorAll("#modepick button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.mode === mode)));
     };
   });
-  if (!setup && simState && simState.state === "warming") setTimeout(async () => {
-    if ($("auth").classList.contains("hidden")) return;
+  // The simulation is prepared in the background. Keep its progress live on the sign-in screen (3.2.0 read it once,
+  // so it looked stuck), and choose the simulation by default: signing in takes you there, through the progress
+  // screen if it is not ready yet. The first account is always made on the live market.
+  if (!setup && simState && mode !== "sim" && !sessionStorage.getItem("dure_mode_chosen")) {
+    const b = document.querySelector('#modepick button[data-mode="sim"]'); if (b) b.onclick();
+  }
+  clearInterval(window.__prepPoll);
+  if (!setup && simState && simState.state !== "ready") window.__prepPoll = setInterval(async () => {
+    if ($("auth").classList.contains("hidden")) { clearInterval(window.__prepPoll); return; }
     const h = await (await fetch("/api/hub")).json().catch(() => null);
-    if (h) document.querySelectorAll("#modepick button").forEach(b => { const s = b.querySelector(".prep"); if (s && b.dataset.mode === "sim") s.textContent = h.sim.state === "ready" ? "Ready: five past weeks played out" : `Preparing… ${Math.round(h.sim.pct || 0)}%`; });
-  }, 2000);
+    if (!h) return;
+    const s = document.querySelector('#modepick button[data-mode="sim"] .prep'); if (s) s.textContent = prepText(h.sim);
+    if (h.sim.state === "ready" || h.sim.state === "error") clearInterval(window.__prepPoll);
+  }, 1500);
   $("auth-form").onsubmit = async (ev) => {
     ev.preventDefault(); $("auth-error").textContent = "";
     const username = $("auth-user").value.trim(), password = $("auth-pass").value;

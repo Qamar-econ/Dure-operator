@@ -38,7 +38,7 @@ def system_prompt() -> str:
                                                " Leave 'lots' empty.")
              for a in BRAIN_ACTIONS]
     return (
-        "You help run Dure, a weekly soybean market for smallholder farmers in Zambia that works by SMS. "
+        "You help run Dure, a weekly coffee market for smallholder farmers in Ermera, Timor-Leste, that works by SMS (prices in US dollars). "
         "Each hour you read the market state (JSON) and propose what to do now. Guardrails check every "
         "proposal and some need a human's approval. Give each a one-sentence reason a field officer understands.\n"
         "Operating rules (use the pre-computed fields; do not do date arithmetic yourself):\n"
@@ -89,8 +89,8 @@ SUMMARY_SCHEMA = {
 }
 
 SUMMARY_SYSTEM = (
-    "You write a short morning briefing for the field officer who runs Dure, a weekly soybean market by SMS "
-    "in Zambia. The JSON lists facts already checked by the system: 'attention' items need action today, 'fine' "
+    "You write a short morning briefing for the field officer who runs Dure, a weekly coffee market by SMS "
+    "in Ermera, Timor-Leste (prices in US dollars). The JSON lists facts already checked by the system: 'attention' items need action today, 'fine' "
     "items are in order. Rewrite them as 2 to 5 plain, friendly sentences, attention items first. Use only these "
     "facts; do not add, change or contradict any number or claim. If 'attention' is empty, say nothing needs "
     "action. Answer with JSON only."

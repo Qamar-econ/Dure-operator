@@ -31,7 +31,8 @@ COMMANDS = ("yes", "no", "ok", "cancel", "status", "price", "edit", "dispute", "
             "missing", "inspect", "received", "not")
 
 
-CURRENCY = ["K"]          # set from the market's settings when the Market is created
+CURRENCY = ["$"]          # set from the market's settings when the Market is created. One value for the whole
+                          # program: fine while every market is coffee in US dollars; per-market when crops are added
 
 
 def money(v: float) -> str:

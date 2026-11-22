@@ -17,6 +17,7 @@ from dure.security import decrypt_file, encrypt_file, redact, split_pin
 from dure.sim import Simulator
 from dure.sms.gateway import RelayGateway, SimGateway
 from dure.web.server import create_app
+from legacy_profile import soy
 
 PORT = 8710
 BASE = f"http://127.0.0.1:{PORT}"
@@ -25,11 +26,11 @@ STATIC = Path(__file__).resolve().parents[1] / "dure" / "web" / "static"
 
 def make(tmp_path, sim=False):
     if sim:
-        s = Simulator(seed=7, db_path=str(tmp_path / "d.db"))
+        s = Simulator(settings=soy(), seed=7, db_path=str(tmp_path / "d.db"))
         rt = s.rt
     else:
         s = None
-        rt = build(Settings(), tmp_path / "d.db", SimClock(datetime(2026, 11, 9, 7, 0)), SimGateway())
+        rt = build(soy(), tmp_path / "d.db", SimClock(datetime(2026, 11, 9, 7, 0)), SimGateway())
     app = create_app(rt, tmp_path, PORT, sim=s)
     return rt, TestClient(app, base_url=BASE), s
 
@@ -196,7 +197,7 @@ def test_encrypted_backup_roundtrip(tmp_path):
 def sms_rt():
     clock = SimClock(datetime(2026, 11, 9, 7, 0))
     gw = SimGateway()
-    rt = build(Settings(), ":memory:", clock, gw)
+    rt = build(soy(), ":memory:", clock, gw)
     return rt, gw
 
 
@@ -237,7 +238,7 @@ def test_inspection_by_sms_is_refused():
 
 
 def test_driver_cannot_mark_cash_paid_without_farmer():
-    s = Simulator(seed=7)
+    s = Simulator(settings=soy(), seed=7)
     s.rt.operator.money_tick = lambda: None        # keep the farmers unpaid (no payout batch) for this test
     s.run_until(datetime(2026, 11, 13, 23, 0))
     db = s.rt.db
@@ -366,7 +367,7 @@ def test_relay_protocol_end_to_end():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     gw = RelayGateway({"sell": {"serial": "PHONE1", "port": srv.server_port, "token": TOKEN}})
     gw._forward = lambda ch: None
-    rt = build(Settings(), ":memory:", SimClock(datetime(2026, 11, 9, 7, 0)), gw)
+    rt = build(soy(), ":memory:", SimClock(datetime(2026, 11, 9, 7, 0)), gw)
     rt.step()
     rt.step()                                 # second poll must not re-read message 1
     assert rt.db.val("SELECT COUNT(*) FROM participants WHERE phone='+260971555001'") == 1
@@ -387,7 +388,7 @@ def test_relay_protocol_end_to_end():
 
 
 def test_manual_truck_and_weekly_report(tmp_path):
-    s = Simulator(seed=7, drivers=2, db_path=str(tmp_path / "d.db"), rescue_trucks=False)
+    s = Simulator(settings=soy(), seed=7, drivers=2, db_path=str(tmp_path / "d.db"), rescue_trucks=False)
     s.m.s.trucks.auto_book = False                # this test is about the open SMS tender
     for p in s.people:
         if p.role == "driver":
@@ -470,7 +471,7 @@ def test_audit_log_tampering_is_detected(tmp_path):
 def test_old_sms_text_is_erased():
     clock = SimClock(datetime(2026, 11, 9, 7, 0))
     gw = SimGateway()
-    rt = build(Settings(), ":memory:", clock, gw)
+    rt = build(soy(), ":memory:", clock, gw)
     rt.market.add_participant("farmer", "F", "+260971000001", "X")
     gw.inject("sell", "+260971000001", "6 bags dry"); rt.step()
     clock.set(datetime(2027, 6, 1, 7, 0)); rt.step()
@@ -479,7 +480,7 @@ def test_old_sms_text_is_erased():
 
 
 def test_spoofed_or_accidental_no_can_be_taken_back():
-    s = Simulator(seed=7)
+    s = Simulator(settings=soy(), seed=7)
     s.run_until(datetime(2026, 11, 12, 15, 30))
     db = s.rt.db
     l = db.one("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.status='priced' LIMIT 1")

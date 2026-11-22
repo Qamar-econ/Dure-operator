@@ -119,6 +119,7 @@ class Network:
 
 # Crop profiles: what the market trades, where, in which money and language, and how the intake
 # check grades it. A new market starts from one profile; every value can then be edited.
+DEFAULT_PROFILE = "coffee-tl"
 PROFILES = {
     # Timor-Leste parchment coffee (the hackathon build): Tetum and English SMS, photo grading,
     # fine-tuned SMS reader. Grades follow the SCA green coffee defect count per 350 g sample.
@@ -134,33 +135,24 @@ PROFILES = {
         "example_offer": "I have 50 kg of coffee, minimum $2.60",
         "network": {"latitude": -8.84, "longitude": 125.32},
     },
-    # Zambia soybean (Chris Lindinger's suggestion): English SMS, moisture meter and sieve.
-    "soy-zm": {
-        "market_name": "Dure Soy Pilot", "crop": "soybean", "currency": "K", "currency_name": "kwacha",
-        "bag_kg": 50.0, "timezone_label": "CAT", "timezone": "Africa/Lusaka", "languages": ["en"],
-        "measures": {"moisture": "Moisture (%)", "foreign": "Foreign matter (%)", "splits": "Split beans (%)"},
-        "grades": {"moisture": {"A": 12.0, "B": 13.0, "C": 14.0}, "foreign": {"A": 1.0, "B": 2.0, "C": 3.0},
-                   "splits": {"A": 10.0, "B": 20.0, "C": 30.0}},
-        "guardrails": {"min_auction_kg": 5000.0, "haul_cost_per_kg": 0.30, "truck_cap_per_kg": 0.45},
-        "example_offer": "6 bags dry K9 per kg",
-        "network": {"latitude": -16.81, "longitude": 26.98},
-    },
+    # Other crops (e.g. the earlier Zambia soybean pilot in kwacha) are added here as new profiles later. Until then
+    # Dure is coffee in US dollars only; settings saved under a removed profile are moved to coffee-tl at start.
 }
 
 
 @dataclass
 class Settings:
-    profile: str = "soy-zm"
-    market_name: str = "Dure Soy Pilot"
-    crop: str = "soybean"
-    currency: str = "K"                     # Zambian kwacha
-    currency_name: str = "kwacha"
+    profile: str = "coffee-tl"
+    market_name: str = "Dure"
+    crop: str = "coffee"
+    currency: str = "$"                     # US dollars (Timor-Leste's currency)
+    currency_name: str = "US dollars"
     bag_kg: float = 50.0
-    timezone_label: str = "CAT"
-    timezone: str = "Africa/Lusaka"        # schedule runs on this zone, not the laptop's
+    timezone_label: str = "TLT"
+    timezone: str = "Asia/Dili"            # schedule runs on this zone, not the laptop's
     languages: list = field(default_factory=lambda: ["en"])
-    measures: dict = field(default_factory=lambda: dict(PROFILES["soy-zm"]["measures"]))
-    example_offer: str = "6 bags dry K9 per kg"
+    measures: dict = field(default_factory=lambda: dict(PROFILES["coffee-tl"]["measures"]))
+    example_offer: str = "I have 50 kg of coffee, minimum $2.60"
     sell_channel: str = "sell"
     buy_channel: str = "buy"
     schedule: Schedule = field(default_factory=Schedule)
@@ -202,11 +194,18 @@ class Settings:
     @classmethod
     def load(cls, path: Path, profile: str = "coffee-tl") -> "Settings":
         """Settings from path; a new market (no file yet) starts from `profile`."""
-        s = cls.for_profile(profile)
+        s = cls.for_profile(profile if profile in PROFILES else DEFAULT_PROFILE)
+        s.migrated_from = ""
         if path.exists():
             raw = json.loads(path.read_text(encoding="utf-8"))
             if raw.get("profile") in PROFILES:
                 s = cls.for_profile(raw["profile"])
+                s.migrated_from = ""
+            else:
+                # a profile Dure no longer ships (the soybean/kwacha pilot): start from coffee in US dollars and keep
+                # only what is not about the crop (phone pairing, security, AI choice, network switch)
+                s.migrated_from = str(raw.get("profile") or "unknown")
+                raw = {k: raw[k] for k in ("phones", "testphone", "security", "ai") if k in raw}
             for section, klass in (("schedule", Schedule), ("grades", Grades),
                                    ("guardrails", Guardrails), ("ai", AIConfig),
                                    ("security", Security), ("billing", Billing), ("network", Network),
