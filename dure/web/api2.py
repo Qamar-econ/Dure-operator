@@ -524,15 +524,21 @@ def register(app, ctx: dict) -> None:
     state["pack_job"] = None
 
     def reload_models():
+        """Switch to the installed models in every market of this program. The live market and the simulation run
+        side by side (the simulation is prepared at start-up), so a pack installed on one screen must reach the other
+        too; before 3.2.1 the other market kept the models it started with until Dure was restarted."""
         from ..app import load_small_ai
-        cm, g = load_coffee_models(rt.settings)
-        sa = load_small_ai(rt.settings) if rt.settings.coffee else None
-        with rt.lock:
-            m.reader.coffee_model, m.grader = cm, g
-            if rt.settings.coffee:
-                m.small_ai = sa
-            if cm:
-                rt.reader_llm = cm.llm
+        hub = getattr(app.state, "hub", None)
+        runtimes = [rt] + [r for r in (getattr(hub, "rts", {}) or {}).values() if r is not None and r is not rt]
+        for r in runtimes:
+            cm, g = load_coffee_models(r.settings)
+            sa = load_small_ai(r.settings) if r.settings.coffee else None
+            with r.lock:
+                r.market.reader.coffee_model, r.market.grader = cm, g
+                if r.settings.coffee:
+                    r.market.small_ai = sa
+                if cm:
+                    r.reader_llm = cm.llm
 
     @app.get("/api/packs")
     def packs_(s=Depends(session)):

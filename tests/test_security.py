@@ -599,3 +599,24 @@ def test_farmer_list_import_checks_every_row(tmp_path):
     rt.market.pump_outbox()
     assert rt.db.val("SELECT COUNT(*) FROM messages WHERE direction='out' AND text LIKE 'You are registered%'") == 2
     assert c.post("/api/participants/import", json={"csv": lines}).status_code in (401, 403)   # CSRF still needed
+
+
+def test_model_pack_reaches_both_markets(tmp_path, monkeypatch):
+    """The live market and the simulation run side by side. Choosing or installing a model pack on one screen must
+    switch the AI of the other as well (3.2.0 left the other market on the models it started with)."""
+    from types import SimpleNamespace
+    import dure.app as dapp
+    monkeypatch.setenv("DURE_MODELS", str(tmp_path / "models"))
+    sentinel = SimpleNamespace(available=True, model_path="dure-reader-v4-3b-q4_k_m.gguf")
+    monkeypatch.setattr(dapp, "load_small_ai", lambda settings: sentinel)
+    mk = lambda f: build(Settings.for_profile("coffee-tl"), tmp_path / f, SimClock(datetime(2026, 11, 9, 7, 0)), SimGateway())
+    rt, other = mk("d.db"), mk("d2.db")
+    assert rt.settings.coffee and other.settings.coffee
+    c = TestClient(create_app(rt, tmp_path, PORT), base_url=BASE)
+    rt.market.small_ai = other.market.small_ai = None
+    c.app.state.hub = SimpleNamespace(rts={"live": rt, "sim": other})
+    csrf = login(c)
+    r = c.post("/api/packs/use", json={"pack": ""}, headers={"x-csrf": csrf})
+    assert r.status_code == 200
+    assert rt.market.small_ai is sentinel and other.market.small_ai is sentinel
+    assert other.market.understander.model_name == "Small AI"
