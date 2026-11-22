@@ -368,10 +368,11 @@ class Simulator:
                     e = estimate(m).get("grades", {}).get(mine[0]["prelim_grade"])
                 except Exception:
                     e = None
-                if e and t["ask"] > e["high"] and r.random() < 0.5:
+                # its own random stream, so the reminder does not reshuffle the rest of the simulated week
+                r2 = random.Random(f"{self.seed}-{p.pid}-{w0['id']}")
+                if e and t["ask"] > e["high"] and r2.random() < 0.5:
                     t["ask"] = round((e["low"] + e["high"]) / 2, 2)
-                    self.say(p, r.choice([f"minimum {t['ask']:.2f}", f"ok lower my minimum to {t['ask']:.2f}"]), r.randint(10, 300))
-                    return
+                    self.say(p, r2.choice([f"minimum {t['ask']:.2f}", f"ok lower my minimum to {t['ask']:.2f}"]), r2.randint(10, 300))
         if m.db.val("SELECT COUNT(*) FROM settlements WHERE farmer_id=? AND status='cash_reported'", (p.pid,)) and \
                 ("cash", now.date()) not in done:
             done.add(("cash", now.date()))
