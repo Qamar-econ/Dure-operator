@@ -2,11 +2,11 @@
 <!-- Dure Relay icon: the Dure D in a message bubble. Cherry, bubble tail on the left (messages in from farmers). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#A8452A" android:pathData="M0,0h108v108h-108z" />
+    <path android:fillColor="#1D3461" android:pathData="M0,0h108v108h-108z" />
     <path android:fillColor="#F2EADA" android:pathData="M30,26H78A12,12 0 0 1 90,38V66A12,12 0 0 1 78,78H44L31,89L33,78H30A12,12 0 0 1 18,66V38A12,12 0 0 1 30,26Z" />
     <group android:translateX="28.912" android:translateY="26.912" android:scaleX="0.098" android:scaleY="0.098">
         <group android:translateX="67.244" android:translateY="415.000" android:scaleX="0.227143" android:scaleY="-0.227143">
-            <path android:fillColor="#A8452A" android:pathData="M96 56Q96 101 143 118L191 131Q216 140 228.5 154.5Q241 169 241 192V1208Q241 1231 228.5 1245.5Q216 1260 191 1269L143 1282Q96 1299 96 1344Q96 1370 114.0 1385.0Q132 1400 168 1400H744Q929 1400 1080.0 1345.5Q1231 1291 1340.0 1191.0Q1449 1091 1507.5 954.0Q1566 817 1566 652Q1566 463 1477.5 316.0Q1389 169 1226.0 84.5Q1063 0 838 0H168Q132 0 114.0 15.5Q96 31 96 56ZM794 120Q904 120 988.0 177.0Q1072 234 1120.0 353.0Q1168 472 1168 658Q1168 803 1136.0 918.5Q1104 1034 1043.0 1114.5Q982 1195 895.5 1237.5Q809 1280 701 1280H627V220Q627 168 655.5 144.0Q684 120 738 120Z" />
+            <path android:fillColor="#1D3461" android:pathData="M96 56Q96 101 143 118L191 131Q216 140 228.5 154.5Q241 169 241 192V1208Q241 1231 228.5 1245.5Q216 1260 191 1269L143 1282Q96 1299 96 1344Q96 1370 114.0 1385.0Q132 1400 168 1400H744Q929 1400 1080.0 1345.5Q1231 1291 1340.0 1191.0Q1449 1091 1507.5 954.0Q1566 817 1566 652Q1566 463 1477.5 316.0Q1389 169 1226.0 84.5Q1063 0 838 0H168Q132 0 114.0 15.5Q96 31 96 56ZM794 120Q904 120 988.0 177.0Q1072 234 1120.0 353.0Q1168 472 1168 658Q1168 803 1136.0 918.5Q1104 1034 1043.0 1114.5Q982 1195 895.5 1237.5Q809 1280 701 1280H627V220Q627 168 655.5 144.0Q684 120 738 120Z" />
         </group>
         <path android:strokeColor="#F2EADA" android:strokeWidth="19" android:strokeLineCap="round" android:fillColor="#00000000"
             android:pathData="M312,84C232,172 368,238 292,322C246,372 304,396 286,436" />

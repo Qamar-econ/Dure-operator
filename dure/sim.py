@@ -21,7 +21,7 @@ COFFEE = {"villages": ["Letefoho church", "Hatugau school", "Haupu market", "Era
           "first": ["Maria", "Joao", "Ana", "Domingos", "Teresa", "Francisco", "Lucia", "Agostinho", "Rosa", "Mateus",
                     "Noor", "Jacinta", "Armando", "Filomena", "Celestino", "Joana", "Manuel", "Isabel", "Tomas", "Ermelinda"],
           "last": ["da Costa", "Soares", "Pereira", "Ximenes", "Guterres", "Amaral", "Belo", "dos Santos", "Martins", "Fernandes"],
-          "cc": "+670", "buyers": ["Dili Export Co", "Highland Roasters", "Tasi Coffee Trading", "Kafe Uma Exports",
+          "cc": "+670", "buyers": ["Dili Export Co", "Highland Roasters", "Tasi Coffee Trading", "Uma Coffee Exports",
                                        "Lorosae Bean Co", "Maubisse Roastery", "Ermera Green Traders", "Atauro Coffee House",
                                        "Baucau Specialty", "Tais Coffee Imports"], "ref": 2.80}
 SAMPLES = Path(__file__).parent / "ai" / "samples"
@@ -73,7 +73,7 @@ class Simulator:
             self.people.append(Person(pid, phone, "farmer", rng=r, traits={
                 "sells": r.random() < 0.9, "bags": r.choice([2, 3, 4, 6, 8, 10, 12, 20]),
                 "kg": r.choice([25, 30, 40, 50, 50, 60, 75, 100, 120, 150]),     # one to three sacks, as Ermera smallholders sell
-                "grade": r.choices("ABC", [3, 5, 2])[0], "photo": r.random() < 0.6,
+                "grade": r.choices("ABC", [3, 5, 2])[0], "photo": r.random() < 0.85,
                 "dry": r.random() < 0.8, "honest": r.random() < 0.9,
                 "ask": r.choice([None, None, 2.4, 2.6, 2.8, 3.0]),
                 "answers": r.random() < 0.93, "shows_up": r.random() < 0.95, "style": r.randint(0, 6)}))
@@ -156,25 +156,16 @@ class Simulator:
 
     def offer_text(self, p: Person) -> str:
         t = p.traits
-        if "tet" not in self.m.s.languages:      # English-only market: farmers write English
-            kg, ask, g = t["kg"], t["ask"], t["grade"]
-            word = {"A": "very good", "B": "normal", "C": "some bad beans"}[g]
-            return [f"good morning! coffee {kg}kg {word}.. can sell at {ask}?" if ask else f"good morning! coffee {kg}kg {word}",
-                    f"coffee {kg} kilos, minimum {ask}" if ask else f"coffee {kg} kilos, any price",
-                    f"coffee {kg}kg grade {g}" + (f" {ask}" if ask else ""),
-                    f"I want to sell {kg} kilo coffee",
-                    f"I have {kg} kg parchment coffee, {'good' if g == 'A' else 'ok' if g == 'B' else 'some damaged'} quality",
-                    f"coffee {kg}kg {g}" + (f" {ask}" if ask else ""),
-                    f"hello, {kg} kilo of coffee to sell"][t["style"]]
+        # simulated farmers write English (the market's language for now; Tetum can be added with its own texts)
         kg, ask, g = t["kg"], t["ask"], t["grade"]
-        word = {"A": "diak los", "B": "normal", "C": "aat"}[g]
-        return [f"bondia! kafe {kg}kilu {word}.. fan {ask} bele?" if ask else f"bondia! kafe {kg}kilu {word}",
-                f"kafe {kg} kilu, minimu {ask}" if ask else f"kafe {kg} kilu, laimporta folin",
+        word = {"A": "very good", "B": "normal", "C": "some bad beans"}[g]
+        return [f"good morning! coffee {kg}kg {word}.. can sell at {ask}?" if ask else f"good morning! coffee {kg}kg {word}",
+                f"coffee {kg} kilos, minimum {ask}" if ask else f"coffee {kg} kilos, any price",
                 f"coffee {kg}kg grade {g}" + (f" {ask}" if ask else ""),
-                f"Hau hakarak fan kafe {kg} kilu",
+                f"I want to sell {kg} kilo coffee",
                 f"I have {kg} kg parchment coffee, {'good' if g == 'A' else 'ok' if g == 'B' else 'some damaged'} quality",
-                f"kafe {kg}kg {g}" + (f" {ask}" if ask else ""),
-                f"bondia maun, kafe {kg} kilu"][t["style"]]
+                f"coffee {kg}kg {g}" + (f" {ask}" if ask else ""),
+                f"hello, {kg} kilo of coffee to sell"][t["style"]]
 
     def demand_text(self, p: Person) -> str:
         """How a trader actually answers: 'grade A 1200kg up to 3.10, and 600kg of B at 2.80 max'."""
@@ -473,7 +464,11 @@ class Simulator:
         free = [b for b in self.bank if b["file"] not in self.bank_owner]
         pool = mine if mine and r.random() < 0.5 else free or mine
         if not pool:
-            return self.own_photo(p, grade), None
+            data, src = self.own_photo(p, grade)
+            if src is None:
+                return data, None
+            return data, {"kind": src["kind"], "grade": src.get("grade"), "conf": src.get("conf"), "reason": src.get("reason"),
+                          "probs": src.get("probs") or {}, "precomputed": True, "source": src.get("credit")}
         fit = [b for b in pool if b.get("grade") == grade]
         b = r.choice(fit if fit and r.random() < 0.8 else pool)
         self.bank_owner[b["file"]] = p.pid
@@ -487,8 +482,9 @@ class Simulator:
         import io
         from PIL import Image, ImageEnhance
         r = p.rng
-        same = [b["file"] for b in self.bank if b.get("grade") == grade] or [b["file"] for b in self.bank]
-        src = BANK / r.choice(same) if same else SAMPLES / f"sample_{grade}.jpg"
+        same = [b for b in self.bank if b.get("grade") == grade] or list(self.bank)
+        entry = r.choice(same) if same else None
+        src = BANK / entry["file"] if entry else SAMPLES / f"sample_{grade}.jpg"
         im = Image.open(src).convert("RGB")
         w, h = im.size
         zoom = r.uniform(0.55, 0.8)                     # keep 55-80% of the frame: the beans fill the picture
@@ -497,7 +493,7 @@ class Simulator:
         im = im.crop((dx, dy, dx + cw, dy + ch))
         im = ImageEnhance.Brightness(im).enhance(r.uniform(0.92, 1.08))
         buf = io.BytesIO(); im.save(buf, "JPEG", quality=r.randint(80, 92))
-        return buf.getvalue()
+        return buf.getvalue(), entry
 
     def schedule_pickup(self, p: Person) -> None:
         t, r = p.traits, p.rng
