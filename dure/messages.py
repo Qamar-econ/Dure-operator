@@ -10,8 +10,8 @@ from __future__ import annotations
 EN = {
     # Written for a person, not a system: no lot codes, the facts a farmer cares about (grade, kg, price, when and
     # where), one clear thing to do, and a friendly tone. {lot} is "your 40 kg of grade B coffee" (Market.tr).
-    "open": "Good morning! A new Dure pool is open until {close}.{ref}\nHave coffee to sell? Just tell me in your own words, e.g. '{example}'.",
-    "open_ref": "\nLast week's reference price: about {p}/kg.",
+    "open": "Good morning! A new Dure pool is open until {close}.{ref}\n\nHave coffee to sell? Just tell me, e.g. '{example}'.",
+    "open_ref": "\n\nLast week's price: about {p}/kg.",
     "welcome": "Welcome to Dure, {name}!\n\nWhen you have {crop} to sell, just text me how much, e.g. '{example}'.\n\nAsk me anything about prices, pickup or payment.",
     "register": "Welcome to Dure! To join, reply with your name and village, e.g. 'REG Ana Belo, Hatugau'.",
     "help": "Dure sells your coffee together with your neighbours', so buyers compete for it.\n\nTo sell, just tell me how much, e.g. '{example}'.\n\nYou can also ask me about prices, the weather, pickup or payment.",
@@ -37,7 +37,7 @@ EN = {
     "any_price": "Any price is fine",
     "saved_next": "Thank you! {Lot} is in next week's pool.\n(This week's has closed.)\n\nI'll text you when buyers bid.",
     "saved": "Thank you! {Lot} is in this week's pool{others}.\n\nBuyers bid {bid}.\nI'll text you the best price.",
-    "saved_photo": "\n\nPlease send a photo of your beans, spread out on a tarp in daylight. Buyers get a first look at the grade.",
+    "saved_photo": "\n\nPlease send a photo of your green beans:\n- close up, beans filling the picture\n- in daylight\nBuyers get a first look at the grade.",
     "no_price_waiting": "There's no price waiting for your answer right now.",
     "auto_yes": "Good news: {lot} sold at {p}/kg.\nThat's at or above your minimum of {ask}: about {est} in total.\n\nYour pickup code: {pin}\nShow it to the driver.\n\nChanged your mind? Reply NO by {t}.",
     "vote_yes": "Sold! {Lot} at {p}/kg.\n\nYour pickup code: {pin}\nShow it to the driver.\n\nI'll text you the pickup time.",
@@ -58,10 +58,10 @@ EN = {
     "other_language": "Sorry, Dure reads Tetum and English. Try e.g. '{example}'.",
     "english_only": "Sorry, I can only read English for now. Please write in English, e.g. '{example}'.",
     "photo_graded": "Thanks for the photo! It looks like grade {g} ({conf}% sure).\n\nThat's a first look for buyers. A person checks every sack at pickup, and that decides the pay.",
-    "photo_retake": "I couldn't read this photo ({why}).\n\nCould you send another? Daylight, close up, beans spread out.",
-    "photo_roasted": "These beans look roasted. Dure buys unroasted parchment coffee - could you send a photo of those beans?",
+    "photo_retake": "I couldn't read this photo ({why}).\n\nCould you send another?\n- green beans only\n- close up, beans filling the picture\n- in daylight",
+    "photo_roasted": "These beans look roasted. Dure buys unroasted coffee.\n\nCould you send a close-up of your green beans?",
     "photo_kept": "Thanks for the photo! It's saved with your coffee.\n\nA person checks every sack at pickup, and that decides the pay.",
-    "photo_ask": "One more thing: please send a photo of the beans you're selling.\n\nSpread them out on a tarp, in daylight, close up. Buyers bid with more trust when they can see the coffee.",
+    "photo_ask": "One more thing: please send a photo of the green beans you're selling.\n- close up, beans filling the picture\n- in daylight\n\nBuyers trust what they can see.",
     "photo_no_lot": "Thanks for the photo!\n\nFirst tell me how much coffee you're selling, e.g. '{example}'. Then send the photo again.",
     "followup": "I'm sorry about {what}.\n\nI've passed your message to the Dure officer, who will call you by tomorrow. You don't need to send it again.",
     "which_lot": "Which coffee do you mean?\n{options}\nReply with the number.",

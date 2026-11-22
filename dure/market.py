@@ -369,9 +369,9 @@ class Market:
             from .pricing import estimate
             est = estimate(self).get("grades", {})
             if all(g in est for g in GRADES):
-                ranges = ("\nDure's estimate for this week, per kg: " + ", ".join(
-                    f"grade {g} {money(est[g]['low'])}-{money(est[g]['high'])}" for g in GRADES) +
-                          ". The auction sets the real price.")
+                ranges = ("\n\nThis week's guide price per kg:\n" + "\n".join(
+                    f"Grade {g}: {money(est[g]['low'])}-{money(est[g]['high'])}" for g in GRADES) +
+                          "\nThe auction sets the real price.")
         except Exception:
             ranges = ""
         from .planning import grows
@@ -1026,7 +1026,7 @@ class Market:
         self.set_convo(ph, {"ask": "confirm", "offer": {k: v for k, v in offer.items() if k != "topic"}})
         tip = self.talk.suggestion(p, offer) if self.s.coffee else ""
         self.send(ph, self.tr(p, "check", kg=f"{kg:,.0f}", bags=f"{bags} bag{'' if bags == 1 else 's'}" if self.lang_of(p) == "en"
-                              else f"saku {bags}", extra=extra, price=price, pickup=pickup, tip=(tip + "\n") if tip else ""))
+                              else f"saku {bags}", extra=extra, price=price, pickup=pickup, tip=(tip + "\n\n") if tip else ""))
         if offer.get("topic") and self.s.coffee:          # "200 kg - will it rain on Thursday?": answer that too
             self.send(ph, self.talk.answer(p, offer["topic"], state.get("_text", ""), f"{p['id']}:{state.get('_text', '')}"))
 

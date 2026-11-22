@@ -510,14 +510,19 @@ class Simulator:
         return (BANK / b["file"]).read_bytes(), res
 
     def own_photo(self, p: Person, grade: str) -> bytes:
-        """Each virtual farmer's own picture: the sample for the grade, cropped and lit a little differently."""
+        """Each virtual farmer's own picture once the bank is used up: a close-up of green beans of that grade from the
+        bank, cropped closer (as a farmer holding the phone near the beans would) and lit a little differently."""
         import io
         from PIL import Image, ImageEnhance
-        im = Image.open(SAMPLES / f"sample_{grade}.jpg").convert("RGB")
-        w, h = im.size
         r = p.rng
-        dx, dy = int(w * r.uniform(0, 0.08)), int(h * r.uniform(0, 0.08))
-        im = im.crop((dx, dy, w - int(w * r.uniform(0, 0.08)), h - int(h * r.uniform(0, 0.08))))
+        same = [b["file"] for b in self.bank if b.get("grade") == grade] or [b["file"] for b in self.bank]
+        src = BANK / r.choice(same) if same else SAMPLES / f"sample_{grade}.jpg"
+        im = Image.open(src).convert("RGB")
+        w, h = im.size
+        zoom = r.uniform(0.55, 0.8)                     # keep 55-80% of the frame: the beans fill the picture
+        cw, ch = int(w * zoom), int(h * zoom)
+        dx, dy = r.randint(0, w - cw), r.randint(0, h - ch)
+        im = im.crop((dx, dy, dx + cw, dy + ch))
         im = ImageEnhance.Brightness(im).enhance(r.uniform(0.92, 1.08))
         buf = io.BytesIO(); im.save(buf, "JPEG", quality=r.randint(80, 92))
         return buf.getvalue()
