@@ -357,6 +357,21 @@ class Simulator:
                 ok = t["ask"] is None or price >= t["ask"] * 0.97 or r.random() < 0.3
                 self.say(p, r.choice(self.YES_WORDS if ok else self.NO_WORDS), r.randint(45, 240))
                 return
+        # Dure's day-before reminder that a minimum is above this week's range: about half lower it to the middle
+        w0 = m.week()
+        if w0["phase"] == "intake" and m.db.flag(f"min_check:{w0['id']}") and ("min_high", w0["id"]) not in done:
+            mine = [l for l in lots if l["status"] == "offered"]
+            if mine and t["ask"]:
+                done.add(("min_high", w0["id"]))
+                try:
+                    from .pricing import estimate
+                    e = estimate(m).get("grades", {}).get(mine[0]["prelim_grade"])
+                except Exception:
+                    e = None
+                if e and t["ask"] > e["high"] and r.random() < 0.5:
+                    t["ask"] = round((e["low"] + e["high"]) / 2, 2)
+                    self.say(p, r.choice([f"minimum {t['ask']:.2f}", f"ok lower my minimum to {t['ask']:.2f}"]), r.randint(10, 300))
+                    return
         if m.db.val("SELECT COUNT(*) FROM settlements WHERE farmer_id=? AND status='cash_reported'", (p.pid,)) and \
                 ("cash", now.date()) not in done:
             done.add(("cash", now.date()))

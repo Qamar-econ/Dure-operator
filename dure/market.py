@@ -2305,13 +2305,31 @@ class Market:
             gap = awarded - yes_kg
             if gap <= 0:
                 continue
-            cands = [l for l in self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='unsold' ORDER BY risk DESC, id",
+            cands = [l for l in self.db.q("SELECT l.*, p.reputation rep FROM lots l JOIN participants p ON p.id=l.farmer_id "
+                                          "WHERE l.auction_id=? AND l.status='unsold' ORDER BY l.risk DESC, l.id",
                                           (au["id"],)) if self.book_of(l) == book]
+            turns = self.s.guardrails.allocation == "turns"
+            if turns:
+                # second chance, in the same order as the line: first the sacks whose minimum the price met (their turn
+                # just ran out), then those whose minimum was higher than this week's price; within each, the lower
+                # minimum and then the better record; a lot bigger than the gap offers the sacks that fit
+                bp = meta["books"][book]["price"] or 0
+                cands.sort(key=lambda l: (1 if (l["ask_price"] or 0) > bp + 1e-9 else 0, l["ask_price"] or 0, -(l["rep"] or 0), l["id"]))
             for l in cands:
                 if gap <= 0:
                     break
                 if l["kg"] > gap * 1.05:
-                    continue
+                    if not turns or gap < self.s.bag_kg:
+                        continue
+                    keep = int(gap // self.s.bag_kg) * self.s.bag_kg
+                    rest = round(l["kg"] - keep, 3)
+                    code = self.next_lot_code()
+                    self.db.x("INSERT INTO lots(code,week_id,farmer_id,kg,bags,dryness,ask_price,prelim_grade,stated_grade,status,"
+                              "pool,risk,auction_id,unsold_reason,created_at,updated_at) SELECT ?,week_id,farmer_id,?,?,dryness,"
+                              "ask_price,prelim_grade,stated_grade,'unsold',pool,risk,auction_id,unsold_reason,created_at,? "
+                              "FROM lots WHERE id=?", (code, rest, max(1, int(round(rest / self.s.bag_kg))), self.nows(), l["id"]))
+                    self.db.x("UPDATE lots SET kg=?, bags=? WHERE id=?", (keep, max(1, int(round(keep / self.s.bag_kg))), l["id"]))
+                    l = dict(l, kg=keep)
                 price = meta["books"][book]["price"]
                 if book == "blended":
                     price = round(price * meta["weights"][l["prelim_grade"]] / meta["books"][book]["wavg"], 2)
@@ -2501,6 +2519,22 @@ class Market:
                 if not self.db.flag(f"photo_ask:{l['id']}"):
                     self.db.set_flag(f"photo_ask:{l['id']}", True, self.nows())
                     self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "photo_ask"))
+            t_ = self.times(w)
+            if t_["intake_close"] - timedelta(hours=24) <= now < t_["intake_close"] and not self.db.flag(f"min_check:{w['id']}"):
+                # a day before offers close: a farmer whose minimum is above this week's likely range hears it once,
+                # so a minimum set without knowing the market can still be changed (nobody is pushed to change it)
+                self.db.set_flag(f"min_check:{w['id']}", True, self.nows())
+                try:
+                    from .pricing import estimate
+                    est = estimate(self).get("grades", {})
+                except Exception:
+                    est = {}
+                for l in self.db.q("SELECT * FROM lots WHERE week_id=? AND status='offered' AND ask_price IS NOT NULL", (w["id"],)):
+                    e = est.get(l["prelim_grade"])
+                    if e and l["ask_price"] > e["high"]:
+                        self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "min_high", lot=self.talk.describe(l),
+                                                             ask=money(l["ask_price"]), low=money(e["low"]), high=money(e["high"]),
+                                                             close=f"{t_['intake_close']:%a %H:%M}"))
         day = now.strftime("%Y-%m-%d")
         if self.db.flag("retention_day") != day:     # once a day: erase old SMS text (data minimisation)
             cutoff = iso(now - timedelta(days=self.s.security.sms_retention_days))
