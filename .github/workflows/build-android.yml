@@ -56,4 +56,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: apk-${{ matrix.app }}
+          retention-days: 3
           path: ${{ matrix.app }}/*.apk
