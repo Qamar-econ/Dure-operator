@@ -1647,6 +1647,18 @@ class Market:
         """The products buyers bid for (standing-order coffee is already sold)."""
         return {b: k for b, k in self.book_supply(auction_id).items() if not b.startswith("contract-")}
 
+    def shrink_awards(self, auction_id: int, book: str, kg: float) -> None:
+        """Coffee a farmer will not hand over after all (a no-show at pickup): the awards of that pool shrink by its kg,
+        lowest price first, the same rule as when farmers say NO. Invoices already follow the coffee checked."""
+        left = kg
+        for a in self.db.q("SELECT * FROM allocations WHERE auction_id=? AND book=? AND confirmed=1 AND dropped=0 AND kg>0 "
+                           "ORDER BY price, id DESC", (auction_id, book)):
+            if left <= 1e-9:
+                break
+            cut = min(a["kg"], left)
+            left -= cut
+            self.db.x("UPDATE allocations SET kg=? WHERE id=?", (round(a["kg"] - cut, 3), a["id"]))
+
     def book_of(self, l: dict) -> str:
         if l["pool"] in ("grade", "contract"):
             return f"{l['pool']}-{l['prelim_grade']}"

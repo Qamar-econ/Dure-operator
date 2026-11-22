@@ -68,6 +68,17 @@ def _deal_freight(m, auction_id: int) -> float:
     return round(total, 2)
 
 
+def _apportion(total: float, weights: dict) -> dict:
+    """Split an amount in cents by weight so that the parts add up exactly to the rounded total."""
+    w = sum(weights.values()) or 1.0
+    exact = {k: total * v / w * 100 for k, v in weights.items()}
+    cents = {k: int(v + 1e-9) for k, v in exact.items()}
+    short = round(total * 100) - sum(cents.values())
+    for k in sorted(exact, key=lambda k: exact[k] - cents[k], reverse=True)[:max(0, short)]:
+        cents[k] += 1
+    return {k: c / 100 for k, c in cents.items()}
+
+
 def invoices(m, auction_id: int) -> list[dict]:
     """One invoice per buyer for a deal: estimate until the intake check, final after it."""
     db = m.db
@@ -100,10 +111,24 @@ def invoices(m, auction_id: int) -> list[dict]:
             inv["kg"] += a["kg"]
             inv["goods"] += share * (final_val + est_rest) if (final_val or est_rest) else a["kg"] * a["price"]
             inv["final"] = inv["final"] and all_checked and bool(final_val)
+    # round each buyer's goods to the cent so that together they are exactly the deal's goods value (largest
+    # remainder): rounded one by one they could fall a cent short of what the farmers are paid out of escrow
+    if out:
+        exact = {bid: inv["goods"] for bid, inv in out.items()}
+        target = round(sum(exact.values()) * 100)
+        cents = {bid: int(v * 100 + 1e-9) for bid, v in exact.items()}
+        short = target - sum(cents.values())
+        for bid in sorted(exact, key=lambda k: exact[k] * 100 - cents[k], reverse=True)[:max(0, short)]:
+            cents[bid] += 1
+        for bid, inv in out.items():
+            inv["goods_exact"] = cents[bid] / 100
+        fr = _apportion(freight, {bid: inv["kg"] for bid, inv in out.items()})
+        for bid, inv in out.items():
+            inv["freight_exact"] = fr[bid]
     res = []
     for bid, inv in out.items():
-        inv["goods"] = round(inv["goods"], 2)
-        inv["freight"] = round(freight * inv["kg"] / total_kg, 2)
+        inv["goods"] = inv.pop("goods_exact", round(inv["goods"], 2))
+        inv["freight"] = inv.pop("freight_exact", round(freight * inv["kg"] / total_kg, 2))
         inv["fee"] = round(inv["goods"] * b.service_fee_rate, 2)
         inv["total"] = round(inv["goods"] + inv["freight"] + inv["fee"], 2)
         inv["deposit"] = round(inv["goods"] * m.s.guardrails.deposit_rate, 2)

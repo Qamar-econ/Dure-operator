@@ -241,7 +241,9 @@ def handle_driver(m, p: dict, it) -> None:
         l = m.lot(f["lot"])
         if l and l["status"] == "yes":
             m.db.x("UPDATE lots SET status='no', updated_at=? WHERE id=?", (m.nows(), l["id"]))
+            m.shrink_awards(l["auction_id"], m.book_of(l), l["kg"])   # the buyer's award follows the coffee there is
             m.rep(l["farmer_id"], "no_show", -10, l["code"])
+            m.send_to(l["farmer_id"], m.tr(l["farmer_id"], "missed_pickup", lot=m.talk.describe(l)))
             who = (m.participant(l["farmer_id"]) or {}).get("name", "the farmer")
             m.alert(f"{who} was not at the pickup point ({l['code']}). Counted as a no-show after saying yes.")
             m.send(ph, "Noted, that farmer was not there. Go on to the next stop.")
