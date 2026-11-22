@@ -2119,6 +2119,66 @@ class Market:
             self.rep(a["buyer_id"], "no_confirm", -10, self.auction_label(au))
         self.price_lots(au)
 
+    def _take_turns(self, au, book, lots, bp, weights, sold, gname):
+        """Who sells when farmers offered more than buyers took ("turns" allocation): every sack of every farmer whose
+        minimum the pool price meets stands in one line. Everyone's first sack comes before anyone's second; within a
+        turn the lower minimum goes first ("any price" counts as the pool's floor), then the better record, then a
+        weekly draw. A lot that is only partly reached is split: the sacks reached are sold, the rest stays unsold."""
+        import random
+        res = json.loads(self.db.val("SELECT reserve FROM weeks WHERE id=?", (au["week_id"],)) or "{}")
+        floor = self.book_reserve(au["id"], book, res) or 0.0
+        draw = random.Random(f"{au['id']}:{book}")
+        luck = {}
+        why, sacks = {}, []
+        bag = self.s.bag_kg
+        turn_of: dict = {}                              # sacks each farmer already has in the line (across lots)
+        for l in sorted(lots, key=lambda x: x["id"]):
+            est = bp * (weights[l["prelim_grade"]] / (weights.get("B") or 1) if book == "blended" else 1)
+            if l["ask_price"] and l["ask_price"] > est + 1e-9:
+                why[l["id"]] = f"The price for {gname} coffee ({money(est)}/kg) was below your minimum of {money(l['ask_price'])}/kg."
+                continue
+            luck.setdefault(l["farmer_id"], draw.random())
+            n = max(1, int(round(l["kg"] / bag)))
+            per = l["kg"] / n
+            done = turn_of.get(l["farmer_id"], 0)
+            turn_of[l["farmer_id"]] = done + n
+            for k in range(n):
+                a = l["ask_price"] or floor
+                band = self.s.guardrails.turn_band
+                if band:
+                    a = round(int((a + 1e-9) / band) * band, 4)  # minimums in the same band count as equal
+                sacks.append(((done + k + 1), a, -(l["rep"] or 0), luck[l["farmer_id"]], l["id"], per))
+        sacks.sort()
+        cap = sold * 1.10
+        got, cum = {}, 0.0
+        for turn, ask, nrep, lk, lid, kg in sacks:
+            if cum + kg > cap + 1e-6:
+                continue
+            got[lid] = got.get(lid, 0.0) + kg
+            cum += kg
+        chosen = []
+        for l in lots:
+            if l["id"] in why:
+                continue
+            g = round(got.get(l["id"], 0.0), 3)
+            if g <= 0:
+                why[l["id"]] = (f"Buyers took {sold:,.0f} kg of {gname} coffee and the pool had more. Everyone sells one sack "
+                                f"per turn; your turn did not come this week.")
+                continue
+            if g < l["kg"] - 1e-6:                      # partly reached: the rest becomes its own unsold lot
+                rest = round(l["kg"] - g, 3)
+                code = self.next_lot_code()
+                self.db.x("INSERT INTO lots(code,week_id,farmer_id,kg,bags,dryness,ask_price,prelim_grade,stated_grade,status,"
+                          "pool,risk,auction_id,unsold_reason,created_at,updated_at) "
+                          "SELECT ?,week_id,farmer_id,?,?,dryness,ask_price,prelim_grade,stated_grade,'unsold',pool,risk,auction_id,?,"
+                          "created_at,? FROM lots WHERE id=?",
+                          (code, rest, max(1, int(round(rest / bag))),
+                           f"Buyers took part of your coffee; {rest:,.0f} kg was left when the turns ran out.", self.nows(), l["id"]))
+                self.db.x("UPDATE lots SET kg=?, bags=? WHERE id=?", (g, max(1, int(round(g / bag))), l["id"]))
+                self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "partly_sold", sold=f"{g:,.0f}", rest=f"{rest:,.0f}"))
+            chosen.append(l)
+        return chosen, why
+
     def price_lots(self, au: dict) -> None:
         """Turn confirmed awards into per-lot prices and ask each farmer YES or NO."""
         result = json.loads(au["result"])
@@ -2158,7 +2218,16 @@ class Market:
             cum, chosen, why = 0.0, [], {}
             cap = sold * 1.10                                   # within the buyers' ±10% delivery tolerance
             gname = {"blended": "mixed-grade"}.get(book, f"grade {book[-1]}" if book.startswith("grade-") else book)
-            for l in lots:
+            turns = self.s.guardrails.allocation == "turns"
+            if turns and allocs:
+                chosen, why = self._take_turns(au, book, lots, bp, weights, sold, gname)
+                lots = self.db.q("SELECT l.*, p.reputation rep FROM lots l JOIN participants p ON p.id=l.farmer_id "
+                                 "WHERE l.auction_id=? AND l.status='in_auction' ORDER BY l.id", (au["id"],))
+                lots = [l for l in lots if self.book_of(l) == book]
+                ids = {c["id"] for c in chosen}
+                chosen = [l for l in lots if l["id"] in ids]
+                cum = sum(l["kg"] for l in chosen)
+            for l in ([] if turns and allocs else lots):
                 if allocs and cum + l["kg"] <= cap:
                     chosen.append(l); cum += l["kg"]
                 elif not allocs:
@@ -2178,13 +2247,13 @@ class Market:
                     if book == "blended":
                         p = round(p * weights[l["prelim_grade"]] / wavg, 2)
                     est = p * l["kg"]
-                    if l["ask_price"] and p >= l["ask_price"]:
+                    if (l["ask_price"] and p >= l["ask_price"]) or (turns and not l["ask_price"]):
                         # the farmer's minimum is a standing order: met, so it is a YES without another text
                         pin = new_code(4)
                         self.db.x("UPDATE lots SET status='yes', offered_price=?, pickup_code=?, updated_at=? WHERE id=?",
                                   (p, pin, self.nows(), l["id"]))
                         self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "auto_yes", code=l["code"], p=money(p),
-                                                             ask=money(l["ask_price"]), est=money(est), pin=pin,
+                                                             ask=money(l["ask_price"]) if l["ask_price"] else "any price", est=money(est), pin=pin,
                                                              t=f"{vote_close:%a %H:%M}"))
                         continue
                     self.db.x("UPDATE lots SET status='priced', offered_price=?, updated_at=? WHERE id=?",

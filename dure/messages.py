@@ -51,6 +51,7 @@ EN = {
     "rejected": "{Lot} didn't pass the check at pickup ({why}), so it comes back to you.\n\nA sealed sample is kept. To have it re-checked, reply 'I want a re-check'.",
     "inspected": "{Lot} was checked at pickup: {kg} kg, grade {g}.\n\n{p}/kg = {amount} for you.\nPayment follows soon.",
     "cash_reported": "The driver says he paid you {amount} in cash for {lot}.\n\nReply RECEIVED if you got it, or NOT RECEIVED if you didn't.",
+    "partly_sold": "Buyers took {sold} kg of your coffee this week. The other {rest} kg did not sell: everyone sells one sack per turn, and the turns ran out.\n\nThose sacks are yours again. You can offer them in the next pool.",
     "missed_pickup": "The truck came for {lot}, but nobody was there with the coffee, so it was not collected.\n\nIt counts as a missed pickup on your record. If something went wrong, tell me and the Dure officer will call you.",
     "paid": "Paid: {amount} for {lot}, by {method}.\nThank you for selling with Dure!",
     "suspended": "You can sell with Dure again from {date}.",
