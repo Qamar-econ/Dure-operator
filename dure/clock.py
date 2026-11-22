@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 class Clock:
     """Market time in the market's own time zone, whatever the laptop's clock is set to."""
 
-    def __init__(self, tz: str = "Africa/Lusaka"):
+    def __init__(self, tz: str = "Asia/Dili"):
         from zoneinfo import ZoneInfo     # Windows needs the tzdata package (in requirements.txt)
         self.tz = ZoneInfo(tz)
 

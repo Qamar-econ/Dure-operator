@@ -18,7 +18,7 @@ Useful options and environment variables:
 | `--no-window` | use the web browser instead of the app window |
 | `--data-dir <dir>` | keep databases and settings somewhere else (one folder per test run) |
 | `--port <n>` | default 8710 |
-| `--profile coffee-tl\|soy-zm` | crop profile for a new market |
+| `--profile coffee-tl` | crop profile for a new market (coffee only for now) |
 | `DURE_NO_SMALL_AI=1` | do not load the 3B model (fast tests and runs) |
 | `DURE_SMALL_AI_MODE=all\|unsure` | let the Small AI read every message, or only unsure ones |
 

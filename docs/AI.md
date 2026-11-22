@@ -56,7 +56,7 @@ previous pack for rollback.
 
 ## Training
 
-`tools/make_reader_data.py` and `tools/finetune_reader.py` build and train the reader data;
+`tools/train/` builds the training data and trains the readers;
 `.github/workflows/train-reader.yml`, `convert-reader.yml` and `eval-reader.yml` train, convert to
 GGUF and evaluate on GitHub runners or Kaggle. Fine-tuning the 3B needs a GPU (Kaggle T4); GitHub's
 free runners have too little memory.

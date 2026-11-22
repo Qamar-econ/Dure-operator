@@ -16,12 +16,6 @@ from .clock import SimClock, parse
 from .config import Settings
 from .sms.gateway import SimGateway
 
-SOY = {"villages": ["Chikanta School", "Batoka Junction", "Mbabala Market", "Muzoka Clinic", "Kalomo Road Store",
-                    "Siachitema Church", "Mapanza Mission", "Kanchomba Turnoff"],
-       "first": ["Mary", "Joseph", "Grace", "Peter", "Ruth", "Moses", "Agnes", "John", "Esther", "Paul", "Loveness",
-                 "Daniel", "Precious", "Mwila", "Chipo", "Bwalya", "Mutinta", "Hamoonga", "Choolwe", "Lubono"],
-       "last": ["Banda", "Phiri", "Mwanza", "Hamweemba", "Mudenda", "Siachoono", "Moonga", "Hachonda", "Simwami", "Haamoonga"],
-       "cc": "+260", "buyers": ["Processor A", "Processor B", "Processor C", "Processor D"], "ref": 9.0}
 COFFEE = {"villages": ["Letefoho church", "Hatugau school", "Haupu market", "Eraulo kiosk", "Catrai Leten chapel",
                        "Lauana junction", "Goulolo school", "Ducurai market"],
           "first": ["Maria", "Joao", "Ana", "Domingos", "Teresa", "Francisco", "Lucia", "Agostinho", "Rosa", "Mateus",
@@ -59,8 +53,7 @@ class Simulator:
         self.clock = SimClock(start)
         self.gw = SimGateway()
         settings = settings or Settings()
-        self.coffee = settings.coffee
-        P = COFFEE if self.coffee else SOY
+        P = COFFEE                          # Dure trades coffee only for now; a new crop adds its own table here
         self.rt: Runtime = build(settings, db_path, self.clock, self.gw)
         self.m = self.rt.market
         self.rt.weather = True              # Ermera's climate drives the simulated forecast (dure/weather.py)
@@ -69,8 +62,7 @@ class Simulator:
         self.held: set[int] = set()          # people a human is playing on the Dure Test Phone: no automatic replies
         self.events: list[str] = []
         self.rt.db.x("INSERT INTO market_prices(date,source,price,note) VALUES(?,?,?,?)",
-                     (start.strftime("%Y-%m-%d"), "Simulated buyer posted price" if self.coffee else
-                      "Simulated processor posted price", self.ref, "sim"))
+                     (start.strftime("%Y-%m-%d"), "Simulated buyer posted price", self.ref, "sim"))
         cc = P["cc"]
         for i in range(farmers):
             name = f"{self.rng.choice(P['first'])} {self.rng.choice(P['last'])}"
@@ -83,38 +75,36 @@ class Simulator:
                 "kg": r.choice([25, 30, 40, 50, 50, 60, 75, 100, 120, 150]),     # one to three sacks, as Ermera smallholders sell
                 "grade": r.choices("ABC", [3, 5, 2])[0], "photo": r.random() < 0.6,
                 "dry": r.random() < 0.8, "honest": r.random() < 0.9,
-                "ask": r.choice([None, 8.5, 9.0, 9.5, 10.5]) if not self.coffee else r.choice([None, None, 2.4, 2.6, 2.8, 3.0]),
+                "ask": r.choice([None, None, 2.4, 2.6, 2.8, 3.0]),
                 "answers": r.random() < 0.93, "shows_up": r.random() < 0.95, "style": r.randint(0, 6)}))
         if buyers is None:
-            buyers = 10 if self.coffee else 4       # coffee: ten Dili buyers of a few hundred kg to a tonne each
+            buyers = 10                             # ten Dili buyers of a few hundred kg to a tonne each
         SIZES = [150, 200, 300, 400, 600]  # kg a coffee buyer asks for in a cycle (ten together ask about 3 t)
         for i in range(buyers):
             phone = f"{cc}6{2000000 + i:07d}"
             pid = self.m.add_participant("buyer", P["buyers"][i % len(P["buyers"])], phone)
             r = random.Random(seed * 2000 + i)
             # what each buyer uses, so that together they ask for about the grade mix the farms grow (A, B and C)
-            want = ([{"A": 0.6, "B": 0.4}, {"B": 0.7, "A": 0.3}, {"B": 0.5, "C": 0.5}, {"C": 0.4, "any": 0.6}][i % 4]
-                    if self.coffee else [{"A": 0.7, "B": 0.3}, {"B": 0.8, "any": 0.2}, {"B": 0.5, "C": 0.5}, {"any": 1.0}][i % 4])
+            want = ([{"A": 0.6, "B": 0.4}, {"B": 0.7, "A": 0.3}, {"B": 0.5, "C": 0.5}, {"C": 0.4, "any": 0.6}][i % 4])
             self.people.append(Person(pid, phone, "buyer", rng=r, traits={"pin": self.m.issue_pin(pid),
-                "need": r.choice([8000, 12000, 15000, 20000]) if not self.coffee else r.choice(SIZES),
+                "need": r.choice(SIZES),
                 "want": want, "aggr": r.uniform(0.93, 1.07),
                 "confirms": r.random() < 0.9, "declares": r.random() < 0.9}))
-        if self.coffee:
-            # two buyers hold standing orders (approved by the operator in an earlier season): steady demand for good
-            # records, filled first by farmers with a reputation of 70+ and partly by farmers new to Dure
-            bs = [p for p in self.people if p.role == "buyer"]
-            for b_, (g_, kg_, prem) in zip(bs[:2], [("A", 150, 0.04), ("B", 250, 0.03)]):
-                self.m.db.x("INSERT INTO standing_orders(buyer_id,grade,kg,premium,status,created_at,approved_by) "
-                            "VALUES(?,?,?,?,?,?,?)", (b_.pid, g_, kg_, prem, "active", self.m.nows(), "operator (earlier season)"))
-                # a buyer with a fixed order has the record for it: reputation 70 or more
-                self.m.db.x("UPDATE participants SET reputation=MAX(reputation,72) WHERE id=?", (b_.pid,))
+        # two buyers hold standing orders (approved by the operator in an earlier season): steady demand for good
+        # records, filled first by farmers with a reputation of 70+ and partly by farmers new to Dure
+        bs = [p for p in self.people if p.role == "buyer"]
+        for b_, (g_, kg_, prem) in zip(bs[:2], [("A", 150, 0.04), ("B", 250, 0.03)]):
+            self.m.db.x("INSERT INTO standing_orders(buyer_id,grade,kg,premium,status,created_at,approved_by) "
+                        "VALUES(?,?,?,?,?,?,?)", (b_.pid, g_, kg_, prem, "active", self.m.nows(), "operator (earlier season)"))
+            # a buyer with a fixed order has the record for it: reputation 70 or more
+            self.m.db.x("UPDATE participants SET reputation=MAX(reputation,72) WHERE id=?", (b_.pid,))
         for i in range(drivers):
             phone = f"{cc}5{3000000 + i:07d}"
-            cap = self.rng.choice([10000, 15000, 20000]) if not self.coffee else [3000, 5000, 8000][i % 3]
+            cap = [3000, 5000, 8000][i % 3]
             pid = self.m.add_participant("driver", f"Driver {i + 1}", phone, capacity_kg=cap)
             r = random.Random(seed * 3000 + i)
             self.people.append(Person(pid, phone, "driver", rng=r, traits={"pin": self.m.issue_pin(pid),
-                "rate": r.uniform(0.25, 0.5) if not self.coffee else r.uniform(0.03, 0.07),
+                "rate": r.uniform(0.03, 0.07),
                 "bids": r.random() < 0.8, "accepts": r.random() < 0.9}))
         pid = self.m.add_participant("inspector", "Intake inspector", f"{cc}50000001")
         self.people.append(Person(pid, f"{cc}50000001", "inspector", rng=random.Random(seed)))
@@ -126,15 +116,15 @@ class Simulator:
             self.bank = []
         self.bank_owner: dict[str, int] = {}
         # the driver database: truck, routes, usual rate (two drivers serve every village)
-        trucks = ["3 t pickup", "5 t truck", "8 t truck"] if self.coffee else ["10 t truck", "15 t truck", "20 t truck"]
+        trucks = ["3 t pickup", "5 t truck", "8 t truck"]
         for k, d in enumerate([p for p in self.people if p.role == "driver"]):
             cap = self.m.participant(d.pid)["capacity_kg"]
             routes = [] if k < 2 else sorted(self.rng.sample(P["villages"], 5))
             if k == 1:                       # one big truck serves every village on every day (a full week fits)
-                cap = max(cap, 8000 if self.coffee else 30000)
+                cap = max(cap, 8000)
                 self.rt.db.x("UPDATE participants SET capacity_kg=? WHERE id=?", (cap, d.pid))
             self.rt.db.x("INSERT INTO driver_profiles(driver_id,truck,capacity_kg,routes,rate_per_kg,min_charge,days,base) "
-                         "VALUES(?,?,?,?,?,?,?,?)", (d.pid, "8 t truck" if k == 1 and self.coffee else trucks[k % 3], cap, json.dumps(routes),
+                         "VALUES(?,?,?,?,?,?,?,?)", (d.pid, "8 t truck" if k == 1 else trucks[k % 3], cap, json.dumps(routes),
                                                      round(d.traits["rate"], 3), round(d.traits["rate"] * cap * 0.15, 0),
                                                      json.dumps([3, 4, 5, 6] if k % 2 and k > 1 else []), self.rng.choice(P["villages"])))
         if history_weeks:
@@ -166,7 +156,7 @@ class Simulator:
 
     def offer_text(self, p: Person) -> str:
         t = p.traits
-        if self.coffee and "tet" not in self.m.s.languages:      # English-only market: farmers write English
+        if "tet" not in self.m.s.languages:      # English-only market: farmers write English
             kg, ask, g = t["kg"], t["ask"], t["grade"]
             word = {"A": "very good", "B": "normal", "C": "some bad beans"}[g]
             return [f"good morning! coffee {kg}kg {word}.. can sell at {ask}?" if ask else f"good morning! coffee {kg}kg {word}",
@@ -176,27 +166,15 @@ class Simulator:
                     f"I have {kg} kg parchment coffee, {'good' if g == 'A' else 'ok' if g == 'B' else 'some damaged'} quality",
                     f"coffee {kg}kg {g}" + (f" {ask}" if ask else ""),
                     f"hello, {kg} kilo of coffee to sell"][t["style"]]
-        if self.coffee:
-            kg, ask, g = t["kg"], t["ask"], t["grade"]
-            word = {"A": "diak los", "B": "normal", "C": "aat"}[g]
-            return [f"bondia! kafe {kg}kilu {word}.. fan {ask} bele?" if ask else f"bondia! kafe {kg}kilu {word}",
-                    f"kafe {kg} kilu, minimu {ask}" if ask else f"kafe {kg} kilu, laimporta folin",
-                    f"coffee {kg}kg grade {g}" + (f" {ask}" if ask else ""),
-                    f"Hau hakarak fan kafe {kg} kilu",
-                    f"I have {kg} kg parchment coffee, {'good' if g == 'A' else 'ok' if g == 'B' else 'some damaged'} quality",
-                    f"kafe {kg}kg {g}" + (f" {ask}" if ask else ""),
-                    f"bondia maun, kafe {kg} kilu"][t["style"]]
-        bags, ask = t["bags"], t["ask"]
-        dry = "dry" if t["dry"] or not t["honest"] else "still drying"
-        kg = bags * 50
-        price = f" K{ask}" if ask else ""
-        return [f"I have {bags} bags soya {dry}{price}",
-                f"hi i want to sell {kg}kg soybean, {dry}, {('want ' + str(ask) + ' per kg') if ask else 'best price'}",
-                f"SELL {bags} bags {dry}{price}",
-                f"{kg} kg soya beans {dry}{(' asking K' + str(ask)) if ask else ''}",
-                f"soybeans {bags} bags{price}",
-                "Good morning, the soya harvest is ready, can Dure buy it?",
-                f"Muli shani. My beans are {dry} now and I would like to sell them through Dure"][t["style"]]
+        kg, ask, g = t["kg"], t["ask"], t["grade"]
+        word = {"A": "diak los", "B": "normal", "C": "aat"}[g]
+        return [f"bondia! kafe {kg}kilu {word}.. fan {ask} bele?" if ask else f"bondia! kafe {kg}kilu {word}",
+                f"kafe {kg} kilu, minimu {ask}" if ask else f"kafe {kg} kilu, laimporta folin",
+                f"coffee {kg}kg grade {g}" + (f" {ask}" if ask else ""),
+                f"Hau hakarak fan kafe {kg} kilu",
+                f"I have {kg} kg parchment coffee, {'good' if g == 'A' else 'ok' if g == 'B' else 'some damaged'} quality",
+                f"kafe {kg}kg {g}" + (f" {ask}" if ask else ""),
+                f"bondia maun, kafe {kg} kilu"][t["style"]]
 
     def demand_text(self, p: Person) -> str:
         """How a trader actually answers: 'grade A 1200kg up to 3.10, and 600kg of B at 2.80 max'."""
@@ -207,7 +185,7 @@ class Simulator:
         for g, share in t["want"].items():
             kg = max(100, int(round(need * share / 100) * 100))
             price = round(self.ref * mult[g] * t["aggr"] * r.uniform(1.0, 1.06), 2)
-            unit = f"{kg}kg" if self.coffee else f"{kg / 1000:g}t"
+            unit = f"{kg}kg"
             name = "any grade" if g == "any" else f"grade {g}"
             parts.append(r.choice([f"{name} {unit} up to {price}", f"{unit} of {name}, max {price}", f"{name} {unit} {price}"]))
         lead = r.choice(["", "hi, ", "this week ", "we need "])
@@ -267,7 +245,7 @@ class Simulator:
                     continue
                 done.add(key)
                 g = book.split("-")[1] if book.startswith("grade-") else "BLEND"
-                M = {"A": 1.12, "B": 1.0, "C": 0.76} if self.coffee else {"A": 1.04, "B": 0.99, "C": 0.93}
+                M = {"A": 1.12, "B": 1.0, "C": 0.76}
                 if g == "BLEND":         # a trader values a mixed lot by what is in it (Dure's text says), less a sorting discount
                     mix = m.blend_mix(au["id"]) or {"B": 1.0}
                     mult = 0.97 * sum(M.get(k, 1.0) * v for k, v in mix.items())
@@ -368,7 +346,7 @@ class Simulator:
         if st.get("choices"):
             self.say(p, "1", r.randint(1, 20)); return
         if ask == "kg":
-            self.say(p, f"{t['kg']} kg" if self.coffee else f"{t['bags']} bags", r.randint(1, 30)); return
+            self.say(p, f"{t['kg']} kg", r.randint(1, 30)); return
         if ask == "pickup":
             self.say(p, m.participant(p.pid)["pickup_point"] or "Letefoho church", r.randint(1, 30)); return
         if ask == "confirm":
@@ -413,7 +391,7 @@ class Simulator:
             close = m.times(w)["intake_close"]
             room = max(30, int((close - now).total_seconds() // 60) - 120)
             if r.random() < 0.85:     # offers trickle in over the window: a few at once, most over the next day or two
-                self.say(p, self.offer_text(p), int(r.triangular(30, room, 30 + 0.35 * (room - 30))) if self.coffee else r.randint(20, room))
+                self.say(p, self.offer_text(p), int(r.triangular(30, room, 30 + 0.35 * (room - 30))))
             return
         # now and then, a question (most about their own coffee), small talk, or a complaint
         per_step = self.step_minutes / (24 * 60)
@@ -479,19 +457,13 @@ class Simulator:
         """The real quality of a farmer's new lot (what the intake check will find), and maybe a photo of it."""
         t, r, now = p.traits, p.rng, self.clock.now()
         code = l["code"]
-        if self.coffee:
-            g = t["grade"]
-            self.truth[code] = {"moist": r.uniform(10.5, 11.4) if g != "C" else r.uniform(11.6, 12.4),
-                                "fm": r.uniform(0.1, 0.45) if g == "A" else r.uniform(0.5, 1.4),
-                                "splits": {"A": r.uniform(1, 5), "B": r.uniform(7, 22), "C": r.uniform(25, 80)}[g],
-                                "shows": t["shows_up"], "pid": p.pid}
-            if t["photo"] and (self.m.grader or self.bank):
-                p.plans.append((now + timedelta(minutes=r.randint(2, 60)), "photo", g))
-        else:
-            real_dry = t["dry"]
-            self.truth[code] = {"moist": r.uniform(10.5, 12.0) if real_dry else r.uniform(13.2, 15.0),
-                                "fm": r.uniform(0.3, 1.2) if t["honest"] else r.uniform(1.5, 3.5),
-                                "splits": r.uniform(4, 12), "shows": t["shows_up"], "pid": p.pid}
+        g = t["grade"]
+        self.truth[code] = {"moist": r.uniform(10.5, 11.4) if g != "C" else r.uniform(11.6, 12.4),
+                            "fm": r.uniform(0.1, 0.45) if g == "A" else r.uniform(0.5, 1.4),
+                            "splits": {"A": r.uniform(1, 5), "B": r.uniform(7, 22), "C": r.uniform(25, 80)}[g],
+                            "shows": t["shows_up"], "pid": p.pid}
+        if t["photo"] and (self.m.grader or self.bank):
+            p.plans.append((now + timedelta(minutes=r.randint(2, 60)), "photo", g))
 
     def bank_photo(self, p: Person, grade: str) -> tuple[bytes, dict | None]:
         """A real photo for this farmer from the bank, with the grade the photo grader gave it beforehand. Each photo
@@ -614,7 +586,7 @@ class Simulator:
             for inv in ledger.invoices(self.m, au["id"]):
                 if inv["balance"] <= 0.01:
                     continue
-                late = self.coffee and random.Random(f"{self.seed}:{au['id']}:{inv['buyer_id']}").random() < self.LATE_PAYER
+                late = random.Random(f"{self.seed}:{au['id']}:{inv['buyer_id']}").random() < self.LATE_PAYER
                 if late and db.flag(f"reminded:{au['id']}:{inv['buyer_id']}"):
                     chance = 0.5                                  # the reminder works
                 elif late:
@@ -622,7 +594,7 @@ class Simulator:
                                     (json.dumps({"auction_id": au["id"], "buyer_id": inv["buyer_id"]}, sort_keys=True),))
                     chance = 0.05 if credit else 0.01        # pays in the end, but late, unless reminded
                 else:
-                    chance = 0.6 if self.coffee else 0.25
+                    chance = 0.6
                 if self.rng.random() < chance:
                     ledger.record_receipt(self.m, au["id"], inv["buyer_id"], inv["balance"], "bank transfer (simulated)")
 

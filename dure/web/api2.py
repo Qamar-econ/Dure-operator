@@ -532,18 +532,17 @@ def register(app, ctx: dict) -> None:
         runtimes = [rt] + [r for r in (getattr(hub, "rts", {}) or {}).values() if r is not None and r is not rt]
         for r in runtimes:
             cm, g = load_coffee_models(r.settings)
-            sa = load_small_ai(r.settings) if r.settings.coffee else None
+            sa = load_small_ai(r.settings)
             with r.lock:
                 r.market.reader.coffee_model, r.market.grader = cm, g
-                if r.settings.coffee:
-                    r.market.small_ai = sa
+                r.market.small_ai = sa
                 if cm:
                     r.reader_llm = cm.llm
 
     @app.get("/api/packs")
     def packs_(s=Depends(session)):
         user_models.mkdir(parents=True, exist_ok=True)
-        act = coffee_model_paths(rt.settings) if rt.settings.coffee else {}
+        act = coffee_model_paths(rt.settings)
         sa = getattr(m, "small_ai", None)
         active = {k: {"pack": v["pack"], "file": _P(v["path"]).name if v["path"] else None} for k, v in act.items()}
         active["small_ai"] = {"file": _P(sa.model_path).name if sa is not None and getattr(sa, "model_path", "") else None}

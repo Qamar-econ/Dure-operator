@@ -47,22 +47,16 @@ PRESETS = {
                         "tender_close": (2, "22:00"), "pickup": (3, "00:00")}},
 }
 
-# Crops a market can trade. Only the market's own crop runs today; the rest show where Dure is going.
+# Crops a market can trade. Dure runs coffee only for now; a new crop is added here (and as a profile in
+# config.PROFILES) when it is ready.
 CROPS = [
     {"id": "coffee", "name": "Coffee", "season": (5, 10), "note": "Arabica parchment, Ermera highlands"},
-    {"id": "cocoa", "name": "Cocoa", "season": (4, 9), "note": "coming later"},
-    {"id": "vanilla", "name": "Vanilla", "season": (6, 9), "note": "coming later"},
-    {"id": "candlenut", "name": "Candlenut", "season": (3, 8), "note": "coming later"},
-    {"id": "cloves", "name": "Cloves", "season": (7, 10), "note": "coming later"},
-    {"id": "rice", "name": "Rice", "season": (3, 6), "note": "coming later"},
-    {"id": "maize", "name": "Maize", "season": (2, 5), "note": "coming later"},
-    {"id": "soybean", "name": "Soybean", "season": (4, 7), "note": "coming later"},
 ]
 MAX_REPEAT = 12
 
 
 def market_crop(m) -> str:
-    return "soybean" if not m.s.coffee else "coffee"
+    return m.s.crop if any(c["id"] == m.s.crop for c in CROPS) else "coffee"
 
 
 def crops(m) -> list[dict]:

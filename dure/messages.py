@@ -65,7 +65,7 @@ EN = {
     "photo_no_lot": "Thanks for the photo!\n\nFirst tell me how much coffee you're selling, e.g. '{example}'. Then send the photo again.",
     "followup": "I'm sorry about {what}.\n\nI've passed your message to the Dure officer, who will call you by tomorrow. You don't need to send it again.",
     "which_lot": "Which coffee do you mean?\n{options}\nReply with the number.",
-    "updated": "Done. {Lot} now: {kg} kg{ask}.",
+    "updated": "Done. Your coffee on offer is now {kg} kg{ask}.",
     "no_change": "{Lot} can't be changed any more: it's already with the buyers.",
     "q_price": "Price this week: about {p}/kg.",
     "q_price_none": "This week's price is not in yet. I'll text you.",
@@ -141,7 +141,7 @@ TET = {
 }
 
 WHY_TET = {"too dark": "nakukun liu", "too blurry": "la moos", "no coffee beans recognised": "la haree kafé"}
-CROP_TET = {"coffee": "kafé", "soybean": "soya"}
+CROP_TET = {"coffee": "kafé"}           # a new crop adds its Tetum name here
 TEXTS = {"en": EN, "tet": TET}
 
 

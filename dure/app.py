@@ -169,18 +169,16 @@ def build(settings: Settings, db_path: str | Path, clock: Clock, gateway: Gatewa
     ai = settings.ai
     sec = settings.security
     coffee_model = grader = None
-    if settings.coffee:
-        coffee_model, grader = load_coffee_models(settings)
+    coffee_model, grader = load_coffee_models(settings)
     reader_llm = (coffee_model.llm if coffee_model else
                   LocalLLM(ai.reader_model, n_ctx=1024, n_threads=ai.n_threads, max_tokens=160,
                            expected_sha256=sec.reader_model_sha256))
     brain_llm = LocalLLM(ai.brain_model, n_ctx=4096, n_threads=ai.n_threads, max_tokens=400,
                          expected_sha256=sec.brain_model_sha256)
-    market = Market(db, settings, clock, gateway, Reader(None if settings.coffee else reader_llm, ai.reader_min_confidence,
+    market = Market(db, settings, clock, gateway, Reader(None, ai.reader_min_confidence,
                                                          coffee_model=coffee_model, crop=settings.crop))
     market.grader = grader
-    if settings.coffee:
-        market.small_ai = load_small_ai(settings)
+    market.small_ai = load_small_ai(settings)
     market.photo_dir = Path(db_path).parent / "photos"
     op = Operator(market, Brain(brain_llm))
     return Runtime(settings, db, clock, gateway, market, op, reader_llm, brain_llm)

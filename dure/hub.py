@@ -55,7 +55,7 @@ class Hub:
         def run():
             try:
                 sim = self._make_sim(report)
-                if sim.rt.settings.coffee and getattr(sim.rt.market, "small_ai", None) is None:
+                if getattr(sim.rt.market, "small_ai", None) is None:
                     # a model pack installed while the simulation was being prepared (it takes minutes) is picked up here
                     from .app import load_small_ai
                     sim.rt.market.small_ai = load_small_ai(sim.rt.settings)

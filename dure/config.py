@@ -168,11 +168,18 @@ class Settings:
     # Dure Test Phone (simulation only): {"serial": "...", "token": "..."}; it reaches Dure through `adb reverse`
     testphone: dict = field(default_factory=dict)
 
+    def __post_init__(self):
+        # Settings() is a complete market of its profile (grades, guardrails, network too), not only its currency
+        if self.profile in PROFILES:
+            self._apply(PROFILES[self.profile])
+
     @classmethod
     def for_profile(cls, name: str) -> "Settings":
         """New settings for a crop profile (PROFILES)."""
-        prof = PROFILES[name]
-        s = cls(profile=name)
+        return cls(profile=name)
+
+    def _apply(self, prof: dict) -> None:
+        s = self
         for k, v in prof.items():
             if k == "grades":
                 for g, lim in v.items():
@@ -182,7 +189,6 @@ class Settings:
                     setattr(getattr(s, k), g, val)
             else:
                 setattr(s, k, v if not isinstance(v, (dict, list)) else json.loads(json.dumps(v)))
-        return s
 
     @property
     def coffee(self) -> bool:

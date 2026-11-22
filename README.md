@@ -7,7 +7,7 @@ only the decisions that need a person (money, prices, penalties, disputes).
 
 This repository is the **prototype operator**: the Windows program, the two Android phone apps and
 the tools that train and package its AI. The default market is arabica coffee in Ermera,
-Timor-Leste (`coffee-tl`); the original Zambian soybean market is kept as `soy-zm`.
+Timor-Leste (`coffee-tl`), priced in US dollars. Other crops can be added later as profiles.
 
 > Status: prototype for the World Bank Small AI for Development hackathon (2026). It has run in
 > simulation only. Read [docs/ROADMAP.md](docs/ROADMAP.md) for what a pilot still needs.

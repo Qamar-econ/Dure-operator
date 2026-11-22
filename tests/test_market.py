@@ -12,7 +12,6 @@ from dure.config import Settings
 from dure.guardrails import check
 from dure.sim import Simulator
 from dure.sms.gateway import SimGateway
-from legacy_profile import soy
 
 MON = datetime(2026, 11, 9, 5, 0)
 
@@ -30,10 +29,10 @@ class FakeLLM:
         return self.reply(user) if callable(self.reply) else self.reply
 
 
-def small_market(settings=None, ref=9.0):
+def small_market(settings=None, ref=2.80):
     clock = SimClock(MON)
     gw = SimGateway()
-    rt = build(settings or soy(), ":memory:", clock, gw)
+    rt = build(settings or Settings(), ":memory:", clock, gw)
     rt.db.x("INSERT INTO market_prices(date,source,price) VALUES('2026-11-09','test',?)", (ref,))
     return rt, clock, gw
 
@@ -53,7 +52,7 @@ def advance_to(rt, clock, t, step=15):
 # ---------------------------------------------------------------- full week
 @pytest.mark.parametrize("seed", [7, 11, 23])
 def test_full_week_closes_and_balances(seed):
-    s = Simulator(settings=soy(), seed=seed)
+    s = Simulator(seed=seed)
     s.run_week()
     db = s.rt.db
     assert db.one("SELECT phase FROM weeks")["phase"] == "closed"
@@ -66,7 +65,7 @@ def test_full_week_closes_and_balances(seed):
 
 
 def test_blended_settlement_preserves_the_clearing_total():
-    s = Simulator(settings=soy(), seed=7)
+    s = Simulator(seed=7)
     s.run_until(datetime(2026, 11, 12, 15, 0))     # Thu after clearing and confirmation
     db = s.rt.db
     au = db.one("SELECT * FROM auctions WHERE kind='main'")
@@ -91,14 +90,14 @@ def test_blended_settlement_preserves_the_clearing_total():
 
 def test_sms_fit_one_joined_message():
     """Texts go out whole (the relay joins up to 4 SMS parts), never as '1/2' fragments."""
-    s = Simulator(settings=soy(), seed=11)
+    s = Simulator(seed=11)
     s.run_week()
     out = [m["text"] for m in s.rt.db.q("SELECT text FROM messages WHERE direction='out'")]
     assert all(len(t) <= 600 for t in out) and not any(t[:4] in ("1/2 ", "2/2 ") for t in out)
 
 
 def test_pickup_list_is_anonymous():
-    s = Simulator(settings=soy(), seed=7)
+    s = Simulator(seed=7)
     s.run_week()
     db = s.rt.db
     drv = {p["phone"] for p in db.q("SELECT phone FROM participants WHERE role='driver'")}
@@ -117,13 +116,13 @@ def test_offer_is_only_saved_after_ok():
     rt, clock, gw = small_market()
     rt.market.add_participant("farmer", "Mary Banda", "+2609710001", "Chikanta School")
     clock.advance(90); rt.step()
-    reply = say(rt, gw, "+2609710001", "I have 6 bags soya dry K9.5")
-    assert reply.split('\n\n')[1].startswith('300 kg of soybean') and "Pickup at Chikanta School" in reply
+    reply = say(rt, gw, "+2609710001", "I have 6 bags of coffee, minimum $2.90")
+    assert reply.split('\n\n')[1].startswith('300 kg of coffee') and "Pickup at Chikanta School" in reply
     assert rt.db.val("SELECT COUNT(*) FROM lots") == 0
     reply = say(rt, gw, "+2609710001", "OK")
     assert "in this week's pool" in reply
     l = rt.db.one("SELECT * FROM lots")
-    assert (l["kg"], l["bags"], l["dryness"], l["ask_price"]) == (300, 6, "dry", 9.5)
+    assert (l["kg"], l["bags"], l["ask_price"]) == (300, 6, 2.9)
 
 
 def test_missing_quantity_and_pickup_are_asked_for():
@@ -131,14 +130,14 @@ def test_missing_quantity_and_pickup_are_asked_for():
     clock.advance(90); rt.step()
     assert "REG" in say(rt, gw, "+2609710009", "hello")
     assert "registered" in say(rt, gw, "+2609710009", "REG Peter Phiri, Mbabala")
-    assert "waiting for the Dure officer" in say(rt, gw, "+2609710009", "sell soya")   # SMS sign-ups are checked first
+    assert "waiting for the Dure officer" in say(rt, gw, "+2609710009", "sell coffee")   # SMS sign-ups are checked first
     p = rt.market.by_phone("+2609710009")
     rt.market.verify_farmer(p["id"]); clock.advance(3); rt.step()
     assert p["farmer_code"] in " ".join(gw.inbox_of["+2609710009"][-2:])
-    assert "How much" in say(rt, gw, "+2609710009", "sell soya")
-    assert say(rt, gw, "+2609710009", "4 bags").split('\n\n')[1].startswith('200 kg of soybean')   # pickup came from registration
+    assert "How much" in say(rt, gw, "+2609710009", "sell coffee")
+    assert say(rt, gw, "+2609710009", "4 bags").split('\n\n')[1].startswith('200 kg of coffee')   # pickup came from registration
     rt.market.add_participant("farmer", "No Place", "+2609710008")
-    say(rt, gw, "+2609710008", "300kg dry")
+    say(rt, gw, "+2609710008", "300 kg coffee")
     assert "Where should the truck" in gw.inbox_of["+2609710008"][-1]
     assert "Pickup at Batoka Junction" in say(rt, gw, "+2609710008", "Batoka Junction")
 
@@ -150,7 +149,7 @@ def test_selling_code_from_another_phone():
     code = rt.market.participant(pid)["farmer_code"]
     reply = say(rt, gw, "+2609710099", f"{code.replace('-', '')} 4 bags dry")
     assert "Replies go to the farmer's own phone" in reply            # the borrowed phone learns nothing
-    assert gw.inbox_of["+2609710021"][-1].split('\n\n')[1].startswith('200 kg of soybean')   # the owner confirms on their phone
+    assert gw.inbox_of["+2609710021"][-1].split('\n\n')[1].startswith('200 kg of coffee')   # the owner confirms on their phone
     assert rt.db.val("SELECT COUNT(*) FROM participants WHERE phone='+2609710099'") == 0
 
 
@@ -168,10 +167,11 @@ def test_edit_and_cancel():
     rt, clock, gw = small_market()
     rt.market.add_participant("farmer", "A", "+2609710001", "X")
     clock.advance(90); rt.step()
-    say(rt, gw, "+2609710001", "200 kg still drying"); say(rt, gw, "+2609710001", "OK")
+    say(rt, gw, "+2609710001", "200 kg coffee grade C"); say(rt, gw, "+2609710001", "OK")
     assert rt.db.one("SELECT prelim_grade FROM lots")["prelim_grade"] == "C"
-    assert "updated" in say(rt, gw, "+2609710001", "EDIT S-0001 dry")
-    assert rt.db.one("SELECT dryness, prelim_grade FROM lots")["dryness"] == "dry"
+    assert "is now 250 kg" in say(rt, gw, "+2609710001", "EDIT S-0001 250kg")
+    assert rt.db.val("SELECT COUNT(*) FROM lots") == 1             # a change, never a second offer
+    assert rt.db.one("SELECT kg FROM lots")["kg"] == 250
     assert "out of the pool" in say(rt, gw, "+2609710001", "CANCEL S-0001")
 
 
@@ -194,7 +194,7 @@ def test_suspended_farmer_cannot_sell():
 
 # ---------------------------------------------------------------- operator judgement
 def test_low_volume_is_postponed_only_with_approval_and_rolls_over():
-    s = Simulator(settings=soy(), seed=3, farmers=4, buyers=3)
+    s = Simulator(seed=3, farmers=4, buyers=3)
     s.run_until(datetime(2026, 11, 11, 18, 30), operator=False)
     db = s.rt.db
     ap = db.one("SELECT * FROM approvals WHERE action='postpone_week'")
@@ -210,7 +210,7 @@ def test_low_volume_is_postponed_only_with_approval_and_rolls_over():
 
 
 def test_rejected_postpone_opens_the_auction_instead():
-    s = Simulator(settings=soy(), seed=3, farmers=4, buyers=3)
+    s = Simulator(seed=3, farmers=4, buyers=3)
     s.run_until(datetime(2026, 11, 11, 18, 30), operator=False)
     ap = s.rt.db.one("SELECT * FROM approvals WHERE action='postpone_week'")
     s.rt.operator.resolve(ap["id"], False)
@@ -221,7 +221,7 @@ def test_rejected_postpone_opens_the_auction_instead():
 def test_bids_far_below_the_opening_price_never_reach_farmers():
     """Buyers bidding far under the fair price are refused at the opening price; if a product still clears under its
     reserve, a person decides. Either way no farmer is offered a low price."""
-    s = Simulator(settings=soy(), seed=7, reference_price=12.0)   # buyers bid around 9, fair price ~12
+    s = Simulator(seed=7, reference_price=12.0)   # buyers bid around 9, fair price ~12
     s.ref = 9.0
     s.run_until(datetime(2026, 11, 12, 14, 30), operator=False)
     db = s.rt.db
@@ -242,7 +242,7 @@ def test_rain_triggers_storage_advice_and_express_auction():
     for i in range(3):
         m.add_participant("farmer", f"F{i}", f"+26097200{i:02d}", "Mbabala Market")
     clock.advance(90); rt.step()
-    say(rt, gw, "+2609620001", "DEMAND 5000 9.5", "buy")
+    say(rt, gw, "+2609620001", "DEMAND 5000 3.00", "buy")
     for i in range(3):
         say(rt, gw, f"+26097200{i:02d}", "10 bags still drying"); say(rt, gw, f"+26097200{i:02d}", "OK")
     rt.db.set_flag("rain_forecast", True, m.nows())
@@ -258,7 +258,7 @@ def test_rain_triggers_storage_advice_and_express_auction():
 
 
 def test_buyer_who_does_not_confirm_is_replaced():
-    s = Simulator(settings=soy(), seed=11)
+    s = Simulator(seed=11)
     s.run_until(datetime(2026, 11, 12, 17, 0))
     db = s.rt.db
     dropped = db.q("SELECT * FROM allocations WHERE dropped=1 AND confirmed=0")
@@ -289,7 +289,7 @@ def test_buyer_conditions_but_no_blocking():
 
 # ---------------------------------------------------------------- trucks
 def test_truck_retender_then_alert_when_nobody_bids():
-    s = Simulator(settings=soy(), seed=7, drivers=2, rescue_trucks=False)   # nobody phones a driver: the alert stays
+    s = Simulator(seed=7, drivers=2, rescue_trucks=False)   # nobody phones a driver: the alert stays
     s.m.s.trucks.auto_book = False                # this test is about the open SMS tender
     for p in s.people:
         if p.role == "driver":
@@ -302,7 +302,7 @@ def test_truck_retender_then_alert_when_nobody_bids():
 
 
 def test_driver_who_does_not_accept_is_replaced():
-    s = Simulator(settings=soy(), seed=7, drivers=4)
+    s = Simulator(seed=7, drivers=4)
     s.m.s.trucks.auto_book = False                # this test is about the open SMS tender
     for p in s.people:
         if p.role == "driver":
@@ -329,7 +329,7 @@ def test_guardrails_block_bad_proposals():
 
 
 def test_brain_in_shadow_mode_only_logs():
-    st = soy(); st.ai.brain_mode = "shadow"
+    st = Settings(); st.ai.brain_mode = "shadow"
     rt, clock, gw = small_market(st)
     rt.operator.brain = Brain(FakeLLM({"proposals": [{"action": "early_auction", "reason": "test"}]}))
     clock.advance(90); rt.step()
@@ -340,7 +340,7 @@ def test_brain_in_shadow_mode_only_logs():
 
 
 def test_a_language_model_never_acts_even_if_settings_ask_for_it():
-    st = soy(); st.ai.brain_mode = "active"; st.ai.brain_actions_enabled = ["send_storage_advice", "early_auction"]
+    st = Settings(); st.ai.brain_mode = "active"; st.ai.brain_actions_enabled = ["send_storage_advice", "early_auction"]
     rt, clock, gw = small_market(st)
     m = rt.market
     m.add_participant("farmer", "A", "+2609710001", "X")
@@ -357,24 +357,27 @@ def test_a_language_model_never_acts_even_if_settings_ask_for_it():
 
 
 def test_guardrails_hold_market_rules_for_any_proposer():
-    s = Simulator(settings=soy(), seed=3, farmers=4, buyers=3)
+    s = Simulator(seed=3, farmers=4, buyers=3)
     s.run_until(datetime(2026, 11, 11, 18, 30), operator=False)
     m = s.rt.market
     # thin market: opening the auction is not automatic, a person decides
     assert check(m, "open_main_auction", {}).level == "approve"
-    s2 = Simulator(settings=soy(), seed=7)
+    s2 = Simulator(seed=7)
     s2.run_until(datetime(2026, 11, 11, 17, 45), operator=False)
     s2.clock.advance(30); s2.m.tick()
     assert check(s2.m, "postpone_week", {}).level == "blocked"   # healthy market: no postponing
     assert check(s2.m, "express_auction", {"lots": ["S-0001"]}).level == "blocked"
 
 
-def test_reader_model_cannot_invent_numbers():
-    llm = FakeLLM({"intent": "sell", "kg": 900, "price": 12, "bags": 4, "dryness": "dry", "confidence": 0.95})
-    r = Reader(llm)
-    it = r.read("selling my beans, they are dry, the ones near the road", "farmer")
-    assert it.parser == "model"
-    assert "kg" not in it.fields and "price" not in it.fields and "bags" not in it.fields
+def test_small_ai_cannot_invent_numbers():
+    """The Small AI may say what a message means; a number it returns is kept only if the message states it."""
+    from types import SimpleNamespace
+    from dure.ai.understand import Understander
+    sa = SimpleNamespace(available=True, model_path="dure-reader-v4-3b-q4_k_m.gguf",
+                         complete=lambda prompt, max_tokens=48: '{"act": "offer", "kg": 900, "ask": 3.5, "bags": 4}')
+    out = Understander(sa).read("selling my coffee, it is dry, the sacks near the road")
+    assert out["act"] == "offer"
+    assert "kg" not in out and "ask" not in out and "bags" not in out
 
 
 def test_reader_falls_back_to_rules_when_model_unsure():
@@ -387,7 +390,7 @@ def test_rule_reader_commands():
     rr = RuleReader()
     assert rr.read("BID W46 A 9.80 4,000", "buyer").fields == {"auction": "W46", "book": "grade-A", "price": 9.8, "kg": 4000.0}
     assert rr.read("bid t-118 1450", "driver").fields == {"job": "T-118", "price": 1450.0}
-    assert rr.read("Six bags, still drying, K8.5", "farmer").fields == {"bags": 6, "price": 8.5, "dryness": "not_dry"}
+    assert rr.read("Six bags, still drying, $2.85", "farmer").fields == {"bags": 6, "price": 2.85, "dryness": "not_dry"}
 
 
 # ---------------------------------------------------------------- robustness
@@ -403,11 +406,11 @@ def test_send_failures_are_retried_three_times():
 
 def test_restart_recovers_mid_week(tmp_path):
     db = tmp_path / "dure.db"
-    s = Simulator(settings=soy(), seed=7, db_path=str(db))
+    s = Simulator(seed=7, db_path=str(db))
     s.run_until(datetime(2026, 11, 12, 9, 0))
     before = s.rt.db.val("SELECT COUNT(*) FROM bids")
     # a new runtime on the same file picks up exactly where the old one stopped
-    rt2 = build(soy(), str(db), s.clock, s.gw)
+    rt2 = build(Settings(), str(db), s.clock, s.gw)
     s.rt, s.m = rt2, rt2.market
     s.run_week()
     assert rt2.db.val("SELECT COUNT(*) FROM bids") >= before
@@ -415,7 +418,7 @@ def test_restart_recovers_mid_week(tmp_path):
 
 
 def test_dispute_goes_to_a_person():
-    s = Simulator(settings=soy(), seed=7)
+    s = Simulator(seed=7)
     s.run_until(datetime(2026, 11, 13, 23, 0))
     l = s.rt.db.one("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id "
                     "WHERE l.status IN ('inspected','settled') LIMIT 1")
@@ -427,7 +430,7 @@ def test_dispute_goes_to_a_person():
 
 def test_backfill_fills_declined_kg_at_the_same_price_cap():
     """A farmer says NO; an unsold lot in the same book fills the gap at the same price, never higher."""
-    st = soy(); st.guardrails.min_buyers = 1
+    st = Settings(); st.guardrails.min_buyers = 1
     rt, clock, gw = small_market(st)
     m = rt.market
     bid = m.add_participant("buyer", "Processor A", "+260961000001")
@@ -437,14 +440,14 @@ def test_backfill_fills_declined_kg_at_the_same_price_cap():
     for i, ph in enumerate(phones):
         m.add_participant("farmer", f"F{i}", ph, "Mbabala Market", reputation=40)
     clock.advance(90); rt.step()
-    say(rt, gw, "+260961000001", "DEMAND 4000 9", "buy")
+    say(rt, gw, "+260961000001", "DEMAND 4000 3.00", "buy")
     for ph in phones:
         say(rt, gw, ph, "2000 kg dry"); say(rt, gw, ph, "OK")
     advance_to(rt, clock, datetime(2026, 11, 12, 8, 30))           # intake closed, plan reviewed, bidding open
     au = rt.db.one("SELECT * FROM auctions")
     assert len(m.open_supply(au["id"])) == 1                         # one pool: all four lots are the same grade
     book = next(iter(m.open_supply(au["id"])))
-    say(rt, gw, "+260961000001", f"BID {'BLEND' if book == 'blended' else book[-1]} 9.0 4000 #{pin}", "buy")
+    say(rt, gw, "+260961000001", f"BID {'BLEND' if book == 'blended' else book[-1]} 3.00 4000 #{pin}", "buy")
     advance_to(rt, clock, datetime(2026, 11, 12, 14, 15))          # cleared
     say(rt, gw, "+260961000001", f"CONFIRM #{pin}", "buy")
     advance_to(rt, clock, datetime(2026, 11, 12, 15, 30))          # priced, vote open
@@ -468,7 +471,7 @@ def test_backfill_fills_declined_kg_at_the_same_price_cap():
 
 
 def test_express_lots_are_picked_up_the_next_day():
-    st = soy(); st.guardrails.min_buyers = 1
+    st = Settings(); st.guardrails.min_buyers = 1
     rt, clock, gw = small_market(st)
     m = rt.market
     bid = m.add_participant("buyer", "P", "+260961000001"); pin = m.issue_pin(bid)
@@ -476,7 +479,7 @@ def test_express_lots_are_picked_up_the_next_day():
     for i in range(3):
         m.add_participant("farmer", f"F{i}", f"+26097400{i:04d}", "Mbabala Market")
     clock.advance(90); rt.step()
-    say(rt, gw, "+260961000001", "DEMAND 3000 9", "buy")
+    say(rt, gw, "+260961000001", "DEMAND 3000 2.90", "buy")
     for i in range(3):
         say(rt, gw, f"+26097400{i:04d}", "10 bags still drying"); say(rt, gw, f"+26097400{i:04d}", "OK")
     rt.db.set_flag("rain_forecast", True, m.nows())
@@ -487,7 +490,7 @@ def test_express_lots_are_picked_up_the_next_day():
     au = rt.db.one("SELECT * FROM auctions WHERE kind='express'")
     assert au
     book = next(iter(m.open_supply(au["id"])))
-    say(rt, gw, "+260961000001", f"BID {'BLEND' if book == 'blended' else book[-1]} 9 1500 #{pin}", "buy")
+    say(rt, gw, "+260961000001", f"BID {'BLEND' if book == 'blended' else book[-1]} 2.90 1500 #{pin}", "buy")
     from dure.clock import parse as p_
     advance_to(rt, clock, p_(au["round2_close"]) + timedelta(minutes=15))     # cleared
     say(rt, gw, "+260961000001", f"CONFIRM #{pin}", "buy")
@@ -504,7 +507,7 @@ def test_express_lots_are_picked_up_the_next_day():
 def test_late_start_and_offers_after_close_roll_to_next_week():
     clock = SimClock(datetime(2026, 11, 14, 10, 0))      # a Saturday
     gw = SimGateway()
-    rt = build(soy(), ":memory:", clock, gw)
+    rt = build(Settings(), ":memory:", clock, gw)
     rt.market.add_participant("farmer", "F", "+260971000001", "X")
     rt.step()
     assert rt.db.one("SELECT phase FROM weeks")["phase"] == "closed"
@@ -517,7 +520,7 @@ def test_late_start_and_offers_after_close_roll_to_next_week():
 
 
 def test_dispute_retest_corrects_pay_and_reverses_penalty():
-    s = Simulator(settings=soy(), seed=7)
+    s = Simulator(seed=7)
     while s.clock.now() < datetime(2026, 11, 13, 23, 0):           # no operator, except to book the truck if over budget
         s.step(15, operator=False)
         for a in s.rt.db.q("SELECT id FROM approvals WHERE status='pending' AND action='award_truck_over_cap'"):
@@ -525,7 +528,7 @@ def test_dispute_retest_corrects_pay_and_reverses_penalty():
         s.rescue_failed_trucks()
     db, m = s.rt.db, s.m
     l = db.one("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.status='inspected' "
-               "AND l.dryness='dry' LIMIT 1")
+               "LIMIT 1")
     # suppose intake measured it wet and a penalty was applied
     m.apply_quality_penalty(l["code"])
     assert m.participant(l["farmer_id"])["strikes"] == 1
@@ -547,7 +550,7 @@ def test_briefing_is_text_only_and_sees_no_sms():
     def reply(user):
         seen["facts"] = user
         return {"summary": "Week W46 is in intake. Lots are coming in."}
-    s = Simulator(settings=soy(), seed=7)
+    s = Simulator(seed=7)
     s.run_until(datetime(2026, 11, 10, 9, 0))
     before = s.rt.db.val("SELECT COUNT(*) FROM decisions")
     text = s.rt.operator.write_briefing(FakeLLM(reply))
@@ -562,7 +565,7 @@ def test_briefing_is_text_only_and_sees_no_sms():
 
 
 def test_trucks_are_booked_from_the_driver_database():
-    s = Simulator(settings=soy(), seed=7, drivers=4)
+    s = Simulator(seed=7, drivers=4)
     s.run_until(datetime(2026, 11, 13, 7, 0))
     db = s.rt.db
     jobs = db.q("SELECT * FROM truck_jobs")
@@ -587,7 +590,7 @@ def test_escrow_never_goes_negative():
     """Payouts and fees come only from money buyers paid in, even when the operator lets pickups go ahead on credit."""
     from dure.sim import Simulator
     from dure import ledger
-    s = Simulator(settings=soy(), seed=7, db_path=":memory:")
+    s = Simulator(seed=7, db_path=":memory:")
     for _ in range(4 * 24 * 6):
         s.step(15, operator=False)
         for a in s.rt.db.q("SELECT id FROM approvals WHERE status='pending'"):
@@ -707,7 +710,7 @@ def test_a_loosely_read_withdrawal_is_confirmed_first():
 def test_a_buyer_not_prepaid_alert_clears_once_the_buyer_pays():
     """The question 'allow on credit or drop?' goes away by itself when the money arrives."""
     from dure import ledger
-    s = Simulator(settings=soy(), seed=7)
+    s = Simulator(seed=7)
     s.run_week()
     m, db = s.m, s.rt.db
     au = db.one("SELECT * FROM auctions WHERE status='done' ORDER BY id DESC LIMIT 1")

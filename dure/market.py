@@ -520,14 +520,8 @@ class Market:
         return f"S-{n:04d}"
 
     def prelim_grade(self, farmer: dict, dryness: str, stated: str | None = None) -> str:
-        if self.s.coffee:
-            # Coffee: the farmer's own word until a photo is graded; the intake check decides the pay.
-            return stated if stated in GRADES else "B"
-        if dryness == "not_dry":
-            return "C"
-        if farmer["reputation"] >= self.s.guardrails.premium_reputation and dryness == "dry":
-            return "A"
-        return "B"
+        # the farmer's own word until a photo is graded; the intake check decides the pay
+        return stated if stated in GRADES else "B"
 
     def create_lot(self, farmer: dict, w: dict, f: dict) -> dict:
         kg = f.get("kg") or (f.get("bags", 0) * self.s.bag_kg)
@@ -593,7 +587,7 @@ class Market:
         """A photo a farmer sent (MMS): it is graded for their newest lot on offer. In the simulation the bank's
         photos carry the grade the same grader worked out for them beforehand (precomputed)."""
         p = self.by_phone(phone)
-        if not p or p["role"] != "farmer" or channel != self.s.sell_channel or not self.s.coffee:
+        if not p or p["role"] != "farmer" or channel != self.s.sell_channel:
             return
         mid = self.db.x("INSERT INTO messages(direction,channel,phone,text,status,created_at) VALUES('in',?,?,?,?,?)",
                         (channel, phone, "[photo of the beans]", "handled", self.nows()))
@@ -674,7 +668,7 @@ class Market:
             expect = {"kg": "kg", "confirm": "confirm"}.get(state.get("ask"))
             if not expect and self.db.val("SELECT COUNT(*) FROM lots WHERE farmer_id=? AND status='priced'", (p["id"],)):
                 expect = "vote"
-        if p and role == "farmer" and self.s.coffee and state.get("ask") != "pickup":
+        if p and role == "farmer" and state.get("ask") != "pickup":
             it = self.understand(p, text, state, expect)
         elif p and role == "farmer" and state.get("ask") == "pickup" and first not in COMMANDS:
             it = Intent("sell", {"pickup": text.strip()[:40]})
@@ -764,6 +758,8 @@ class Market:
         mcode = re.search(r"\bs-?(\d{3,5})\b", low)
         if mcode:
             code = f"S-{int(mcode.group(1)):04d}"
+            if re.search(r"\b(dispute|re-?check|re-?test|wrong grade|not fair|unfair)\b", low):
+                return Intent("dispute", {"lot": code, "note": text[:200]}, 1.0, "rules")
             if re.search(r"\b(cancel|withdraw|remove|delete|take\b.{0,20}\bout|pull\b.{0,12}\bout)\b", low) and "?" not in low:
                 return Intent("cancel", {"lot": code}, 1.0, "rules")
             pm = re.search(r"(?:\$\s*)?\b(\d{1,2}\.\d{1,2})\b", low)
@@ -776,8 +772,21 @@ class Market:
         f = {k: u[k] for k in ("kg", "bags", "grade", "any") if u.get(k) is not None}
         if u.get("ask") is not None:
             f["price"] = u["ask"]
+        if act in ("offer", "change"):
+            # dryness, read by rules from the farmer's own words (it feeds the quality-risk score and storage advice)
+            if re.search(r"\b(still drying|not (yet )?dry|wet|damp|drying)\b|\bbokon\b|\bseidauk maran\b", low):
+                f["dryness"] = "not_dry"                    # Tetum: bokon = wet, seidauk maran = not dry yet
+            elif re.search(r"\b(dry|dried)\b|\bmaran\b", low):
+                f["dryness"] = "dry"
         conf = 0.9
-        if act == "offer":
+        own = None
+        if mcode:
+            own = self.db.one("SELECT code FROM lots WHERE code=? AND farmer_id=? AND status='offered'",
+                              (f"S-{int(mcode.group(1)):04d}", p["id"]))
+        if act == "offer" and own:
+            # "S-0001 250kg" / "EDIT S-0001 250kg" names coffee already on offer: a change to it, never a second offer
+            it = Intent("edit", dict(f, lot=own["code"]), conf)
+        elif act == "offer":
             it = Intent("sell", dict(f, topic=u.get("topic")) if u.get("topic") else f, conf)
         elif act == "change":
             it = Intent("edit", f, conf)
@@ -924,8 +933,11 @@ class Market:
         if i == "dispute":
             code = it.fields.get("lot")
             l = self.lot(code) if code else None
-            if not l or l["farmer_id"] != p["id"]:
-                return self._complaint(p, "grade", it.fields.get("note", ""))
+            if not l or l["farmer_id"] != p["id"] or l["status"] not in ("inspected", "settled", "rejected"):
+                return self._complaint(p, "grade", it.fields.get("note", ""))   # nothing checked yet to dispute
+            if self.db.val("SELECT 1 FROM disputes WHERE lot_id=? AND status<>'resolved'", (l["id"],)):
+                self.send(ph, f"Your disagreement about {self.talk.describe(l)} is already recorded. I'll text you the re-test result.")
+                return                                                            # one open dispute per lot
             did = self.db.x("INSERT INTO disputes(lot_id,status,note,created_at) VALUES(?,?,?,?)",
                             (l["id"], "open", it.fields.get("note", ""), self.nows()))
             self.operator.request_approval("resolve_dispute", {"dispute_id": did, "lot": code},
@@ -1017,17 +1029,14 @@ class Market:
         offer["pickup"] = pickup
         kg = offer.get("kg") or offer["bags"] * self.s.bag_kg
         bags = offer.get("bags") or max(1, round(kg / self.s.bag_kg))
-        if self.s.coffee:
-            extra = self.tr(p, "check_grade", g=offer["grade"]) if offer.get("grade") else ""
-        else:
-            extra = self.tr(p, "check_dry", dry={"dry": "dry", "not_dry": "not dry"}.get(offer.get("dryness"), "dryness not given"))
+        extra = self.tr(p, "check_grade", g=offer["grade"]) if offer.get("grade") else ""
         price = (self.tr(p, "asking", p=money(offer["price"])) if offer.get("price")
                  else self.tr(p, "any_price") if offer.get("any") else self.tr(p, "no_min"))
         self.set_convo(ph, {"ask": "confirm", "offer": {k: v for k, v in offer.items() if k != "topic"}})
-        tip = self.talk.suggestion(p, offer) if self.s.coffee else ""
+        tip = self.talk.suggestion(p, offer)
         self.send(ph, self.tr(p, "check", kg=f"{kg:,.0f}", bags=f"{bags} bag{'' if bags == 1 else 's'}" if self.lang_of(p) == "en"
                               else f"saku {bags}", extra=extra, price=price, pickup=pickup, tip=(tip + "\n\n") if tip else ""))
-        if offer.get("topic") and self.s.coffee:          # "200 kg - will it rain on Thursday?": answer that too
+        if offer.get("topic"):          # "200 kg - will it rain on Thursday?": answer that too
             self.send(ph, self.talk.answer(p, offer["topic"], state.get("_text", ""), f"{p['id']}:{state.get('_text', '')}"))
 
     def _edit(self, p, it: Intent) -> None:
@@ -1046,12 +1055,8 @@ class Market:
         grade = l.get("photo_grade") or self.prelim_grade(p, dry, f.get("grade") or l.get("stated_grade"))
         self.db.x("UPDATE lots SET kg=?, bags=?, dryness=?, ask_price=?, prelim_grade=?, advice_sent=0, updated_at=? "
                   "WHERE id=?", (kg, bags, dry, price, grade, self.nows(), l["id"]))
-        if self.s.coffee:
-            self.send(p["phone"], self.tr(p, "updated", code=l["code"], kg=f"{kg:,.0f}",
-                                          ask=f", minimum {money(price)}/kg" if price else ", any price"))
-        else:
-            self.send(p["phone"], f"{l['code']} updated: {kg:,.0f} kg, {dry.replace('_', ' ')}"
-                                  + (f", asking {money(price)}/kg." if price else "."))
+        self.send(p["phone"], self.tr(p, "updated", code=l["code"], kg=f"{kg:,.0f}",
+                                      ask=f", minimum {money(price)}/kg" if price else ", any price"))
 
     def _confirm_offer(self, p, state: dict) -> None:
         w = self.week()
@@ -1068,7 +1073,7 @@ class Market:
                                       others=f", with {others:,.0f} kg from your neighbours so far" if others else
                                       " - you're the first this week",
                                       bid=when(self, self.times(w)["bidding_open"]))
-                  + (self.tr(p, "saved_photo") if self.s.coffee and not l.get("photo_grade") and not l.get("photo_file") else ""))
+                  + (self.tr(p, "saved_photo") if not l.get("photo_grade") and not l.get("photo_file") else ""))
 
     def _vote_open(self, l: dict) -> datetime | None:
         """The vote close time if this lot's vote is still open, else None."""
@@ -1242,9 +1247,9 @@ class Market:
         if ans:
             self.send(ph, ans)
             return
-        rp = self.reference_price() or (2.85 if self.s.coffee else 9.0)
+        rp = self.reference_price() or 2.85
         self.send(ph, f"Sorry, I didn't catch that. To bid, send your price and PIN, e.g. '{rp:.2f} #PIN'. To tell me what "
-                      f"you need this week: 'grade A, {'1 tonne' if self.s.coffee else '10 tonnes'}, up to {rp * 1.08:.2f}'. "
+                      f"you need this week: 'grade A, 1 tonne, up to {rp * 1.08:.2f}'. "
                       f"Or ask me where the market stands.")
 
     def buyer_status(self, p) -> str:
@@ -1288,7 +1293,7 @@ class Market:
         if re.search(r"\b(discount|cheaper|negotiat|special price|better price|deal for me)\b", low):
             return ("Prices are set in the auction and are the same for every buyer of a product: there are no private "
                     "discounts. Send one sealed bid with what the coffee is worth to you; if you win, you pay the price you bid.")
-        if re.search(r"\b(what do you have|how much (coffee|soy\w*)|supply|on offer|in the pool|coming this week|available)\b", low):
+        if re.search(r"\b(what do you have|how much coffee|supply|on offer|in the pool|coming this week|available)\b", low):
             pt = self.pool_totals(w["id"])
             tot = sum(v["kg"] for v in pt.values())
             if w["phase"] not in ("intake", "pre") or not tot:
@@ -1359,7 +1364,7 @@ class Market:
         return {r["g"]: {"kg": r["kg"], "buyers": r["n"], "top_price": r["top"]} for r in rows}
 
     def demand_survey(self, w: dict, reminder: bool = False) -> None:
-        ex = "grade A, 2 tonnes, up to 2.90" if self.s.coffee else "grade A, 20 tonnes, up to 9.50"
+        ex = "grade A, 2 tonnes, up to 2.90"
         answered = {r["buyer_id"] for r in self.db.q("SELECT DISTINCT buyer_id FROM demand WHERE week_id=?", (w["id"],))}
         from .planning import grows
         for b in self.db.q("SELECT * FROM participants WHERE role='buyer' AND active=1"):
@@ -2409,7 +2414,7 @@ class Market:
         if w["phase"] == "intake" and now >= remind_at and not self.db.flag(f"survey_reminder:{w['id']}"):
             self.db.set_flag(f"survey_reminder:{w['id']}", True, self.nows())
             self.demand_survey(w, reminder=True)
-        if self.s.coffee and w["phase"] == "intake":
+        if w["phase"] == "intake":
             for l in self.db.q("SELECT * FROM lots WHERE week_id=? AND status='offered' AND photo_file IS NULL "
                                "AND photo_grade IS NULL AND created_at<=?", (w["id"], iso(now - timedelta(hours=2)))):
                 if not self.db.flag(f"photo_ask:{l['id']}"):
