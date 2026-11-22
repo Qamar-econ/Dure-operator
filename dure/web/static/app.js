@@ -1604,11 +1604,24 @@ async function PAGES_money() {
       { h: "Ref", f: r => r.ref || "" }, { h: "By", f: r => r.by_user || "Dure" }], m.ledger, { max: 520, click: r => r.auction_id && go("deals", r.auction_id) })));
 }
 // ------------------------------------------------------------------ Settings
-const SET_TABS = [["prices", "Price formula"], ["ai", "AI"], ["network", "Network"], ["phones", "Phones"], ["accounts", "Accounts"], ["safety", "Backup & audit"]];
+// Two tabs: General holds what an operator uses week to week; Advanced holds what is set once or by an expert.
+const SET_TABS = [["general", "General"], ["advanced", "Advanced"]];
+const SET_OLD = { phones: "general", accounts: "general", safety: "general", prices: "advanced", ai: "advanced", network: "advanced" };
 async function PAGES_settings(args) {
-  const tab = SET_TABS.find(t => t[0] === args[0]) ? args[0] : "prices";
-  const body = await { prices: setPrices, ai: setAI, network: setNetwork, phones: setPhones, accounts: setAccounts, safety: setSafety }[tab]();
-  return el("div", { class: "page" }, el("div", { class: "seg" }, SET_TABS.map(([k, l]) => el("button", { "aria-pressed": String(k === tab), onclick: () => go("settings", k) }, l))), body);
+  const tab = SET_OLD[args[0]] || (SET_TABS.find(t => t[0] === args[0]) ? args[0] : "general");
+  const sec = (title, sub, body) => el("section", { class: "setsec" }, el("h2", {}, title), sub ? el("p", { class: "small muted" }, sub) : null, body);
+  const body = tab === "general" ? [
+    sec("Phones", ST.mode === "sim" ? "" : "The two SMS phones of the market.", await setPhones()),
+    sec("Accounts and appearance", "", await setAccounts()),
+    sec("Backup and records", "", await setBackup()),
+  ] : [
+    el("div", { class: "alert info" }, "These settings change how Dure reads SMS and sets prices. Change them only if you know why; every change is recorded in the audit log."),
+    sec("Price formula", "How the fair price is worked out.", await setPrices()),
+    sec("AI models", "", await setAI()),
+    sec("Internet", "Off by default. Dure works without it.", await setNetwork()),
+    sec("Audit log", "Who changed what.", await setAudit()),
+  ];
+  return el("div", { class: "page" }, el("div", { class: "seg" }, SET_TABS.map(([k, l]) => el("button", { "aria-pressed": String(k === tab), onclick: () => go("settings", k) }, l))), ...body);
 }
 async function setPrices() { return pricesStudio(); }
 async function setAI() {
@@ -1703,7 +1716,9 @@ async function setPhones() {
       el("li", {}, "Press Connect test phone. Dure installs the app if the phone does not have it, and pairs it."),
       el("li", {}, "On the phone, choose who you are and text Dure.")),
     el("button", { class: "primary", onclick: () => act(() => api("/api/testphone/pair", {}), "Test phone connected") }, tp.paired ? "Connect again" : "Connect test phone")) : null;
-  return el("div", { class: "grid2" }, testPanel, ...["sell", "buy"].map(ch => panel(ch === "sell" ? "Farmers' phone (sell number)" : "Buyers' and drivers' phone (buy number)", "",
+  if (ST.mode === "sim") return el("div", { class: "grid2" }, testPanel,      // relay phones belong to the live market
+    panel("SMS phones", "live market only", el("p", { class: "small muted" }, "The simulation texts its virtual farmers, buyers and drivers itself. The two relay phones are paired in the live market.")));
+  return el("div", { class: "grid2" }, ...["sell", "buy"].map(ch => panel(ch === "sell" ? "Farmers' phone (sell number)" : "Buyers' and drivers' phone (buy number)", "",
     el("p", {}, (ph[ch] || {}).connected ? tag("connected", "good") : tag(ST.mode === "sim" ? "simulated" : "not connected", ST.mode === "sim" ? "" : "bad")),
     el("ol", { class: "small" }, el("li", {}, "Install the Dure Relay app on the phone and open it once."), el("li", {}, "Turn on USB debugging and plug the phone into this laptop."),
       el("li", {}, `Double-click "Pair ${ch} phone" in the Dure folder of the Start menu.`)))));
@@ -1727,16 +1742,30 @@ async function setAccounts() {
       await act(() => api("/api/password", { current: cur.value, new: nw.value }), "Password changed"); cur.value = ""; nw.value = ""; } },
       el("label", {}, "Current password", cur), el("label", {}, "New password (12+)", nw), el("button", { class: "primary", type: "submit" }, "Change"))));
 }
-async function setSafety() {
-  const a = await api("/api/audit");
+async function setBackup() {
   const pass = el("input", { type: "password", minlength: 12, maxlength: 256, required: true });
-  return el("div", { class: "page" }, el("div", { class: "grid2" },
+  const out = el("div");
+  const runCheck = async () => {
+    out.replaceChildren(el("p", { class: "small muted" }, "Checking…"));
+    const r = await api("/api/integrity");
+    out.replaceChildren(r.problems.length
+      ? el("div", { class: "alert critical" }, el("b", {}, `${r.problems.length} problem${r.problems.length > 1 ? "s" : ""} found. `), "Nothing was changed. Show this to the person who supports Dure.",
+          el("ul", {}, r.problems.slice(0, 20).map(p => el("li", {}, p))))
+      : el("p", {}, tag("all consistent", "good"), ` ${r.lots} lots, ${r.settlements} payments and ${r.ledger} money movements agree, from the farmers' SMS to the ledger.`));
+  };
+  return el("div", { class: "grid2" },
     panel("Encrypted backup", "", el("p", { class: "small muted" }, "Writes an encrypted copy of all market data to the backups folder. Without the passphrase it cannot be opened."),
       el("form", { class: "form", onsubmit: async (e) => { e.preventDefault(); const r = await act(() => api("/api/backup", { passphrase: pass.value }), null, async () => { }); pass.value = ""; if (r) toast("Saved " + r.file); } },
         el("label", {}, "Passphrase (12+ characters)", pass), el("button", { class: "primary", type: "submit" }, "Create backup"))),
+    panel("Check the records", "reads only, changes nothing", el("p", { class: "small muted" }, "Checks that every offer, auction result, payment and ledger entry agree with each other: farmers' minimums kept, kg and money adding up, every SMS handled."),
+      el("button", { onclick: runCheck }, "Run the check"), out));
+}
+async function setAudit() {
+  const a = await api("/api/audit");
+  return el("div", { class: "page" },
     panel("Audit log", a.integrity.ok ? "intact" : "ALTERED", a.integrity.ok ? el("p", {}, tag("intact", "good"), ` ${a.integrity.checked} entries verified.`,
       a.integrity.fingerprint ? el("p", { class: "small muted" }, "Fingerprint for the paper logbook (every Saturday): ", el("b", { class: "num" }, a.integrity.fingerprint)) : null)
-      : el("div", { class: "alert critical" }, `The audit log was altered at entry #${a.integrity.broken_at}. Treat later records as untrusted and report this.`))),
+      : el("div", { class: "alert critical" }, `The audit log was altered at entry #${a.integrity.broken_at}. Treat later records as untrusted and report this.`)),
     panel("Who changed what", "", table([{ h: "Time", f: r => r.created_at }, { h: "User", f: r => r.username }, { h: "Action", f: r => words(r.action) }, { h: "Detail", wrap: 1, f: r => r.detail }], a.rows, { max: 480 })));
 }
 

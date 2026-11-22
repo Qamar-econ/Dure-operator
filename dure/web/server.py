@@ -434,6 +434,16 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
     def prices(s=Depends(session)):
         return db.q("SELECT * FROM market_prices ORDER BY date DESC, id DESC LIMIT 50")
 
+    @app.get("/api/integrity")
+    def integrity(s=Depends(session)):
+        """Read-only end-to-end check of the market's records (dure/integrity.py)."""
+        from ..integrity import check
+        with rt.lock:
+            problems = check(rt.market)
+        return {"problems": problems, "lots": db.val("SELECT COUNT(*) FROM lots"),
+                "settlements": db.val("SELECT COUNT(*) FROM settlements"),
+                "ledger": db.val("SELECT COUNT(*) FROM ledger")}
+
     @app.get("/api/audit")
     def audit_log(s=Depends(session)):
         return {"rows": db.q("SELECT id, created_at, username, action, detail FROM audit ORDER BY id DESC LIMIT 200"),

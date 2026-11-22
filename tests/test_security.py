@@ -56,7 +56,7 @@ def test_foreign_host_is_refused(tmp_path):
 
 def test_everything_needs_login(tmp_path):
     rt, c, _ = make(tmp_path)
-    for path in ["/api/overview", "/api/lots", "/api/messages", "/api/participants", "/api/audit",
+    for path in ["/api/overview", "/api/lots", "/api/messages", "/api/participants", "/api/audit", "/api/integrity",
                  "/api/export/registry.csv", "/api/settlements"]:
         assert c.get(path).status_code == 401, path
     assert c.post("/api/approvals/1", json={"approve": True}).status_code == 401
@@ -651,3 +651,11 @@ def test_live_and_simulation_are_separate_sessions(tmp_path):
     session(live, "v" * 40, fresh=True)                          # just signed in with "Simulation" chosen
     r = hub.switch("sim", "v" * 40, "c" * 20, after_signin=True)
     assert r["mode"] == "sim" and not r["signed_out"] and sim.db.val("SELECT COUNT(*) FROM sessions") == 1
+
+
+def test_integrity_check_endpoint(tmp_path):
+    rt, c, s = make(tmp_path, sim=True)
+    login(c)
+    s.run_until(s.clock.now() + __import__("datetime").timedelta(days=3), operator=False)
+    r = c.get("/api/integrity").json()
+    assert r["problems"] == [] and r["lots"] > 0

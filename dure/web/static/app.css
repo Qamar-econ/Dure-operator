@@ -994,3 +994,8 @@ html[data-theme="dark"] .banner.hold { background: rgba(201,138,43,.2); color: #
 /* Getting ready: finished steps are struck through with a tick */
 ol.ready li.done a { text-decoration: line-through; color: var(--ink2); }
 ol.ready li .ok { color: var(--leaf, #4e8b5c); font-weight: 700; }
+
+/* Settings: General / Advanced sections */
+.setsec { margin: 18px 0 6px; }
+.setsec > h2 { font-size: 17px; margin: 0 0 2px; }
+.setsec > p { margin: 0 0 8px; }
