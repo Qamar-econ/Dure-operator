@@ -698,12 +698,12 @@ function simWait(onReady) {
     } catch (e) { /* keep waiting */ }
   }, 1000);
 }
-async function switchModeTo(mode) {
+async function switchModeTo(mode, afterSignin) {
   const r = await fetch("/api/mode", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRF": CSRF },
-    body: JSON.stringify({ mode }) });
+    body: JSON.stringify({ mode, after_signin: !!afterSignin }) });
   const d = await r.json();
   if (!r.ok) { toast(d.error || d.detail || "Could not switch", true); return; }
-  if (d.preparing) { simWait(() => switchModeTo(mode)); return; }
+  if (d.preparing) { simWait(() => switchModeTo(mode, afterSignin)); return; }
   document.querySelectorAll(".simwait").forEach(x => x.remove());
   location.hash = "#/overview"; location.reload();
 }

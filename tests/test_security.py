@@ -621,3 +621,36 @@ def test_model_pack_reaches_both_markets(tmp_path, monkeypatch):
     assert r.status_code == 200
     assert rt.market.small_ai is sentinel and other.market.small_ai is sentinel
     assert other.market.understander.model_name == "Small AI"
+
+
+def test_live_and_simulation_are_separate_sessions(tmp_path):
+    """Moving between the live market and the simulation signs the operator out (no shared session), except the hop
+    straight after signing in, when the sign-in screen said where to go."""
+    from datetime import datetime as _dt, timedelta as _td
+    from dure.hub import Hub
+    from dure.security import token_hash
+    from dure.clock import iso
+    mk = lambda f: build(Settings.for_profile("coffee-tl"), tmp_path / f, SimClock(datetime(2026, 11, 9, 7, 0)), SimGateway())
+    live, sim = mk("l.db"), mk("s.db")
+    from types import SimpleNamespace
+    hub = Hub(PORT, SimpleNamespace(state=SimpleNamespace()), live, lambda r: None, lambda s: None, start_mode="live")
+    hub.rts["sim"], hub.apps["sim"], hub.progress["state"] = sim, object(), "ready"
+    for r in (live, sim):
+        r.db.x("INSERT INTO users(username,pw_hash,role,created_at) VALUES('op','x','admin','2026-01-01')")
+
+    def session(rt, tok, fresh):
+        uid = rt.db.val("SELECT id FROM users WHERE username='op'")
+        rt.db.x("INSERT INTO sessions(token_hash,user_id,csrf,expires_at,reauth_until) VALUES(?,?,?,?,?)",
+                (token_hash(tok), uid, "c" * 20, iso(_dt.now() + _td(hours=8)),
+                 iso(_dt.now() + _td(minutes=5 if fresh else -60))))
+
+    session(live, "t" * 40, fresh=False)                         # signed in a while ago, then presses "Simulation"
+    r = hub.switch("sim", "t" * 40, "c" * 20, after_signin=True)
+    assert r["mode"] == "sim" and r["signed_out"]
+    assert not live.db.val("SELECT COUNT(*) FROM sessions") and not sim.db.val("SELECT COUNT(*) FROM sessions")
+    session(sim, "u" * 40, fresh=True)                           # in the simulation, asks for the live market
+    r = hub.switch("live", "u" * 40, "c" * 20)
+    assert r["mode"] == "live" and r["signed_out"] and not live.db.val("SELECT COUNT(*) FROM sessions")
+    session(live, "v" * 40, fresh=True)                          # just signed in with "Simulation" chosen
+    r = hub.switch("sim", "v" * 40, "c" * 20, after_signin=True)
+    assert r["mode"] == "sim" and not r["signed_out"] and sim.db.val("SELECT COUNT(*) FROM sessions") == 1

@@ -128,7 +128,7 @@ async function boot() {
   const hub = await (await fetch("/api/hub")).json().catch(() => ({ mode: "live", sim: {} }));
   const a = await api("/api/auth");
   if (a.preparing) { simWait(() => location.reload()); return; }
-  if (a.user) { CSRF = a.csrf; if (hub.want === "sim" && hub.mode !== "sim") return switchModeTo("sim"); startApp(); }
+  if (a.user) { CSRF = a.csrf; if (hub.want === "sim" && hub.mode !== "sim") return switchModeTo("sim", true); startApp(); }
   else showAuth(a.setup, hub.want || hub.mode, hub.sim);
 }
 function showCodeField(mode) {
@@ -198,7 +198,7 @@ function showAuth(setup, mode, simState) {
       if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : "Sign-in failed");
       CSRF = d.csrf; $("auth-pass").value = ""; $("auth-pass2").value = "";
       const hb = await (await fetch("/api/hub")).json().catch(() => ({}));
-      if (hb.want === "sim" && hb.mode !== "sim") return switchModeTo("sim");      // signed in: now on to the simulation
+      if (hb.want === "sim" && hb.mode !== "sim") return switchModeTo("sim", true);      // signed in: now on to the simulation
       startApp();
     } catch (e) { $("auth-error").textContent = e.message; }
   };
@@ -218,9 +218,15 @@ async function startApp() {
     if (on && !confirm("Pause the market? Dure stops every automatic decision (auctions, trucks, payments to prepare) until you resume. SMS replies to farmers continue.")) return;
     act(() => api("/api/pause", { on }), on ? "Market paused" : "Market resumed");
   };
-  document.querySelectorAll("#modeswitch button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#modeswitch button").forEach(b => b.onclick = async () => {
     if (ST && b.dataset.mode === ST.mode) return;
-    switchModeTo(b.dataset.mode);         // instant: both markets run side by side; the live one never stops
+    // The live market and the simulation are separate sessions: leaving one signs you out and you sign in to the other.
+    const to = b.dataset.mode === "sim" ? "the simulation" : "the LIVE market (real farmers and money)";
+    if (!confirm(`Sign out and go to ${to}? You will sign in again there.`)) return;
+    sessionStorage.setItem("dure_mode_chosen", "1");
+    await fetch("/api/mode", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRF": CSRF },
+      body: JSON.stringify({ mode: b.dataset.mode }) }).catch(() => null);
+    location.hash = ""; location.reload();
   });
   readRoute();
   await render(true);
