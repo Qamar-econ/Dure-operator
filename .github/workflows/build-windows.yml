@@ -132,6 +132,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Dure-Setup
+          retention-days: 3   # release builds also attach the installer to the release; keep the artifact short
           path: |
             dist/Dure-Setup-*.exe
             dist/*.apk
