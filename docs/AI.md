@@ -1,8 +1,8 @@
 # AI in Dure
 
 Dure uses several small, purpose-built models that run offline on the market laptop's CPU. The
-rule behind all of them: **AI reads what people mean; the answer is built from the market's own
-data by ordinary code.** No model writes a reply on its own, sets a price or moves money.
+rule behind all of them: **AI reads what people mean and says it in plain words; every fact and number
+comes from the market's own data by ordinary code.** No model invents a fact, sets a price or moves money.
 
 ## The models
 
@@ -24,7 +24,17 @@ How a message is read (`ai/understand.py`):
    model is unsure about (`unsure`, below 0.75). The simulation uses `unsure` at ×480 and faster.
 4. Cues: a few checks that combine the three (for example "why …?" with an amount is a question).
 
-The answer is then written by `talk.py` or `market.py` from the database.
+5. Scope: a question about coffee or Dure that fits none of Dure's topics (topic `other`, or an
+   unsure guess) is not answered with a guess: it goes to the Dure officer word for word, and the
+   farmer is told so. Anything unrelated gets a polite refusal and a pointer to **HELP**, a numbered
+   menu of what Dure answers by itself (1 sell, 2 price, 3 my offer, 4 pickup, 5 payment, 6 weather,
+   7 coffee care, 8 the officer).
+
+The facts of an answer come from `talk.py` and the database. With a model that learned the phrase
+task (v5), the Small AI then rewrites them to answer what the farmer actually asked
+(`ai/phrase.py`). Its text is sent only if every number in it is in Dure's facts, it fits the plain
+SMS alphabet and 320 characters; otherwise Dure's own text goes out. The message log shows which.
+Offers, prices, YES/NO and payments keep their fixed texts.
 
 ## How they were measured
 
@@ -60,6 +70,19 @@ previous pack for rollback.
 `.github/workflows/train-reader.yml`, `convert-reader.yml` and `eval-reader.yml` train, convert to
 GGUF and evaluate on GitHub runners or Kaggle. Fine-tuning the 3B needs a GPU (Kaggle T4); GitHub's
 free runners have too little memory.
+
+**v5 (one model, two tasks: read and phrase).** `tools/train/train_v5_gpu.py` lists the steps:
+`gen_phrase_v5.py` takes real situations from the simulation and has a larger teacher model write the
+SMS, keeping only those that pass the same check as at run time; `gen_reader_v5.py` adds the turns
+market's messages (minimum changes, lot-coded answers, partly sold) and topic `other`;
+`test_reader_v5.json` is a new hand-written test set. The baseline without the Small AI on it:
+act 84%, all fields 76%. A v5 model replaces v4 only if it scores better on every test set.
+
+**Learning from the field.** `tools/train/field_labels.py export dure.db` lists the real messages Dure
+was least sure about (hand-offs, refusals, complaints, low confidence), text only. A person labels
+them in a spreadsheet; `field_labels.py rows` turns them into training rows and a held-out test of
+real messages. The model never changes itself: it improves through labelled data and a test it must
+pass.
 
 ## Measured on a laptop
 
