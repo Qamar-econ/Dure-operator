@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import re
 from datetime import timedelta
 from pathlib import Path
@@ -158,6 +159,9 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
     db, m, op = rt.db, rt.market, rt.operator
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     allowed_origins = {f"http://{h}" for h in allowed_hosts}
+    # Testing in GitHub Codespaces: the forwarded address is this codespace's own, and only its owner can open it.
+    if os.environ.get("CODESPACE_NAME") and os.environ.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN"):
+        allowed_origins.add(f"https://{os.environ['CODESPACE_NAME']}-{port}.{os.environ['GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN']}")
 
     # -------------------------------------------------------------- middleware
     @app.middleware("http")

@@ -420,7 +420,7 @@ def main() -> None:
     if not rt.db.val("SELECT COUNT(*) FROM users"):
         start_mode = "live"               # the first account is made on the live market
     app = Hub(a.port, live_app, rt, make_sim, make_sim_app, start_mode=start_mode, mode_file=mode_file)
-    app.warm()
+    # the simulation is prepared only when the operator chooses it at sign-in (the preparing screen shows it)
     app.state = live_app.state
     try:
         import json as _json
