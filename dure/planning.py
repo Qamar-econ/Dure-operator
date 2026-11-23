@@ -33,6 +33,10 @@ STAGE_NAMES = {k: n for k, n, _ in STAGES}
 
 # day offset from the start date, local time
 PRESETS = {
+    "short": {"label": "3 days", "about": "A quick round at the peak of the harvest: offers for a day and a half.",
+              "steps": {"intake_open": (0, "06:00"), "intake_close": (1, "18:00"), "bidding_open": (2, "08:00"),
+                        "round1_close": (2, "11:00"), "round2_close": (2, "14:00"), "vote_close": (2, "20:00"),
+                        "tender_close": (2, "22:00"), "pickup": (3, "00:00")}},
     "week": {"label": "1 week", "about": "Offers Monday to Wednesday, auction Thursday, pickup Friday. The usual rhythm.",
              "steps": {"intake_open": (0, "06:00"), "intake_close": (2, "18:00"), "bidding_open": (3, "08:00"),
                        "round1_close": (3, "11:00"), "round2_close": (3, "14:00"), "vote_close": (3, "20:00"),
@@ -41,10 +45,6 @@ PRESETS = {
                   "steps": {"intake_open": (0, "06:00"), "intake_close": (9, "18:00"), "bidding_open": (10, "08:00"),
                             "round1_close": (10, "11:00"), "round2_close": (10, "14:00"), "vote_close": (10, "20:00"),
                             "tender_close": (10, "22:00"), "pickup": (11, "00:00")}},
-    "short": {"label": "3 days", "about": "A quick round at the peak of the harvest: offers for a day and a half.",
-              "steps": {"intake_open": (0, "06:00"), "intake_close": (1, "18:00"), "bidding_open": (2, "08:00"),
-                        "round1_close": (2, "11:00"), "round2_close": (2, "14:00"), "vote_close": (2, "20:00"),
-                        "tender_close": (2, "22:00"), "pickup": (3, "00:00")}},
 }
 
 # Crops a market can trade. Dure runs coffee only for now; a new crop is added here (and as a profile in
