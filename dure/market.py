@@ -1164,7 +1164,11 @@ class Market:
             return
         vc = self._vote_open(l)
         if l["status"] == "yes" and it.intent == "no" and vc:
-            pass                                  # an automatic YES can be withdrawn while the vote is open
+            # an automatic YES can be withdrawn for a short time only: after that the buyer is counting on the coffee,
+            # and the time left in the vote goes to the second chance for other farmers
+            if self.now > parse(l["updated_at"]) + timedelta(hours=self.s.guardrails.change_mind_hours):
+                self.send(p["phone"], self.tr(p, "sold_final", code=l["code"]))
+                return
         elif l["status"] not in ("priced", "no") or (l["status"] == "no" and (it.intent != "yes" or not vc)):
             self.send(p["phone"], self.tr(p, "no_price_waiting"))
             return
@@ -2360,9 +2364,10 @@ class Market:
                         pin = new_code(4)
                         self.db.x("UPDATE lots SET status='yes', offered_price=?, pickup_code=?, updated_at=? WHERE id=?",
                                   (p, pin, self.nows(), l["id"]))
+                        until = min(vote_close, self.now + timedelta(hours=self.s.guardrails.change_mind_hours))
                         self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "auto_yes", code=l["code"], p=money(p),
                                                              ask=money(l["ask_price"]) if l["ask_price"] else "any price", est=money(est), pin=pin,
-                                                             t=f"{vote_close:%a %H:%M}"))
+                                                             t=f"{until:%a %H:%M}"))
                         continue
                     self.db.x("UPDATE lots SET status='priced', offered_price=?, updated_at=? WHERE id=?",
                               (p, self.nows(), l["id"]))
@@ -2413,9 +2418,10 @@ class Market:
             gap = awarded - yes_kg
             if gap <= 0:
                 continue
+            asked = set(result.get("_backfill_asked", []))          # a farmer who let one offer pass is not asked again
             cands = [l for l in self.db.q("SELECT l.*, p.reputation rep FROM lots l JOIN participants p ON p.id=l.farmer_id "
                                           "WHERE l.auction_id=? AND l.status='unsold' ORDER BY l.risk DESC, l.id",
-                                          (au["id"],)) if self.book_of(l) == book]
+                                          (au["id"],)) if self.book_of(l) == book and l["code"] not in asked]
             turns = self.s.guardrails.allocation == "turns"
             if turns:
                 # second chance, in the same order as the line: first the sacks whose minimum the price met (their turn
@@ -2426,10 +2432,11 @@ class Market:
             for l in cands:
                 if gap <= 0:
                     break
+                step = self.s.guardrails.unit_kg if turns else self.s.bag_kg
                 if l["kg"] > gap * 1.05:
-                    if not turns or gap < self.s.bag_kg:
+                    if not turns or gap < step:
                         continue
-                    keep = int(gap // self.s.bag_kg) * self.s.bag_kg
+                    keep = int(gap // step) * step
                     rest = round(l["kg"] - keep, 3)
                     code = self.next_lot_code()
                     self.db.x("INSERT INTO lots(code,week_id,farmer_id,kg,bags,dryness,ask_price,prelim_grade,stated_grade,status,"
@@ -2445,17 +2452,18 @@ class Market:
                 self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "backfill", code=l["code"], p=money(price)))
                 gap -= l["kg"]
                 offered = True
+        result["_backfill_round"] = result.get("_backfill_round", 0) + 1
         if offered:
             meta["vote_close"] = iso(self.now + timedelta(minutes=90))
-            result["_backfill_done"] = True
-            result["_backfill_lots"] = [l["code"] for l in self.db.q(
-                "SELECT code FROM lots WHERE auction_id=? AND status='priced'", (au["id"],))]
+            now_asked = [l["code"] for l in self.db.q("SELECT code FROM lots WHERE auction_id=? AND status='priced'", (au["id"],))]
+            result["_backfill_lots"] = now_asked
+            result["_backfill_asked"] = sorted(set(result.get("_backfill_asked", [])) | set(now_asked))
             self.db.set_flag(f"reminded:{meta['vote_close']}", True, self.nows())   # no reminder for this short window
-            self.db.x("UPDATE auctions SET result=? WHERE id=?", (json.dumps(result), au["id"]))
+        self.db.x("UPDATE auctions SET result=? WHERE id=?", (json.dumps(result), au["id"]))
         return offered
 
     def end_vote(self, au: dict) -> None:
-        """No answer counts as NO; shortfalls are backfilled once; buyers learn the final kg; trucks are tendered."""
+        """No answer counts as NO; shortfalls get up to two second-chance rounds; buyers learn the final kg; trucks are tendered."""
         backfill = set(json.loads(au["result"]).get("_backfill_lots", []))
         for l in self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='priced'", (au["id"],)):
             if l["code"] in backfill:      # an unanswered second-chance offer: the lot simply stays listed
@@ -2463,8 +2471,10 @@ class Market:
                 continue
             self.db.x("UPDATE lots SET status='no', updated_at=? WHERE id=?", (self.nows(), l["id"]))
             self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "no_answer", code=l["code"]))
-        if not json.loads(au["result"]).get("_backfill_done") and self.start_backfill(au):
-            return   # the vote stays open 90 more minutes for the backfill offers
+        r0 = json.loads(au["result"])
+        if r0.get("_backfill_round", 2 if r0.get("_backfill_done") else 0) < self.s.guardrails.backfill_rounds and \
+                self.start_backfill(dict(au, result=json.dumps(r0))):
+            return   # the vote stays open 90 more minutes for the second-chance offers
         for book in {self.book_of(l) for l in self.db.q("SELECT * FROM lots WHERE auction_id=?", (au["id"],))}:
             yes_kg = sum(l["kg"] for l in self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='yes'", (au["id"],))
                          if self.book_of(l) == book)

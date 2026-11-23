@@ -44,6 +44,7 @@ EN = {
     "auto_yes": "Good news: {lot} sold at {p}/kg.\nThat's at or above your minimum of {ask}: about {est} in total.\n\nYour pickup code: {pin}\nShow it to the driver.\n\nChanged your mind? Reply NO by {t}.",
     "vote_yes": "Sold! {Lot} at {p}/kg.\n\nYour pickup code: {pin}\nShow it to the driver.\n\nI'll text you the pickup time.",
     "vote_no": "OK, you keep {lot}.\nNo penalty, and you're free to sell it anywhere.{until}",
+    "sold_final": "{Lot} is already sold and the buyer is counting on it, so it can't be cancelled by SMS now.\n\nIf something is really wrong, reply HELP and choose 8 to talk to the Dure officer.",
     "vote_no_until": "\n\nChanged your mind? Reply YES before {t}.",
     "priced": "The auction is done.\nBuyers offered {p}/kg for {lot}: about {est} in total.\n\nReply YES to sell or NO to keep it.\nAnswer by {t}.",
     "unsold": "No buyer took {lot} this time. {why}\n\nReply NEXT to put it in the next pool, ahead of the line. Or keep it: it's yours.",

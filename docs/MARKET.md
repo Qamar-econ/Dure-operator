@@ -26,8 +26,8 @@ season, registered farmers and buyers, rain, Sunday pickups.
 - A farmer texts an offer in plain words ("coffee 50 kg A, minimum 2.80"). Dure reads it back and
   saves it after YES. A photo is asked for, with one reminder; the photo grader gives a first-look
   grade. The intake check at pickup decides the pay.
-- Coffee that went to auction and did not sell is **not** carried over. It is the farmer's again;
-  to have buyers bid on it, the farmer offers it again in a later pool. (Offers made before a cycle
+- Coffee that went to auction and did not sell is the farmer's again. With one SMS (NEXT) it moves
+  to the next pool, once (see below). (Offers made before a cycle
   opens, or in a postponed cycle, were never auctioned and do join the next pool.)
 
 ## Products and the auction
@@ -49,8 +49,10 @@ season, registered farmers and buyers, rain, Sunday pickups.
 Every sack (50 kg) of every farmer whose minimum the pool price meets stands in one line, and the
 line is filled until the sold kilograms (plus the buyers' 10% tolerance) are used:
 
-1. **turn** - everyone's first sack comes before anyone's second, so a small farmer with one or two
-   sacks sells before a large farmer's later sacks;
+1. **turn** - everyone's first share comes before anyone's second, so a small farmer with one or two
+   sacks sells before a large farmer's later sacks. A share is the day's sold kg divided by the farmers
+   who can sell, in 25 kg steps between 25 kg and one 50 kg sack (`turn_unit = "auto"`): on a small
+   day more farmers sell something instead of a few selling whole sacks;
 2. **record** - within a turn, a farmer with a poor record (below 60, `poor_reputation`) goes last;
 3. **minimum** - then the lower minimum first; "any price" counts as the pool's floor price;
 4. **record again** - then the better record, then a weekly draw.
@@ -59,9 +61,22 @@ A lot that is only partly reached is split: the sacks reached are sold, the rest
 unsold lot and the farmer gets one SMS saying how much sold. Each unsold lot records why
 (`lots.unsold_reason`); the farmer's SMS and the dashboard show it.
 
-**Second chance.** When farmers say NO, the freed kilograms go to the unsold sacks in the same order
+**Second chance.** When farmers say NO, the freed kilograms go to the unsold coffee in the same order
 (minimum met first, then the lower minimum, then the better record); a lot bigger than the gap sells
-the sacks that fit. **A day before offers close**, a farmer whose minimum is above the week's likely
+the part that fits, in 25 kg steps. Up to two rounds of 90 minutes; a farmer who lets an offer pass is
+not asked again.
+
+**Changing your mind.** A price that meets the farmer's minimum is a YES without another text. It
+can be turned into NO for two hours (`change_mind_hours`); after that the buyer is counting on the
+coffee, and the farmer is pointed to the Dure officer if something is really wrong.
+
+**Next pool.** Unsold coffee can move to the next pool with one SMS (NEXT), once, with the same kg,
+minimum and grade. There it stands one turn ahead, because it already waited a cycle. The intake check
+at pickup confirms the grade.
+
+**Buyers who do not compete.** When three or more buyers bid and nearly all sealed bids sit on the
+opening price, the product waits for a person (accept, or keep the coffee for the next auction).
+`python tools/stress_cartel.py` runs this case. **A day before offers close**, a farmer whose minimum is above the week's likely
 range gets one SMS saying so; they can lower it or keep it.
 
 The older whole-lot rule (`allocation = "lots"`) can still be chosen in the settings.
