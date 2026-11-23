@@ -1217,6 +1217,10 @@ function turnModel(d, book) {
   allocs.forEach(a => (isLC(a) ? lcQ : sealedQ).push({ name: a.buyer, id: a.buyer_id, kg: a.kg, price: a.price, lc: isLC(a) }));
   sealedQ.sort((x, y) => y.price - x.price);
   const q = [...sealedQ, ...lcQ];
+  // farmers may deliver up to 10% more than buyers won (the buyers' tolerance; invoices follow the coffee checked), so
+  // each buyer's block is stretched to the kilograms farmers actually sold
+  const soldF = fs.reduce((t, f) => t + f.sold, 0), won = q.reduce((t, x) => t + x.kg, 0);
+  if (won > 0 && soldF > won) q.forEach(x => { x.kg *= soldF / won; });
   units.forEach((u, i) => {
     u.seq = i + 1; if (u.st !== "sold") return;
     let need = u.kg; u.buyers = [];
