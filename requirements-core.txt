@@ -9,3 +9,4 @@ cryptography==50.0.1
 tzdata==2025.2
 reportlab==5.0.1        # the cycle brief PDF
 pillow==13.0.0
+numpy==2.5.3            # Dure's intent model
