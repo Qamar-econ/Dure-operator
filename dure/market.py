@@ -2262,6 +2262,10 @@ class Market:
                 poor = 1 if (l["rep"] if l["rep"] is not None else 50) < self.s.guardrails.poor_reputation else 0
                 sacks.append(((done + k + 1 - early), poor, a, -(l["rep"] or 0), luck[l["farmer_id"]], l["id"], per))
         sacks.sort()
+        fid = {l["id"]: l["farmer_id"] for l in lots}
+        # the line as it stood, for the dashboard: farmer, turn and kg of every share, in order (who got it follows
+        # from what each farmer sold). Farmers whose minimum the price did not meet are not in it.
+        self._last_line = {"unit": unit, "line": [[fid[lid], turn, round(kg, 2)] for turn, poor, ask, nrep, lk, lid, kg in sacks]}
         cap = sold * 1.10
         got, cum = {}, 0.0
         for turn, poor, ask, nrep, lk, lid, kg in sacks:
@@ -2334,6 +2338,7 @@ class Market:
             turns = self.s.guardrails.allocation == "turns"
             if turns and allocs:
                 chosen, why = self._take_turns(au, book, lots, bp, weights, sold, gname)
+                meta["books"][book].update(getattr(self, "_last_line", {}))
                 lots = self.db.q("SELECT l.*, p.reputation rep FROM lots l JOIN participants p ON p.id=l.farmer_id "
                                  "WHERE l.auction_id=? AND l.status='in_auction' ORDER BY l.id", (au["id"],))
                 lots = [l for l in lots if self.book_of(l) == book]

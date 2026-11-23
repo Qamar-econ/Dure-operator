@@ -1018,8 +1018,8 @@ function dealView(d, tab) {
     [...(s.status === "planned" ? [["plan", "Plan review"]] : []), ["summary", "Summary"], ["lots", "Lots"], ["bids", "Bids"], ["money", "Buyers & money"], ["trucks", "Trucks"], ["check", "Intake check"], ["journal", "Why"]];
   const body = { plan: () => null, summary: dealSummary, lots: dealLots, bids: dealBids, money: dealMoney, trucks: dealTrucks, check: dealCheck, journal: dealJournal }[tab] || dealSummary;
   return el("div", { class: "page" },
-    el("div", { class: "hero" }, el("div", { class: "when" }, `Week ${s.week.replace("W", "")}${s.kind === "express" ? ", express deal" : ""}`),
-      el("div", { class: "say" }, isPool ? "This week's pool" : `Deal ${s.label}`),
+    el("div", { class: "hero dhero" }, el("div", { class: "dt" }, el("div", { class: "when" }, `Week ${s.week.replace("W", "")}${s.kind === "express" ? ", express deal" : ""}`),
+      el("div", { class: "say" }, isPool ? "This week's pool" : `Deal ${s.label}`)),
       el("div", { class: "kpis" }, kpi(kg(s.kg), "offered"), kpi(n0(s.farmers), "farms"),
         isPool ? kpi(n0(s.buyers), "buyers answered the survey") : [kpi(kg(s.sold_kg), "sold"), kpi(s.avg_price ? money(s.avg_price) : "-", "average price per kg"),
           kpi(money(s.value), "paid to farmers (value)"), kpi(n0(s.bidders), "buyers bid")])),
@@ -1038,7 +1038,7 @@ function dealSummary(d) {
   }
   const books = Object.entries(d.books);
   return el("div", { class: "page" },
-    books.length ? panel("From farmers to buyers", "every farmer of a product is paid its pool price, whichever buyer took the sack", dealFlow(d)) : null,
+    books.length ? panel("Who sold, in what order, to whom", "every farmer of a product is paid its pool price, whichever buyer took the share", dealTurns(d)) : null,
     el("div", { class: "grid2" },
       panel("Products sold in this deal", "one open pool per grade, plus fixed orders", productChart(d)),
       panel("How the price compares", "best execution", bestExecution(d))),
@@ -1147,62 +1147,275 @@ function moneyFlow(m) {
     el("div", { class: "mf-leg" }, outs.map(([l, v, c]) => el("span", {}, el("i", { style: `background:${c}` }), l, el("b", {}, money(v)),
       el("em", {}, Math.round(v / tot * 100) + "%")))));
 }
-// From farmers to buyers: each lot (sized by kg, coloured by grade, faded if the farmer said no) flows into the product
-// it was sold in, and each product flows to the buyers who took it, as in the website demo.
-// One ring per product, its area in proportion to the kg in it: each slice is a farmer's sack, coloured by grade
-// (grey: the farmer said no, or no buyer took it). Beside it, the buyers who took that coffee and what each paid.
-function dealFlow(d) {
-  const GC = { A: "#3a8a4c", B: "#d0951c", C: "#9c4a28" }, sold = ["yes", "picked", "inspected", "settled"];
-  const order = Object.keys(d.books);
-  const lots = d.lots.filter(l => l.book);
-  if (!lots.length) return el("p", { class: "muted" }, "Lots appear when offers close.");
-  const maxKg = Math.max(...order.map(b => lots.filter(l => l.book === b).reduce((s, l) => s + l.kg, 0)), 1);
-  const cards = order.map(b => {
-    const x = d.books[b], mine = lots.filter(l => l.book === b)
-      .sort((p, q) => (sold.includes(q.status) - sold.includes(p.status)) || q.kg - p.kg);
-    const tot = mine.reduce((s, l) => s + l.kg, 0); if (!tot) return null;
-    const soldKg = mine.filter(l => sold.includes(l.status)).reduce((s, l) => s + l.kg, 0);
-    const R = Math.round(58 + 52 * Math.sqrt(tot / maxKg)), r0 = R * 0.62, S = 2 * 112 + 4, c = S / 2;
-    const g = svg("svg", { viewBox: `0 0 ${S} ${S}`, class: "ring", role: "img", "aria-label": `${BOOKNAME(b)}: ${n0(soldKg)} of ${n0(tot)} kg sold` });
-    let a = -Math.PI / 2;
-    const gap = mine.length > 1 ? Math.min(0.02, 0.6 / mine.length) : 0;
-    const arc = (a0, a1, ro, ri) => {
-      const big = a1 - a0 > Math.PI ? 1 : 0, P = (rr, aa) => `${(c + rr * Math.cos(aa)).toFixed(2)} ${(c + rr * Math.sin(aa)).toFixed(2)}`;
-      return `M${P(ro, a0)} A${ro} ${ro} 0 ${big} 1 ${P(ro, a1)} L${P(ri, a1)} A${ri} ${ri} 0 ${big} 0 ${P(ri, a0)} Z`;
-    };
-    mine.forEach(l => {
-      const span = l.kg / tot * Math.PI * 2, ok = sold.includes(l.status), no = l.status === "no" || l.status === "unsold" || l.status === "rejected";
-      const grade = l.final_grade || l.photo_grade || l.prelim_grade || l.stated_grade || "B";
-      const a1 = a + span - (span > gap * 2 ? gap : 0);
-      const col = no ? "#dde2ea" : GC[grade] || "#8592a8", tip = `${l.farmer}\n${n0(l.kg)} kg, grade ${grade}\n${words(l.status)}`, go = () => l.farmer_id && openPerson(l.farmer_id);
-      // a lone slice is a whole ring: a stroked circle (an arc that closes on itself draws nothing and the ring fills in)
-      g.append(mine.length === 1
-        ? svg("circle", { cx: c, cy: c, r: (R + r0) / 2, fill: "none", stroke: col, "stroke-width": R - r0, opacity: ok || no ? 1 : 0.55, class: "slice", "data-tip": tip, onclick: go })
-        : svg("path", { d: arc(a, a1, R, r0), fill: col, opacity: ok || no ? 1 : 0.55, class: "slice", "data-tip": tip, onclick: go }));
-      a += span;
-    });
-    g.append(svg("text", { x: c, y: c - 8, "text-anchor": "middle", class: "rk" }, kg(soldKg)),
-      svg("text", { x: c, y: c + 10, "text-anchor": "middle", class: "rs" }, `of ${kg(tot)} sold`),
-      x.clearing ? svg("text", { x: c, y: c + 30, "text-anchor": "middle", class: "rp" }, `${money(x.clearing)}/kg`) : null);
-    // the buyers of this product
-    const rows = d.allocations.filter(q => q.book === b && !q.dropped && q.kg > 0);
-    const byB = {};
-    rows.forEach(q => { const v = byB[q.buyer_id] = byB[q.buyer_id] || { name: q.buyer, kg: 0, val: 0, id: q.buyer_id }; v.kg += q.kg; v.val += q.kg * q.price; });
-    const bl = Object.values(byB).sort((p, q) => q.kg - p.kg), bmax = Math.max(...bl.map(v => v.kg), 1);
-    const list = bl.length ? el("div", { class: "rb" }, bl.map(v => el("button", { class: "rbrow", type: "button", onclick: () => openPerson(v.id), title: "Open their messages" },
-      el("span", { class: "rbn" }, v.name), el("span", { class: "rbv" }, `${n0(v.kg)} kg · ${money(v.val / v.kg)}`),
-      el("i", { class: "rbbar" }, el("b", { style: `width:${Math.max(4, v.kg / bmax * 100)}%;background:${b === "blended" ? "#5b6b8c" : GC[b.slice(-1)] || "#5b6b8c"}` })))))
-      : el("p", { class: "muted small" }, x.clearing || d.allocations.length ? "No buyer took this coffee." : "Buyers appear when bidding closes.");
-    const farms = new Set(mine.map(l => l.farmer_id)).size;
-    return el("div", { class: "ringcard" },
-      el("div", { class: "rh" }, el("b", {}, BOOKNAME(b)), el("span", { class: "muted small" }, `${farms} farm${farms === 1 ? "" : "s"}` + (x.contract ? " · fair price + premium" : x.low && x.high && x.high > x.low ? ` · bids ${money(x.low)}–${money(x.high)}` : ""))),
-      el("div", { class: "rbody" }, g, list));
-  }).filter(Boolean);
-  return el("div", {}, el("div", { class: "rings" }, cards),
-    el("div", { class: "legend small" }, ...["A", "B", "C"].map(k => el("span", {}, el("i", { class: "sw", style: `background:${GC[k]}` }), "grade " + k)),
-      el("span", {}, el("i", { class: "sw", style: "background:#dde2ea" }), "farmer said no, or no buyer"),
-      el("span", { class: "muted" }, "Ring size follows the kg. Hover a slice for the farmer; tap a buyer to open their messages.")));
+// ------------------------------------------------------------------ the turns line: who sold, in what order, to whom
+// Every product's sale is a line of shares (the day's turn size, last sack partly filled). Everyone's first share
+// comes before anyone's second; a poor record waits at the back of a turn. The dashboard draws that line two ways:
+// the turn grid (Overview: a column per farmer, a row per turn) and the turn rings (Deals: a slice per farmer, a ring
+// per turn). In both, colour is the buyer who took the share, a dashed outline a share whose turn did not come,
+// grey stripes coffee moved to the next pool, red stripes a farmer's NO.
+const TV = { buyers: ["#1d3461", "#3f8fa3", "#d39a2f", "#9a4b6e", "#5e8c55", "#c4693f", "#7d8bb0"], soft: "#f6f8fb", out: "#e3e8ef",
+  ink: "#14233f", ink2: "#3f4c63", muted: "#6a7488", red: "#a8452a" };
+const SOLD_ST = ["yes", "picked", "inspected", "settled"];
+const BOOK_ORDER = ["grade-A", "grade-B", "grade-C", "blended"];
+const BOOK_TITLE = (b) => b === "blended" ? "Mixed lot" : "Grade " + b.slice(-1);
+const initials = (n) => (n || "?").split(/\s+/).slice(0, 2).map(x => x[0]).join("").toUpperCase();
+
+function turnModel(d, book) {
+  const b = d.books[book] || {}, price = b.clearing || 0, lots = d.lots.filter(l => l.book === book);
+  const farm = new Map();
+  for (const l of lots) {
+    const f = farm.get(l.farmer_id) || { id: l.farmer_id, name: l.farmer, rep: l.rep || 0, ask: l.ask_price, kg: 0, sold: 0, carried: 0, no: 0, carryIn: false };
+    f.kg += l.kg;
+    if (SOLD_ST.includes(l.status)) f.sold += l.kg; else if (l.status === "carried") f.carried += l.kg; else if (l.status === "no") f.no += l.kg;
+    if (l.carried_from) f.carryIn = true;
+    farm.set(l.farmer_id, f);
+  }
+  const allocs = d.allocations.filter(a => a.book === book && !a.dropped && a.kg > 0).sort((p, q) => q.price - p.price);
+  const sold = allocs.reduce((s, a) => s + a.kg, 0);
+  const fs = [...farm.values()];
+  const floor = Math.min(...fs.filter(f => f.ask).map(f => f.ask), price || 99);
+  for (const f of fs) { f.poor = f.rep < 60; f.key = [f.poor ? 1 : 0, f.ask || floor, -f.rep, f.name]; }
+  // the line Dure stored when it priced the product; for older deals it is rebuilt from the lots
+  let unit = b.unit, line = b.line;
+  if (!line) {
+    const elig = fs.filter(f => !f.ask || f.ask <= price);
+    unit = Math.min(50, Math.max(25, Math.floor(sold / Math.max(1, elig.length) / 25) * 25)) || 50;
+    line = [];
+    for (const f of elig) { const n = Math.max(1, Math.round(f.kg / unit)); for (let k = 0; k < n; k++) line.push([f.id, k + 1 - (f.carryIn ? 1 : 0), f.kg / n]); }
+    const kf = Object.fromEntries(fs.map(f => [f.id, f.key]));
+    line.sort((p, q) => p[1] - q[1] || cmpKey(kf[p[0]], kf[q[0]]));
+  }
+  // farmers whose minimum the price did not meet stand outside the line, one share each, so they still show
+  const inLine = new Set(line.map(x => x[0]));
+  const order = [...fs].sort((p, q) => cmpKey(p.key, q.key));
+  const col = new Map(order.map((f, i) => [f.id, i]));
+  const left = Object.fromEntries(fs.map(f => [f.id, { s: f.sold, n: f.no, c: f.carried }]));
+  const units = [];
+  const push = (fid, turn, kg) => {
+    const L = left[fid]; let st = "unsold";
+    if (L.s > 0.5) { st = "sold"; L.s -= kg; } else if (L.n > 0.5) { st = "no"; L.n -= kg; } else if (L.c > 0.5) { st = "carried"; L.c -= kg; }
+    units.push({ fid, f: farm.get(fid), turn, kg, st, fi: col.get(fid) });
+  };
+  for (const [fid, turn, kg] of line) if (farm.has(fid)) push(fid, turn, kg);
+  for (const f of fs) if (!inLine.has(f.id)) push(f.id, 1, f.kg);
+  // buyers' awards cover the sold shares in line order, highest price first
+  const q = allocs.map(a => ({ name: a.buyer, id: a.buyer_id, kg: a.kg, price: a.price }));
+  units.forEach((u, i) => {
+    u.seq = i + 1; if (u.st !== "sold") return;
+    let need = u.kg; u.buyers = [];
+    while (need > 1e-6 && q.length) { const t = Math.min(need, q[0].kg); u.buyers.push([q[0].name, t, q[0].price]); need -= t; q[0].kg -= t; if (q[0].kg <= 1e-6) q.shift(); }
+  });
+  const names = []; allocs.forEach(a => { if (!names.includes(a.buyer)) names.push(a.buyer); });
+  const bcol = Object.fromEntries(names.map((n, i) => [n, TV.buyers[i % TV.buyers.length]]));
+  const byBuyer = {};
+  allocs.forEach(a => { const r = byBuyer[a.buyer] = byBuyer[a.buyer] || { name: a.buyer, id: a.buyer_id, kg: 0, val: 0 }; r.kg += a.kg; r.val += a.kg * a.price; });
+  const buyers = Object.values(byBuyer).sort((p, q) => q.val / q.kg - p.val / p.kg);
+  return { book, price, farmers: order, units, unit: unit || 50, sold, total: fs.reduce((s, f) => s + f.kg, 0), bcol, buyers,
+    bids: (b.bids || []).length, contract: b.contract };
 }
+function cmpKey(a, b) { for (let i = 0; i < a.length; i++) { if (a[i] < b[i]) return -1; if (a[i] > b[i]) return 1; } return 0; }
+function unitTip(u) {
+  const s = { sold: "sold", unsold: "turn did not come, stays the farmer's", carried: "turn did not come, moved to the next pool", no: "farmer said no" }[u.st];
+  return `#${u.seq} · ${u.turn ? "turn " + u.turn : "ahead (carried over)"}\n${u.f.name} · ${n0(u.kg)} kg · ${s}` + (u.buyers && u.buyers.length ? "\n" + u.buyers.map(b => `${b[0]} at ${money(b[2])}`).join(", ") : "");
+}
+function tvDefs() {
+  return svg("defs", {},
+    svg("pattern", { id: "tvNo", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" },
+      svg("rect", { width: 6, height: 6, fill: "#fbeee9" }), svg("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: TV.red, "stroke-width": 1.6 })),
+    svg("pattern", { id: "tvNext", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(-45)" },
+      svg("rect", { width: 6, height: 6, fill: "#f3f5f9" }), svg("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: "#7d8aa3", "stroke-width": 1.6 })));
+}
+const uFill = (u, m) => u.st === "sold" ? (m.bcol[(u.buyers[0] || [])[0]] || TV.ink) : u.st === "no" ? "url(#tvNo)" : u.st === "carried" ? "url(#tvNext)" : "#fff";
+const uStroke = (u) => ({ sold: "none", unsold: "#c3cbd8", carried: "#7d8aa3", no: TV.red })[u.st];
+
+function turnGrid(m, width, maxH) {
+  const fs = m.farmers, us = m.units, turns = us.map(u => u.turn);
+  const mt = Math.min(0, ...turns), nt = Math.max(3, ...turns);
+  const left = 64, gx = 6, gy = 5;
+  // rows share the height budget: many turns make thinner rows, so the whole grid fits one screen
+  const ch = maxH ? Math.max(20, Math.min(40, Math.floor((maxH - 110) / (nt - mt + 1) - gy))) : 40;
+  const cw = Math.min(180, Math.floor((width - left) / Math.max(1, fs.length) - gx)), big = cw > 70 ? 1.3 : 1;
+  const rows = nt - mt + 1, gh = rows * (ch + gy), H = 8 + gh + 96 * big;
+  const W = left + fs.length * (cw + gx);
+  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: "tgrid", role: "img", "aria-label": `${BOOK_TITLE(m.book)}: turn grid` }, tvDefs());
+  for (let t = mt; t <= nt; t++) {
+    const y = 8 + (nt - t) * (ch + gy);
+    g.append(svg("rect", { x: 0, y: y - 2, width: W, height: ch + 4, rx: 8, fill: (t - mt) % 2 ? "#fff" : TV.soft }),
+      svg("text", { x: 10, y: y + ch / 2 + 4, "font-size": 12 * big, "font-weight": 600, fill: TV.ink2 }, t === 0 ? "Ahead" : `Turn ${t}`));
+  }
+  for (const u of us) {
+    const x = left + u.fi * (cw + gx), y = 8 + (nt - u.turn) * (ch + gy), h = Math.max(8, ch * Math.min(1, u.kg / m.unit));
+    const gg = svg("g", { class: "tu", "data-tip": unitTip(u), onclick: () => openPerson(u.fid) },
+      svg("rect", { x, y: y + ch - h, width: cw, height: h, rx: 7, fill: uFill(u, m), stroke: uStroke(u), "stroke-width": 1.4, "stroke-dasharray": u.st === "unsold" ? "3 3" : null }));
+    if (u.st === "sold") gg.append(svg("text", { x: x + cw / 2, y: y + ch - h / 2 + 4, "font-size": 11 * big, "font-weight": 600, "text-anchor": "middle", fill: "#fff" }, u.seq));
+    g.append(gg);
+  }
+  const by = 8 + gh + 8;
+  fs.forEach((f, i) => {
+    const x = left + i * (cw + gx) + cw / 2;
+    g.append(svg("g", { class: "tu", "data-tip": `${f.name}\nrecord ${n0(f.rep)} · minimum ${f.ask ? money(f.ask) : "any price"}\nsold ${n0(f.sold)} of ${n0(f.kg)} kg`, onclick: () => openPerson(f.id) },
+      svg("circle", { cx: x, cy: by + 14 * big, r: 14 * big, fill: f.poor ? "#fbeee9" : TV.soft }),
+      svg("text", { x, y: by + 18 * big, "font-size": 11 * big, "font-weight": 700, "text-anchor": "middle", fill: f.poor ? TV.red : TV.ink }, initials(f.name)),
+      svg("text", { x, y: by + 46 * big, "font-size": 11 * big, "text-anchor": "middle", fill: TV.ink2 }, f.ask ? money(f.ask) : "any"),
+      svg("text", { x, y: by + 62 * big, "font-size": 11 * big, "text-anchor": "middle", fill: TV.muted }, `${n0(f.sold)}/${n0(f.kg)}`)));
+  });
+  g.append(svg("text", { x: 10, y: by + 18 * big, "font-size": 11, fill: TV.muted }, "Farmer"), svg("text", { x: 10, y: by + 46 * big, "font-size": 11, fill: TV.muted }, "Minimum"),
+    svg("text", { x: 10, y: by + 62 * big, "font-size": 11, fill: TV.muted }, "Sold kg"));
+  return g;
+}
+
+function turnRings(m, size) {
+  const fs = m.farmers, us = m.units, c = size / 2, turns = us.map(u => u.turn);
+  const mt = Math.min(1, ...turns), nt = Math.max(1, ...turns);
+  const r0 = size * 0.17, outer = size / 2 - 58, rw = (outer - r0) / (nt - mt + 1), n = Math.max(1, fs.length);
+  const topGap = 0.42, span = 2 * Math.PI - topGap, a0s = -Math.PI / 2 + topGap / 2, gap = Math.min(0.05, 0.5 / n);
+  const P = (r, a) => `${(c + r * Math.cos(a)).toFixed(2)} ${(c + r * Math.sin(a)).toFixed(2)}`;
+  const arc = (a0, a1, ro, ri) => { const big = a1 - a0 > Math.PI ? 1 : 0; return `M${P(ro, a0)} A${ro} ${ro} 0 ${big} 1 ${P(ro, a1)} L${P(ri, a1)} A${ri} ${ri} 0 ${big} 0 ${P(ri, a0)} Z`; };
+  const g = svg("svg", { viewBox: `0 0 ${size} ${size}`, class: "trings", role: "img", "aria-label": `${BOOK_TITLE(m.book)}: turn rings` }, tvDefs());
+  for (let t = mt; t <= nt; t++) { const ri = r0 + (t - mt) * rw; g.append(svg("path", { d: arc(a0s, a0s + span, ri + rw - 2, ri + 2), fill: TV.soft })); }
+  for (const u of us) {
+    const a0 = a0s + u.fi / n * span + gap / 2, a1 = a0s + (u.fi + 1) / n * span - gap / 2;
+    const ri = r0 + (u.turn - mt) * rw + 3, ro = ri + Math.max(6, (rw - 6) * Math.min(1, u.kg / m.unit));
+    const gg = svg("g", { class: "tu", "data-tip": unitTip(u), onclick: () => openPerson(u.fid) },
+      svg("path", { d: arc(a0, a1, ro, ri), fill: uFill(u, m), stroke: u.st === "sold" ? "#fff" : uStroke(u), "stroke-width": u.st === "sold" ? 1.5 : 1.2, "stroke-dasharray": u.st === "unsold" ? "3 3" : null }));
+    const mid = (a0 + a1) / 2, rr = (ri + ro) / 2;
+    if (u.st === "sold" && (a1 - a0) * rr > 20) gg.append(svg("text", { x: c + rr * Math.cos(mid), y: c + rr * Math.sin(mid) + 4, "font-size": 10, "font-weight": 700, "text-anchor": "middle", fill: "#fff" }, u.seq));
+    g.append(gg);
+  }
+  // each turn's name sits on its own ring, just inside the open wedge, so the label and the ring read as one
+  const fsz = Math.max(8, Math.min(11, rw * 0.6));
+  for (let t = mt; t <= nt; t++) {
+    const r = r0 + (t - mt) * rw + rw / 2, a = a0s - 0.02;
+    g.append(svg("text", { x: c + r * Math.cos(a), y: c + r * Math.sin(a) + fsz * 0.35, "font-size": fsz, "font-weight": 600, "text-anchor": "end", fill: TV.ink2 }, t === 0 ? "Ahead" : `T${t}`));
+  }
+  fs.forEach((f, i) => {
+    const a = a0s + (i + 0.5) / n * span, rr = outer + 26, x = c + rr * Math.cos(a), y = c + rr * Math.sin(a);
+    const ring = f.sold >= f.kg - 0.5 ? "#5e8c55" : f.sold > 0 ? "#d39a2f" : TV.out;
+    g.append(svg("g", { class: "tu", "data-tip": `${f.name}\nrecord ${n0(f.rep)} · minimum ${f.ask ? money(f.ask) : "any price"}\nsold ${n0(f.sold)} of ${n0(f.kg)} kg`, onclick: () => openPerson(f.id) },
+      svg("circle", { cx: x, cy: y, r: 17, fill: f.poor ? "#fbeee9" : TV.soft, stroke: ring, "stroke-width": 2.5 }),
+      svg("text", { x, y: y + 4, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: f.poor ? TV.red : TV.ink }, initials(f.name))));
+  });
+  let a = -Math.PI / 2;
+  for (const b of m.buyers) {
+    const sp = b.kg / Math.max(1, m.total) * 2 * Math.PI;
+    g.append(svg("path", { class: "tu", d: arc(a + 0.015, a + sp - 0.015, r0 - 12, r0 - 22), fill: m.bcol[b.name], "data-tip": `${b.name}\n${n0(b.kg)} kg at ${money(b.val / b.kg)}`, onclick: () => openPerson(b.id) }));
+    a += sp;
+  }
+  if (m.sold < m.total) g.append(svg("path", { d: arc(a + 0.015, 1.5 * Math.PI - 0.015, r0 - 12, r0 - 22), fill: TV.out }));
+  const pct = m.total ? Math.round(m.sold / m.total * 100) : 0;
+  g.append(svg("text", { x: c, y: c - 26, "font-size": 13, "font-weight": 600, "text-anchor": "middle", fill: TV.ink2 }, "sold"),
+    svg("text", { x: c, y: c + 18, "font-size": 50, "font-weight": 700, "text-anchor": "middle", fill: TV.ink, "letter-spacing": "-1.5" }, pct + "%"),
+    svg("text", { x: c, y: c + 42, "font-size": 13, "text-anchor": "middle", fill: TV.muted }, `${n0(m.sold)} of ${n0(m.total)} kg`));
+  return g;
+}
+
+function tvKpis(m) {
+  const soldF = m.farmers.filter(f => f.sold > 0).length, pct = m.total ? Math.round(m.sold / m.total * 100) : 0;
+  const k = (l, v, u, s) => el("div", { class: "tv-kpi" }, el("span", { class: "l" }, l), el("b", {}, v, u ? el("small", {}, u) : null), el("span", { class: "s" }, s));
+  return el("div", { class: "tv-kpis" }, k("Sold", `${n0(m.sold)} kg`, null, `${pct}% of ${n0(m.total)} kg offered`),
+    k("Pool price", m.price ? money(m.price) : "-", " /kg", "same for every farmer"),
+    k("Farmers who sold", String(soldF), ` of ${m.farmers.length}`, `turn size ${n0(m.unit)} kg`), k("Buyers", String(m.buyers.length), null, `${m.bids} sealed bids`));
+}
+function tvSwitch(models, cur, pick) {
+  return el("div", { class: "tv-switch", role: "tablist", "aria-label": "Products" }, models.map((m, i) => {
+    const pct = m.total ? m.sold / m.total * 100 : 0, on = i === cur;
+    return el("button", { type: "button", role: "tab", "aria-selected": on ? "true" : "false", class: on ? "on" : "", onclick: () => pick(i) },
+      el("span", { class: "t" }, el("b", {}, BOOK_TITLE(m.book)), el("b", {}, m.price ? money(m.price) : "-", el("small", {}, "/kg"))),
+      el("span", { class: "s" }, `${n0(m.sold)} of ${n0(m.total)} kg sold · ${m.farmers.length} farmers`),
+      el("i", {}, el("u", { style: `width:${pct}%;background:${on ? "#fff" : GC[m.book.slice(-1)] || "#8592a8"}` })));
+  }));
+}
+function tvLegend() {
+  const k = (cls, t) => el("span", {}, el("i", { class: "tvk " + cls }), t);
+  return el("div", { class: "tv-legend" }, k("sold", "Sold · colour is the buyer"), k("open", "Turn did not come"), k("next", "Moved to next pool"), k("no", "Farmer said no"),
+    el("span", {}, el("i", { class: "tvk poor" }, "AB"), "Record under 60: last in each turn"));
+}
+function tvBuyerRows(m) {
+  const mx = Math.max(1, ...m.buyers.map(b => b.kg));
+  return el("div", { class: "tv-buyers" }, el("div", { class: "h" }, el("span", {}, "Buyers · highest bid first"), el("span", {}, "Price")),
+    m.buyers.length ? m.buyers.map((b, i) => el("button", { type: "button", class: "row", onclick: () => openPerson(b.id), title: "Open their messages" },
+      el("i", { class: "rk", style: `background:${m.bcol[b.name]}` }, i + 1),
+      el("span", { class: "n" }, el("b", {}, b.name), el("small", {}, `${n0(b.kg)} kg`)),
+      el("b", { class: "p" }, money(b.val / b.kg), el("small", {}, "/kg")),
+      el("i", { class: "bar" }, el("u", { style: `width:${b.kg / mx * 100}%;background:${m.bcol[b.name]}` })))) : el("p", { class: "muted small" }, "No buyer took this coffee."));
+}
+function tvBuyerStrip(m) {
+  const mx = Math.max(1, ...m.buyers.map(b => b.kg));
+  return el("div", { class: "tv-strip" }, el("div", { class: "h" }, "Buyers · highest bid first"),
+    el("div", { class: "cards", style: `grid-template-columns:repeat(${Math.max(1, m.buyers.length)},minmax(0,1fr))` }, m.buyers.map((b, i) =>
+      el("button", { type: "button", onclick: () => openPerson(b.id), title: "Open their messages" },
+        el("span", { class: "nm" }, el("i", { class: "rk", style: `background:${m.bcol[b.name]}` }, i + 1), el("b", {}, b.name)),
+        el("span", { class: "pr" }, el("b", {}, money(b.val / b.kg), el("small", {}, "/kg")), el("span", {}, `${n0(b.kg)} kg`)),
+        el("i", { class: "bar" }, el("u", { style: `width:${b.kg / mx * 100}%;background:${m.bcol[b.name]}` }))))));
+}
+function tvFarmers(m) {
+  return el("div", { class: "tv-farmers" }, el("div", { class: "h" }, el("span", {}), el("span", {}, "Farmer"), el("span", {}, "Minimum"), el("span", {}, "Sold / kg"), el("span", {}, "Record")),
+    m.farmers.map(f => {
+      const all = f.sold >= f.kg - 0.5, st = all ? ["All sold", "good"] : f.sold > 0 ? ["Part sold", "warn"] : f.carried > 0 ? ["Next pool", "info"] : f.no > 0 ? ["Said no", "bad"] : ["Not reached", ""];
+      return el("button", { type: "button", class: "row", onclick: () => openPerson(f.id), title: "Open their messages" },
+        el("i", { class: "chip" + (f.poor ? " poor" : "") }, initials(f.name)),
+        el("span", { class: "n" }, el("b", {}, f.name), tag(st[0], st[1])),
+        el("span", { class: "r" }, f.ask ? money(f.ask) : "any"),
+        el("span", { class: "r" }, el("b", {}, n0(f.sold)), ` / ${n0(f.kg)}`),
+        el("span", { class: "r" + (f.poor ? " bad" : "") }, n0(f.rep)));
+    }));
+}
+function tvModels(d) {
+  return BOOK_ORDER.filter(b => d.books[b] && !d.books[b].contract && d.lots.some(l => l.book === b)).map(b => turnModel(d, b));
+}
+// Deals: the turn rings, one product at a time, with zoom; buyers and farmers below
+function dealTurns(d) {
+  const ms = tvModels(d);
+  if (!ms.length) return el("p", { class: "muted" }, "Lots appear when offers close.");
+  const box = el("div", { class: "tv" });
+  let cur = 0, zoom = 1;
+  const draw = () => {
+    const m = ms[cur];
+    const ring = el("div", { class: "tv-zoomed", style: `width:${640 * zoom}px;height:${640 * zoom}px` }, turnRings(m, 640));
+    const zb = (t, lab, f) => el("button", { type: "button", class: "tv-zb", "aria-label": lab, onclick: f }, t);
+    box.replaceChildren(tvSwitch(ms, cur, (i) => { cur = i; draw(); }), tvKpis(m),
+      el("div", { class: "tv-ringbar" }, el("span", {}, "Turn rings · Ctrl + scroll, or the buttons, to zoom"),
+        el("div", {}, zb("−", "Zoom out", () => { zoom = Math.max(1, zoom - 0.5); draw(); }), el("button", { type: "button", class: "tv-zb z", "aria-label": "Reset zoom", onclick: () => { zoom = 1; draw(); } }, Math.round(zoom * 100) + "%"),
+          zb("+", "Zoom in", () => { zoom = Math.min(3, zoom + 0.5); draw(); }))),
+      el("div", { class: "tv-ringbox", title: "Ctrl + scroll to zoom", onwheel: (e) => {
+        if (!(e.ctrlKey || e.metaKey)) return;             // Ctrl (or ⌘) + wheel zooms, around the pointer
+        e.preventDefault();
+        const bx = e.currentTarget, r = bx.getBoundingClientRect(), fx = (bx.scrollLeft + e.clientX - r.left) / bx.scrollWidth, fy = (bx.scrollTop + e.clientY - r.top) / bx.scrollHeight;
+        const nz = Math.min(3, Math.max(1, zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+        if (Math.abs(nz - zoom) < 0.001) return;
+        zoom = nz; const inner = bx.firstChild; inner.style.width = inner.style.height = 640 * zoom + "px";
+        bx.parentElement.querySelector(".tv-zb.z").textContent = Math.round(zoom * 100) + "%";
+        bx.scrollLeft = fx * bx.scrollWidth - (e.clientX - r.left); bx.scrollTop = fy * bx.scrollHeight - (e.clientY - r.top);
+      } }, ring),
+      el("div", { class: "tv-two" }, tvBuyerRows(m), tvFarmers(m)), tvLegend());
+  };
+  draw();
+  return box;
+}
+// Overview: the turn grid of the latest auction, one product at a time; buyers along the bottom
+function overviewTurns(d) {
+  const ms = tvModels(d);
+  if (!ms.length) return null;
+  const box = el("div", { class: "tv" });
+  let cur = 0;
+  const draw = () => {
+    // one screen on a 16:9 or 16:10 laptop: products, numbers and the grid on the left, buyers in a rail on the right
+    const m = ms[cur], wide = (box.clientWidth || 1100) >= 1000;
+    const w = Math.max(560, (box.clientWidth || 1100) - (wide ? 330 : 0) - 34);
+    const hBudget = Math.max(260, Math.min(420, window.innerHeight - 520));
+    box.className = "tv tv-ov" + (wide ? " wide" : "");
+    box.replaceChildren(
+      el("div", { class: "tv-main" }, tvSwitch(ms, cur, (i) => { cur = i; draw(); }), tvKpis(m),
+        el("div", { class: "tv-gridbox" }, el("div", { class: "h" }, el("span", {}, "Turn grid · one column per farmer, in priority order"), el("span", {}, "Tile height = kg · number = place in line")),
+          el("div", { class: "c" }, turnGrid(m, w, hBudget))), tvLegend()),
+      wide ? tvBuyerRows(m) : tvBuyerStrip(m));
+  };
+  draw();
+  requestAnimationFrame(draw);              // once the card has its width
+  window.addEventListener("resize", () => { if (box.isConnected) draw(); });
+  return box;
+}
+
 function dealTrucks(d) {
   return el("div", { class: "page" }, d.trucks.length ? d.trucks.map(j => panel(`Truck ${j.code}`, `${words(j.status)}${j.driver ? ", " + j.driver : ""}${j.price ? ", " + money(j.price) : ""}`,
     el("p", { class: "small muted" }, `${kg(j.total_kg)}, budget up to ${money(j.cap)}${j.urgent ? ", express (next day)" : ""}`),

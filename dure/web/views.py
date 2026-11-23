@@ -156,7 +156,9 @@ def deal_detail(m, deal_id) -> dict | None:
                        "contract": book.startswith("contract-"),
                        "reserve": (result.get("_pricing", {}).get("books", {}).get(book, {}) or {}).get("reserve")
                        or (result.get(book) or {}).get("reserve"),
-                       "plan": (plan.get("books") or {}).get(book)}
+                       "plan": (plan.get("books") or {}).get(book),
+                       "line": (result.get("_pricing", {}).get("books", {}).get(book, {}) or {}).get("line"),
+                       "unit": (result.get("_pricing", {}).get("books", {}).get(book, {}) or {}).get("unit")}
     allocs = db.q("SELECT a.*, p.name buyer FROM allocations a JOIN participants p ON p.id=a.buyer_id WHERE a.auction_id=? "
                   "ORDER BY a.book, a.price DESC", (au["id"],))
     jobs = _jobs_for(db, codes)

@@ -593,7 +593,17 @@ const PAGES_overview = async function () {
   const feed = el("section", { class: "card feed" },
     el("div", { class: "ch" }, el("h3", {}, "Live messages", dot), el("span", { class: "muted small", title: "Tap a message to open the conversation" }, "newest first")),
     list);
-  return el("div", { class: "ov" }, brief, el("div", { class: "ov-main" }, el("div", { class: "ov-l" }, el("div", { class: "ov-row" }, ...stageCards(o, offered, pool)), week),
+  // the latest auction once it has a result: who sold, in what order, to whom
+  let turns = null;
+  const au0 = (o.stage || {}).auction;
+  if (au0 && ["confirm", "vote", "done"].includes(au0.status)) {
+    try {
+      const dd = await api("/api/deals/" + au0.id), body = overviewTurns(dd);
+      if (body) turns = el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "This week's auction"),
+        el("a", { href: "#/deals/" + au0.id, class: "small" }, "Open the deal")), body);
+    } catch (e) { turns = null; }
+  }
+  return el("div", { class: "ov" }, brief, turns, el("div", { class: "ov-main" }, el("div", { class: "ov-l" }, el("div", { class: "ov-row" }, ...stageCards(o, offered, pool)), week),
     el("div", { class: "ov-r" }, alerts, feed)));
 };
 
