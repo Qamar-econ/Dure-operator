@@ -1395,12 +1395,17 @@ function tvModels(d) {
   return BOOK_ORDER.filter(b => d.books[b] && !d.books[b].contract && d.lots.some(l => l.book === b)).map(b => turnModel(d, b));
 }
 // Deals: the turn rings, one product at a time, with zoom; buyers and farmers below
+// the chosen product and zoom survive the page's automatic refresh (every few seconds while the market runs)
+const TV_STATE = {};
 function dealTurns(d) {
   const ms = tvModels(d);
   if (!ms.length) return el("p", { class: "muted" }, "Lots appear when offers close.");
   const box = el("div", { class: "tv" });
-  let cur = 0, zoom = 1;
+  const key = "deal:" + d.summary.id, st = TV_STATE[key] = TV_STATE[key] || { cur: 0, zoom: 1 };
+  let cur = Math.min(st.cur, ms.length - 1), zoom = st.zoom;
+  const keep = () => { st.cur = cur; st.zoom = zoom; };
   const draw = () => {
+    keep();
     const m = ms[cur];
     const ring = el("div", { class: "tv-zoomed", style: `width:${640 * zoom}px;height:${640 * zoom}px` }, turnRings(m, 640));
     const zb = (t, lab, f) => el("button", { type: "button", class: "tv-zb", "aria-label": lab, onclick: f }, t);
@@ -1414,7 +1419,7 @@ function dealTurns(d) {
         const bx = e.currentTarget, r = bx.getBoundingClientRect(), fx = (bx.scrollLeft + e.clientX - r.left) / bx.scrollWidth, fy = (bx.scrollTop + e.clientY - r.top) / bx.scrollHeight;
         const nz = Math.min(3, Math.max(1, zoom * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
         if (Math.abs(nz - zoom) < 0.001) return;
-        zoom = nz; const inner = bx.firstChild; inner.style.width = inner.style.height = 640 * zoom + "px";
+        zoom = nz; st.zoom = nz; const inner = bx.firstChild; inner.style.width = inner.style.height = 640 * zoom + "px";
         bx.parentElement.querySelector(".tv-zb.z").textContent = Math.round(zoom * 100) + "%";
         bx.scrollLeft = fx * bx.scrollWidth - (e.clientX - r.left); bx.scrollTop = fy * bx.scrollHeight - (e.clientY - r.top);
       } }, ring),
@@ -1428,8 +1433,10 @@ function overviewTurns(d) {
   const ms = tvModels(d);
   if (!ms.length) return null;
   const box = el("div", { class: "tv" });
-  let cur = 0;
+  const st = TV_STATE["ov:" + d.summary.id] = TV_STATE["ov:" + d.summary.id] || { cur: 0 };
+  let cur = Math.min(st.cur, ms.length - 1);
   const draw = () => {
+    st.cur = cur;
     // fits the left column of the Overview (alerts and messages keep the right): products, figures, buyers in one
     // row, then the grid with thin rows so the card stays about one screen tall
     const m = ms[cur], w = Math.max(520, (box.clientWidth || 900) - 26);

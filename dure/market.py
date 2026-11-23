@@ -1000,7 +1000,10 @@ class Market:
         t = alias.get(topics[0], topics[0]) if topics else "how_it_works"
         facts = self.talk.answer(p, t, text, f"{p['id']}:{text}")
         msg, how = facts, "Dure"
-        if self.s.ai.phrase_answers and text and not self.understander.fast:
+        # the Small AI writes the answer only while the inbox is calm: at a rush (many SMS waiting) Dure's own text
+        # goes out at once rather than making every farmer wait a few seconds more
+        busy = (self.db.val("SELECT COUNT(*) FROM messages WHERE direction='in' AND status='new'") or 0) > 3
+        if self.s.ai.phrase_answers and text and not self.understander.fast and not busy:
             from .ai.phrase import phrase
             msg, how = phrase(self.small_ai, text, facts)
         self.send(p["phone"], msg)
