@@ -61,6 +61,7 @@ class Guardrails:
                                             #           then the lower minimum first ("any price" = the pool's floor),
                                             #           then the better record, then a weekly draw
                                             # "lots"  - (older) whole lots: minimum met, then reputation 70+, then quality risk
+    turn_unit: str = "auto"                 # "turns": "auto" = sold kg / farmers, 25-50 kg in 25 kg steps; "sack" = always 50 kg
     poor_reputation: float = 60.0           # "turns": a farmer below this record sells after everyone else in the same turn
     turn_band: float = 0.0                  # "turns": minimums within this many $ of each other count as equal
     deposit_rate: float = 0.10              # share of awarded value buyers deposit

@@ -6,7 +6,7 @@ link between an SMS and the money it leads to is found by a check, not by a farm
 """
 from __future__ import annotations
 
-LOT_STATUSES = {"offered", "cancelled", "in_auction", "priced", "yes", "no", "unsold", "picked", "inspected",
+LOT_STATUSES = {"offered", "cancelled", "in_auction", "priced", "yes", "no", "unsold", "carried", "picked", "inspected",
                 "rejected", "settled"}
 SOLD = ("yes", "picked", "inspected", "settled")
 # The GSM 03.38 alphabet every phone reads as plain SMS (160 characters per message). One character outside it

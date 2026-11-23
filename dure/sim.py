@@ -344,7 +344,7 @@ class Simulator:
             self.say(p, r.choice(self.CONFIRM), r.randint(1, 25)); return
         if ask == "withdraw":                      # Dure asked to confirm taking the coffee out
             self.say(p, r.choice(["yes", "yes take it out", "YES"]), r.randint(2, 40)); return
-        lots = m.db.q("SELECT id, code, status, offered_price, kg, prelim_grade FROM lots WHERE farmer_id=? ORDER BY id DESC LIMIT 6",
+        lots = m.db.q("SELECT id, code, status, offered_price, kg, prelim_grade, carried_from FROM lots WHERE farmer_id=? ORDER BY id DESC LIMIT 6",
                       (p.pid,))
         for l in lots:
             if l["code"] not in self.truth:
@@ -373,6 +373,13 @@ class Simulator:
                 if e and t["ask"] > e["high"] and r2.random() < 0.5:
                     t["ask"] = round((e["low"] + e["high"]) / 2, 2)
                     self.say(p, r2.choice([f"minimum {t['ask']:.2f}", f"ok lower my minimum to {t['ask']:.2f}"]), r2.randint(10, 300))
+        for l in [x for x in lots if x["status"] == "unsold" and not x.get("carried_from")]:
+            if ("carry", l["id"]) not in done:
+                done.add(("carry", l["id"]))
+                r3 = random.Random(f"{self.seed}-carry-{l['id']}")      # its own stream, as for the reminder
+                if r3.random() < 0.6:
+                    self.say(p, r3.choice(["NEXT", "next", "next pool", "ok next"]), r3.randint(30, 600))
+                    return
         if m.db.val("SELECT COUNT(*) FROM settlements WHERE farmer_id=? AND status='cash_reported'", (p.pid,)) and \
                 ("cash", now.date()) not in done:
             done.add(("cash", now.date()))

@@ -745,6 +745,8 @@ class Market:
             ch = state["choices"]
             if 0 <= k < len(ch["lots"]):
                 return Intent(ch["intent"], dict(ch.get("fields") or {}, lot=ch["lots"][k]), 1.0, "rules")
+        if re.fullmatch(r"\s*(next|next (pool|week|time|auction)|yes next|ok next)\s*[.!]*\s*", text, re.I):
+            return Intent("carry", {}, 1.0, "rules")
         if re.fullmatch(r"\s*(help|menu|\?+|ajuda|ajudu)\s*[.!]*\s*", text, re.I):
             return Intent("help", {}, 1.0, "rules")
         if state.get("menu") and re.fullmatch(r"\s*[1-8]\s*[.)]?\s*", text) and not expect:
@@ -857,6 +859,8 @@ class Market:
             return
         if i == "handoff":
             return self._handoff(p, state.get("_text", ""))
+        if i == "carry":
+            return self._carry(p)
         if i == "price":
             ref = self.reference_price()
             tot = sum(v["kg"] for v in self.pool_totals(w["id"]).values())
@@ -1001,6 +1005,25 @@ class Market:
         self.send(p["phone"], msg)
         self.db.x("UPDATE messages SET parser=? WHERE id=(SELECT MAX(id) FROM messages WHERE phone=? AND direction='out')",
                   (f"answer: {how}", p["phone"]))
+
+    def _carry(self, p) -> None:
+        """NEXT after an unsold lot: the same coffee (kg, minimum, grade) goes into the next pool, once, and stands
+        ahead of the line there: its turns count one turn earlier, because it already waited a cycle."""
+        l = self.db.one("SELECT * FROM lots WHERE farmer_id=? AND status='unsold' AND updated_at>=? ORDER BY id DESC LIMIT 1",
+                        (p["id"], iso(self.now - timedelta(days=10))))
+        if not l:
+            self.send(p["phone"], self.tr(p, "carry_none"))
+            return
+        if l.get("carried_from"):
+            self.send(p["phone"], self.tr(p, "carry_once"))
+            return
+        w = self.week()
+        new = self.create_lot(self.participant(p["id"]), w, {"kg": l["kg"], "price": l["ask_price"], "dryness": l["dryness"],
+                                                              "grade": l["stated_grade"]})
+        self.db.x("UPDATE lots SET carried_from=?, prelim_grade=?, photo_grade=? WHERE id=?",
+                  (l["code"], l["prelim_grade"], l.get("photo_grade"), new["id"]))
+        self.db.x("UPDATE lots SET status='carried', updated_at=? WHERE id=?", (self.nows(), l["id"]))
+        self.send(p["phone"], self.tr(p, "carried", code=new["code"], ask=money(l["ask_price"]) if l["ask_price"] else "any price"))
 
     def _handoff(self, p, text: str) -> None:
         """A message about coffee or Dure that Dure cannot answer from its own records goes to a person, word for word.
@@ -2193,23 +2216,32 @@ class Market:
         why, sacks = {}, []
         bag = self.s.bag_kg
         turn_of: dict = {}                              # sacks each farmer already has in the line (across lots)
+        ok = []
         for l in sorted(lots, key=lambda x: x["id"]):
             est = bp * (weights[l["prelim_grade"]] / (weights.get("B") or 1) if book == "blended" else 1)
             if l["ask_price"] and l["ask_price"] > est + 1e-9:
                 why[l["id"]] = f"The price for {gname} coffee ({money(est)}/kg) was below your minimum of {money(l['ask_price'])}/kg."
                 continue
+            ok.append(l)
+        # the size of a turn follows the day: sold kg shared by the farmers who can sell, in 25 kg steps between
+        # 25 kg and one sack, so a small sale reaches more farmers instead of a few whole sacks
+        step = self.s.guardrails.unit_kg
+        farmers = len({l["farmer_id"] for l in ok}) or 1
+        unit = min(bag, max(step, int(sold / farmers / step) * step)) if self.s.guardrails.turn_unit == "auto" else bag
+        for l in ok:
             luck.setdefault(l["farmer_id"], draw.random())
-            n = max(1, int(round(l["kg"] / bag)))
+            n = max(1, int(round(l["kg"] / unit)))
             per = l["kg"] / n
             done = turn_of.get(l["farmer_id"], 0)
             turn_of[l["farmer_id"]] = done + n
+            early = 1 if l.get("carried_from") else 0       # coffee carried from an unsold week stands one turn ahead
             for k in range(n):
                 a = l["ask_price"] or floor
                 band = self.s.guardrails.turn_band
                 if band:
                     a = round(int((a + 1e-9) / band) * band, 4)  # minimums in the same band count as equal
                 poor = 1 if (l["rep"] if l["rep"] is not None else 50) < self.s.guardrails.poor_reputation else 0
-                sacks.append(((done + k + 1), poor, a, -(l["rep"] or 0), luck[l["farmer_id"]], l["id"], per))
+                sacks.append(((done + k + 1 - early), poor, a, -(l["rep"] or 0), luck[l["farmer_id"]], l["id"], per))
         sacks.sort()
         cap = sold * 1.10
         got, cum = {}, 0.0

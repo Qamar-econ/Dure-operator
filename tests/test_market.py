@@ -60,8 +60,9 @@ def test_full_week_closes_and_balances(seed):
     for st in db.q("SELECT * FROM settlements"):
         assert st["status"] == "paid"
         assert abs(st["amount"] - st["kg"] * st["price"]) < 0.01
-    # no lot is left in limbo
-    assert not db.q("SELECT * FROM lots WHERE status IN ('offered','in_auction','priced','yes','picked')")
+    # no lot is left in limbo (unsold coffee a farmer moved to the next pool waits there, on offer)
+    assert not db.q("SELECT * FROM lots WHERE status IN ('offered','in_auction','priced','yes','picked') "
+                    "AND NOT (status='offered' AND carried_from IS NOT NULL)")
 
 
 def test_blended_settlement_preserves_the_clearing_total():
@@ -968,3 +969,37 @@ def test_ai_phrased_answers_keep_dures_numbers():
     assert phrase(Model("Grade B is about $2.57—$3.05 \U0001F600"), "price?", facts)[0] == facts
     v4 = Model("anything"); v4.model_path = "dure-reader-v4-3b-q4_k_m.gguf"
     assert phrase(v4, "price?", facts) == (facts, "Dure")                             # v4 only reads, it does not write
+
+
+@pytest.mark.parametrize("unit,sellers", [("auto", 8), ("sack", 4)])
+def test_a_small_sale_reaches_more_farmers_with_the_day_sized_turn(unit, sellers):
+    """200 kg sold among ten farmers: turns of 25 kg reach eight of them, whole sacks only four."""
+    st = Settings(); st.guardrails.min_buyers = 1; st.guardrails.min_auction_kg = 500; st.guardrails.turn_unit = unit
+    rt, clock, gw = small_market(st)
+    m = rt.market
+    bid = m.add_participant("buyer", "Processor A", "+260961000001")
+    pin = m.issue_pin(bid)
+    m.add_participant("driver", "Driver", "+260951000001", capacity_kg=20000)
+    phones = [f"+26097300{i:04d}" for i in range(10)]
+    for i, ph in enumerate(phones):
+        m.add_participant("farmer", f"F{i}", ph, "Mbabala Market", reputation=65)
+    clock.advance(90); rt.step()
+    say(rt, gw, "+260961000001", "DEMAND 200 3.00", "buy")
+    for ph in phones:
+        say(rt, gw, ph, "100 kg dry"); say(rt, gw, ph, "OK")
+    advance_to(rt, clock, datetime(2026, 11, 12, 8, 30))
+    au = rt.db.one("SELECT * FROM auctions")
+    book = next(iter(m.open_supply(au["id"])))
+    say(rt, gw, "+260961000001", f"BID {'BLEND' if book == 'blended' else book[-1]} 3.00 200 #{pin}", "buy")
+    advance_to(rt, clock, datetime(2026, 11, 12, 14, 15))
+    say(rt, gw, "+260961000001", f"CONFIRM #{pin}", "buy")
+    advance_to(rt, clock, datetime(2026, 11, 12, 15, 30))
+    sold = rt.db.q("SELECT DISTINCT farmer_id FROM lots WHERE status IN ('priced','yes')")
+    assert len(sold) == sellers
+    if unit == "sack":                      # an unsold farmer moves the coffee to the next pool, once
+        l = rt.db.one("SELECT l.*, p.phone FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.status='unsold' LIMIT 1")
+        assert "NEXT" in gw.inbox_of[l["phone"]][-1]
+        assert "next pool" in say(rt, gw, l["phone"], "next")
+        new = rt.db.one("SELECT * FROM lots WHERE carried_from=?", (l["code"],))
+        assert new and new["status"] == "offered" and new["kg"] == l["kg"]
+        assert rt.db.val("SELECT status FROM lots WHERE id=?", (l["id"],)) == "carried"
