@@ -11,6 +11,7 @@ Accounts are shared: the live database holds them and the simulation gets a copy
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from datetime import datetime, timedelta
@@ -28,6 +29,9 @@ class Hub:
         self.port = port
         self.hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
         self.origins = {f"http://{h}" for h in self.hosts}
+        # Testing in GitHub Codespaces: the proxy rewrites Origin to its own local https address.
+        if os.environ.get("CODESPACE_NAME"):
+            self.origins |= {f"https://localhost:{port}", f"https://127.0.0.1:{port}"}
         self.apps = {"live": live_app, "sim": None}
         self.rts = {"live": live_rt, "sim": None}
         self.sim = None
