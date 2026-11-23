@@ -1206,13 +1206,20 @@ function turnModel(d, book) {
   // buyers' kilograms cover the sold shares in line order, one block per buyer, the highest average price first (the
   // same order as the buyer list). Every farmer gets the pool price, so this shows each buyer's share of the line,
   // not a deal between one buyer and one farmer; the truck plan decides whose sacks go where.
+  // kilograms a buyer took at the last call (the fixed price after the sealed bids) are drawn with a red outline
+  const lcBids = (b.bids || []).filter(x => x.round !== 1);
+  const isLC = (a) => lcBids.some(x => x.buyer_id === a.buyer_id && Math.abs(x.price - a.price) < 0.005);
   const per = {};
-  allocs.forEach(a => { const r = per[a.buyer] = per[a.buyer] || { name: a.buyer, id: a.buyer_id, kg: 0, val: 0 }; r.kg += a.kg; r.val += a.kg * a.price; });
-  const q = Object.values(per).sort((x, y) => y.val / y.kg - x.val / x.kg).map(r => ({ name: r.name, id: r.id, kg: r.kg, price: r.val / r.kg }));
+  allocs.forEach(a => { const r = per[a.buyer] = per[a.buyer] || { name: a.buyer, id: a.buyer_id, kg: 0, val: 0, lc: 0 }; r.kg += a.kg; r.val += a.kg * a.price; if (isLC(a)) r.lc += a.kg; });
+  const q = Object.values(per).sort((x, y) => y.val / y.kg - x.val / x.kg).map(r => ({ name: r.name, id: r.id, kg: r.kg, price: r.val / r.kg, sealed: r.kg - r.lc }));
   units.forEach((u, i) => {
     u.seq = i + 1; if (u.st !== "sold") return;
     let need = u.kg; u.buyers = [];
-    while (need > 1e-6 && q.length) { const t = Math.min(need, q[0].kg); u.buyers.push([q[0].name, t, q[0].price]); need -= t; q[0].kg -= t; if (q[0].kg <= 1e-6) q.shift(); }
+    while (need > 1e-6 && q.length) {
+      const t = Math.min(need, q[0].kg), lc = q[0].sealed <= 1e-6;    // a buyer's sealed kg first, its last-call kg after
+      u.buyers.push([q[0].name, t, q[0].price]); if (lc) u.lastCall = true;
+      need -= t; q[0].kg -= t; q[0].sealed = Math.max(0, q[0].sealed - t); if (q[0].kg <= 1e-6) q.shift();
+    }
   });
   const names = Object.values(per).sort((x, y) => y.val / y.kg - x.val / x.kg).map(r => r.name);
   const bcol = Object.fromEntries(names.map((n, i) => [n, TV.buyers[i % TV.buyers.length]]));
@@ -1225,7 +1232,7 @@ function turnModel(d, book) {
 function cmpKey(a, b) { for (let i = 0; i < a.length; i++) { if (a[i] < b[i]) return -1; if (a[i] > b[i]) return 1; } return 0; }
 function unitTip(u) {
   const s = { sold: "sold", unsold: "turn did not come, stays the farmer's", carried: "turn did not come, moved to the next pool", no: "farmer said no" }[u.st];
-  return `#${u.seq} · ${u.turn ? "turn " + u.turn : "ahead (carried over)"}\n${u.f.name} · ${n0(u.kg)} kg · ${s}` + (u.buyers && u.buyers.length ? "\n" + u.buyers.map(b => `${b[0]} at ${money(b[2])}`).join(", ") : "");
+  return `#${u.seq} · ${u.turn ? "turn " + u.turn : "ahead (carried over)"}\n${u.f.name} · ${n0(u.kg)} kg · ${s}` + (u.buyers && u.buyers.length ? "\n" + u.buyers.map(b => `${b[0]} at ${money(b[2])}`).join(", ") : "") + (u.lastCall ? "\nbought at the last call" : "");
 }
 function tvDefs() {
   return svg("defs", {},
@@ -1235,7 +1242,7 @@ function tvDefs() {
       svg("rect", { width: 6, height: 6, fill: "#f3f5f9" }), svg("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: "#7d8aa3", "stroke-width": 1.6 })));
 }
 const uFill = (u, m) => u.st === "sold" ? (m.bcol[(u.buyers[0] || [])[0]] || TV.ink) : u.st === "no" ? "url(#tvNo)" : u.st === "carried" ? "url(#tvNext)" : "#fff";
-const uStroke = (u) => ({ sold: "none", unsold: "#c3cbd8", carried: "#7d8aa3", no: TV.red })[u.st];
+const uStroke = (u) => u.st === "sold" && u.lastCall ? TV.red : ({ sold: "none", unsold: "#c3cbd8", carried: "#7d8aa3", no: TV.red })[u.st];
 
 function turnGrid(m, width, maxH) {
   const fs = m.farmers, us = m.units, turns = us.map(u => u.turn);
@@ -1255,7 +1262,8 @@ function turnGrid(m, width, maxH) {
   for (const u of us) {
     const x = left + u.fi * (cw + gx), y = 8 + (nt - u.turn) * (ch + gy), h = Math.max(8, ch * Math.min(1, u.kg / m.unit));
     const gg = svg("g", { class: "tu", "data-tip": unitTip(u), onclick: () => openPerson(u.fid) },
-      svg("rect", { x, y: y + ch - h, width: cw, height: h, rx: 7, fill: uFill(u, m), stroke: uStroke(u), "stroke-width": 1.4, "stroke-dasharray": u.st === "unsold" ? "3 3" : null }));
+      u.lastCall ? svg("rect", { x: x - 2, y: y + ch - h - 2, width: cw + 4, height: h + 4, rx: 9, fill: "none", stroke: TV.red, "stroke-width": 2 }) : null,
+      svg("rect", { x, y: y + ch - h, width: cw, height: h, rx: 7, fill: uFill(u, m), stroke: u.lastCall ? "#fff" : uStroke(u), "stroke-width": u.lastCall ? 1.5 : 1.4, "stroke-dasharray": u.st === "unsold" ? "3 3" : null }));
     if (u.st === "sold") gg.append(svg("text", { x: x + cw / 2, y: y + ch - h / 2 + 4, "font-size": 11 * big, "font-weight": 600, "text-anchor": "middle", fill: "#fff" }, u.seq));
     g.append(gg);
   }
@@ -1286,7 +1294,7 @@ function turnRings(m, size) {
     const a0 = a0s + u.fi / n * span + gap / 2, a1 = a0s + (u.fi + 1) / n * span - gap / 2;
     const ri = r0 + (u.turn - mt) * rw + 3, ro = ri + Math.max(6, (rw - 6) * Math.min(1, u.kg / m.unit));
     const gg = svg("g", { class: "tu", "data-tip": unitTip(u), onclick: () => openPerson(u.fid) },
-      svg("path", { d: arc(a0, a1, ro, ri), fill: uFill(u, m), stroke: u.st === "sold" ? "#fff" : uStroke(u), "stroke-width": u.st === "sold" ? 1.5 : 1.2, "stroke-dasharray": u.st === "unsold" ? "3 3" : null }));
+      svg("path", { d: arc(a0, a1, ro, ri), fill: uFill(u, m), stroke: u.lastCall ? TV.red : u.st === "sold" ? "#fff" : uStroke(u), "stroke-width": u.lastCall ? 2.5 : u.st === "sold" ? 1.5 : 1.2, "stroke-dasharray": u.st === "unsold" ? "3 3" : null }));
     const mid = (a0 + a1) / 2, rr = (ri + ro) / 2;
     if (u.st === "sold" && (a1 - a0) * rr > 20) gg.append(svg("text", { x: c + rr * Math.cos(mid), y: c + rr * Math.sin(mid) + 4, "font-size": 10, "font-weight": 700, "text-anchor": "middle", fill: "#fff" }, u.seq));
     g.append(gg);
@@ -1336,7 +1344,7 @@ function tvSwitch(models, cur, pick) {
 }
 function tvLegend() {
   const k = (cls, t) => el("span", {}, el("i", { class: "tvk " + cls }), t);
-  return el("div", { class: "tv-legend" }, k("sold", "Sold · colour is the buyer"), k("open", "Turn did not come"), k("next", "Moved to next pool"), k("no", "Farmer said no"),
+  return el("div", { class: "tv-legend" }, k("sold", "Sold · colour is the buyer"), k("lc", "Bought at the last call"), k("open", "Turn did not come"), k("next", "Moved to next pool"), k("no", "Farmer said no"),
     el("span", {}, el("i", { class: "tvk poor" }, "AB"), "Record under 60: last in each turn"));
 }
 function tvBuyerRows(m) {
