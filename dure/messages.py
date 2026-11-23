@@ -48,6 +48,8 @@ EN = {
     "sold_final": "{Lot} is already sold and the buyer is counting on it, so it can't be cancelled by SMS now.\n\nIf something is really wrong, reply HELP and choose 8 to talk to the Dure officer.",
     "vote_no_until": "\n\nChanged your mind? Reply YES before {t}.",
     "priced": "The auction is done.\nBuyers offered {p}/kg for {lot}: about {est} in total.\n\nReply YES to sell or NO to keep it.\nAnswer by {t}.",
+    "weekend": "Dure is closed on Saturdays and Sundays. We have your message and will answer it on {when}. Nothing is lost.",
+    "weekend_buyer": "Dure is closed on Saturdays and Sundays. Please send this again on {when}.",
     "unsold": "No buyer took {lot} this time. {why}\n\nReply NEXT to put it in the next pool, ahead of the line. Or keep it: it's yours.",
     "carried": "Done: {lot} goes into the next pool, ahead of the line.\n\nYour minimum stays {ask}. The check at pickup confirms the grade.",
     "carry_none": "There's no unsold coffee of yours to move. To sell more, tell me how much, e.g. '{example}'.",

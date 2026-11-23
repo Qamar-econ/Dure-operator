@@ -584,6 +584,45 @@ class Market:
                    (f"grade {res['grade']} ({res['conf']:.0%})" if res["kind"] == "graded" else res.get("reason", res["kind"])), "info")
         return res
 
+    # ------------------------------------------------------------ weekends: Dure is closed
+    def reopens(self) -> datetime:
+        """Monday 06:00 after now (when held weekend messages are answered)."""
+        d = (self.now + timedelta(days=7 - self.now.weekday())).replace(hour=6, minute=0, second=0, microsecond=0)
+        return d
+
+    def _weekend_hold(self, mid: int, channel: str, phone: str) -> None:
+        """A message at the weekend is kept and answered on Monday morning. The sender hears so once per weekend.
+        Farmers' messages are replayed on Monday; business lines (PIN) are asked to send again, since the PIN
+        is never stored."""
+        p = self.by_phone(phone)
+        farmer = channel == self.s.sell_channel and (not p or p["role"] == "farmer")
+        if not p and channel != self.s.sell_channel:
+            self.db.x("UPDATE messages SET status='rejected' WHERE id=?", (mid,))
+            return
+        self.db.x("UPDATE messages SET status=? WHERE id=?", ("held" if farmer else "closed", mid))
+        key = f"weekend_told:{phone}:{self.reopens():%Y-%m-%d}"
+        if self.db.flag(key):
+            return
+        self.db.set_flag(key, True, self.nows())
+        when = f"Monday from {self.reopens():%H:%M}"
+        if farmer:
+            self.send(phone, self.tr(p["id"], "weekend", when=when) if p else messages.text("en", "weekend", when=when), channel)
+        else:
+            self.send(phone, messages.text(self.lang_of(p["id"]), "weekend_buyer", when=when), channel)
+
+    def release_weekend(self) -> None:
+        """Monday from 06:00: answer the farmers' messages that arrived at the weekend, oldest first."""
+        if self.now.weekday() >= 5 or self.now.hour < 6:
+            return
+        held = self.db.q("SELECT * FROM messages WHERE direction='in' AND status='held' ORDER BY id")
+        for r in held:
+            self.db.x("UPDATE messages SET status='replayed' WHERE id=?", (r["id"],))
+            self._replaying = True
+            try:
+                self.handle_inbound(r["channel"], r["phone"], r["text"])
+            finally:
+                self._replaying = False
+
     def handle_photo(self, channel: str, phone: str, data: bytes, precomputed: dict | None = None) -> None:
         """A photo a farmer sent (MMS): it is graded for their newest lot on offer. In the simulation the bank's
         photos carry the grade the same grader worked out for them beforehand (precomputed)."""
@@ -650,6 +689,9 @@ class Market:
         mid = self.db.x("INSERT INTO messages(direction,channel,phone,text,status,created_at) VALUES('in',?,?,?,?,?)",
                         (channel, phone, stored, "duplicate" if dup else "received", self.nows()))
         if dup or not text:
+            return
+        if self.now.weekday() >= 5 and not getattr(self, "_replaying", False):
+            self._weekend_hold(mid, channel, phone)
             return
         p = self.by_phone(phone)
         on_behalf = None
@@ -2652,6 +2694,7 @@ class Market:
     def tick(self) -> None:
         """Advance every deadline that has passed. Judgement calls are left to the Operator."""
         now = self.now
+        self.release_weekend()
         w = self.week()
         t = self.times(w)
         if w["phase"] == "pre" and now >= t["intake_close"]:

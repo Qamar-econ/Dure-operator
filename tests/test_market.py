@@ -506,7 +506,7 @@ def test_express_lots_are_picked_up_the_next_day():
 
 
 def test_late_start_and_offers_after_close_roll_to_next_week():
-    clock = SimClock(datetime(2026, 11, 14, 10, 0))      # a Saturday
+    clock = SimClock(datetime(2026, 11, 13, 10, 0))      # a Friday, after offers closed
     gw = SimGateway()
     rt = build(Settings(), ":memory:", clock, gw)
     rt.market.add_participant("farmer", "F", "+260971000001", "X")
@@ -1037,3 +1037,30 @@ def test_taking_back_an_automatic_yes_costs_a_little_record_and_says_so():
     reply = say(rt, gw, l["phone"], "NO")
     assert "record goes down" in reply
     assert rt.db.val("SELECT reputation FROM participants WHERE phone=?", (l["phone"],)) == l["rep"] - 3
+
+
+def test_weekend_messages_are_held_until_monday():
+    clock = SimClock(datetime(2026, 11, 14, 10, 0))      # a Saturday
+    gw = SimGateway()
+    rt = build(Settings(), ":memory:", clock, gw)
+    rt.market.add_participant("farmer", "F", "+260971000001", "X")
+    rt.step()
+    r = say(rt, gw, "+260971000001", "6 bags dry")
+    assert "closed on Saturdays and Sundays" in r and "Monday from 06:00" in r
+    n = len(gw.inbox_of["+260971000001"])
+    say(rt, gw, "+260971000001", "hello")
+    assert len(gw.inbox_of["+260971000001"]) == n          # told once per weekend
+    assert rt.db.val("SELECT COUNT(*) FROM messages WHERE status='held'") == 2
+    advance_to(rt, clock, datetime(2026, 11, 16, 7, 0))    # Monday
+    assert rt.db.val("SELECT COUNT(*) FROM messages WHERE status='held'") == 0
+    assert len(gw.inbox_of["+260971000001"]) > n           # answered on Monday
+
+
+def test_plan_skips_weekends():
+    from dure.planning import lay_out
+    from dure.clock import parse
+    t = lay_out("week", "2026-11-14")                       # a Saturday start moves to Monday
+    assert all(parse(v).weekday() < 5 for v in t.values())
+    assert parse(t["intake_open"]).weekday() == 0
+    t2 = lay_out("two_weeks", "2026-11-16")
+    assert all(parse(v).weekday() < 5 for v in t2.values())

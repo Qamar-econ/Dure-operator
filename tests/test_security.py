@@ -404,8 +404,9 @@ def test_manual_truck_and_weekly_report(tmp_path):
     farmer = s.rt.db.one("SELECT id FROM participants WHERE role='farmer'")["id"]
     job2 = c.get("/api/trucks").json()[0]["code"]
     assert c.post(f"/api/trucks/{job2}/assign", json={"driver_id": farmer, "price": 1}, headers={"X-CSRF": csrf}).status_code == 400
-    s.run_until(datetime(2026, 11, 15, 12, 0))
-    rep = c.get("/api/report").json()[0]
+    s.run_until(datetime(2026, 11, 17, 12, 0))          # a late truck collects on Monday (no weekend pickups)
+    reps = c.get("/api/report").json()
+    rep = next(r for r in reps if r["sold_kg"] > 0)       # the new week opened Monday with nothing sold yet
     assert rep["sold_kg"] > 0 and rep["avg_price"] and rep["reference_price"] == 2.8
     assert rep["bidders"] >= 1 and 0 < rep["top_buyer_share"] <= 1
 

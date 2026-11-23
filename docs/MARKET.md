@@ -115,3 +115,12 @@ rose or held, or the farmer is comparing another grade, Dure answers with the nu
 fell, Dure says by how much and what happened in that auction (pool size, kilograms sold, number of
 bidders), and the complaint also goes to the operator as a call-back task. Dure never changes a
 price in reply to an SMS.
+
+## Weekends
+
+Dure is closed on Saturdays and Sundays. A planned cycle never puts a step (offers, bids, votes, truck,
+pickup) on a weekend: preset day offsets count working days, and Dure Mind's plan check refuses a weekend step.
+Late trucks collect on the next working day and payments fall on the working day after pickup. An SMS at the
+weekend gets one reply ("Dure is closed on Saturdays and Sundays... Monday from 06:00"). Farmers' messages are
+kept and answered on Monday from 06:00, oldest first; buyers and drivers are asked to send again on Monday,
+because their PIN is never stored.

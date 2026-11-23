@@ -597,6 +597,8 @@ svg.tv .fairdash { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 3 2; }
 .gc-times span { position: absolute; right: 6px; font-size: 10.5px; color: var(--muted); }
 .gc-col { position: relative; border-left: 1px solid var(--line2); }
 .gc-col.today { background: color-mix(in srgb, var(--leaf2) 35%, transparent); }
+.gc-col.closed { background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--line2) 55%, transparent) 6px 7px); }
+.gc-dh.closed { opacity: .55; }
 .gc-col .hr { position: absolute; left: 0; right: 0; border-top: 1px solid var(--line2); }
 .gc-ev { position: absolute; border: 0; border-radius: 6px; padding: 2px 6px; text-align: left; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; font-size: 11px; line-height: 1.25; color: var(--ink); box-shadow: 0 0 0 1px var(--paper); }
 .gc-ev b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

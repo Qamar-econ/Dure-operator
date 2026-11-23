@@ -51,7 +51,7 @@ def test_a_planned_cycle_runs_by_itself_from_offers_to_payment():
     w = m.week()
     assert w["phase"] == "intake" and w["preset"] == "short"
     assert any("pool is open" in t for box in s.gw.inbox_of.values() for t in box)
-    s.run_until(datetime(2026, 11, 18, 12, 0))
+    s.run_until(datetime(2026, 11, 20, 12, 0))         # Friday start: the steps skip the weekend
     w = m.db.one("SELECT * FROM weeks WHERE preset='short'")
     assert m.db.val("SELECT COUNT(*) FROM auctions WHERE week_id=? AND kind='main'", (w["id"],)) == 1
     assert m.db.val("SELECT COUNT(*) FROM settlements WHERE week_id=?", (w["id"],)) > 0

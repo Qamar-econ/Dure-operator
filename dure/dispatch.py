@@ -122,12 +122,13 @@ def tender_for_lots(m, week_id: int, lots: list[dict], close, urgent: bool = Fal
 
 
 def pickup_day(m, j: dict):
-    """Regular jobs: the week's pickup day. Urgent (express) jobs and late jobs: the next day."""
+    """Regular jobs: the week's pickup day. Urgent (express) jobs and late jobs: the next working day."""
+    from .planning import next_workday
     w = m.db.one("SELECT * FROM weeks WHERE id=?", (j["week_id"],))
     t = m.times(w)["pickup"]
     if not j.get("urgent") and m.now.date() < t.date():
         return t
-    return (m.now + timedelta(days=1)).replace(hour=0, minute=0)
+    return next_workday((m.now + timedelta(days=1)).replace(hour=0, minute=0))
 
 
 def job_words(m, j: dict) -> str:

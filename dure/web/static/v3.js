@@ -180,7 +180,7 @@ function gcal(cal, o = {}) {
     rows[r].push(b); b.row = r;
   }
   const head = el("div", { class: "gc-head" }, el("div", { class: "gc-gut" }),
-    cal.days.map((d, i) => { const dd = dt(d.date); return el("div", { class: "gc-dh" + (i === today ? " today" : "") },
+    cal.days.map((d, i) => { const dd = dt(d.date); return el("div", { class: "gc-dh" + (i === today ? " today" : "") + (dd.getDay() % 6 === 0 ? " closed" : ""), title: dd.getDay() % 6 === 0 ? "Dure is closed at weekends" : "" },
       el("span", { class: "dw" }, DAYS[(dd.getDay() + 6) % 7] + (cal.rolling && (i === 0 || dd.getDate() === 1) ? " " + dd.toLocaleString("en-GB", { month: "short" }) : "")),
       el("span", { class: "dn" }, dd.getDate())); }));
   const lane = el("div", { class: "gc-lane", style: `grid-template-rows: repeat(${Math.max(1, rows.length)}, 22px)` }, el("div", { class: "gc-gut small muted" }, ""),
@@ -192,7 +192,8 @@ function gcal(cal, o = {}) {
     Array.from({ length: h1 - h0 }, (_, k) => { const every = hpx < 11 ? 3 : hpx < 15 ? 2 : 1;
       return k && (h0 + k) % every === 0 ? el("span", { style: `top:${k * hpx - 6}px` }, `${String(h0 + k).padStart(2, "0")}:00`) : null; }).filter(Boolean));
   const cols = Array.from({ length: N }, (_, i) => {
-    const c = el("div", { class: "gc-col" + (i === today ? " today" : i < today ? " past" : ""), style: `height:${H}px` });
+    const wk = dt(cal.days[i].date).getDay() % 6 === 0;
+    const c = el("div", { class: "gc-col" + (i === today ? " today" : i < today ? " past" : "") + (wk ? " closed" : ""), style: `height:${H}px` });
     for (let k = 1; k < h1 - h0; k++) c.append(el("i", { class: "hr", style: `top:${k * hpx}px` }));
     const evs = timed.filter(b => b.ds === i).sort((a, b) => a.s - b.s);
     const lanes = [];               // side-by-side when two steps overlap, as Google Calendar does
