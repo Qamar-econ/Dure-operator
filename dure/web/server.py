@@ -171,7 +171,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
             return PlainTextResponse("forbidden host", status_code=403)
         origin = request.headers.get("origin")
         if request.method not in ("GET", "HEAD") and origin is not None and origin not in allowed_origins:
-            return PlainTextResponse("forbidden origin", status_code=403)
+            return PlainTextResponse("forbidden origin" + (f" [{origin}]" if os.environ.get("CODESPACE_NAME") else ""), status_code=403)
         limit = (12 * 1024 * 1024 if request.url.path.endswith("/photo") else
                  4 * 1024 ** 3 if request.url.path == "/api/packs/upload" else 64 * 1024)
         if request.method not in ("GET", "HEAD") and request.headers.get("transfer-encoding", "").lower() == "chunked":
