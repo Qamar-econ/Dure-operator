@@ -1211,14 +1211,19 @@ function turnModel(d, book) {
   const isLC = (a) => lcBids.some(x => x.buyer_id === a.buyer_id && Math.abs(x.price - a.price) < 0.005);
   const per = {};
   allocs.forEach(a => { const r = per[a.buyer] = per[a.buyer] || { name: a.buyer, id: a.buyer_id, kg: 0, val: 0, lc: 0 }; r.kg += a.kg; r.val += a.kg * a.price; if (isLC(a)) r.lc += a.kg; });
-  const q = Object.values(per).sort((x, y) => y.val / y.kg - x.val / x.kg).map(r => ({ name: r.name, id: r.id, kg: r.kg, price: r.val / r.kg, sealed: r.kg - r.lc }));
+  // sealed-bid kilograms fill the line first (highest price first), then what was bought at the last call, which
+  // came after the sealed bids: a buyer who did both shows up twice, its last-call block at the end
+  const sealedQ = [], lcQ = [];
+  allocs.forEach(a => (isLC(a) ? lcQ : sealedQ).push({ name: a.buyer, id: a.buyer_id, kg: a.kg, price: a.price, lc: isLC(a) }));
+  sealedQ.sort((x, y) => y.price - x.price);
+  const q = [...sealedQ, ...lcQ];
   units.forEach((u, i) => {
     u.seq = i + 1; if (u.st !== "sold") return;
     let need = u.kg; u.buyers = [];
     while (need > 1e-6 && q.length) {
-      const t = Math.min(need, q[0].kg), lc = q[0].sealed <= 1e-6;    // a buyer's sealed kg first, its last-call kg after
-      u.buyers.push([q[0].name, t, q[0].price]); if (lc) u.lastCall = true;
-      need -= t; q[0].kg -= t; q[0].sealed = Math.max(0, q[0].sealed - t); if (q[0].kg <= 1e-6) q.shift();
+      const t = Math.min(need, q[0].kg);
+      u.buyers.push([q[0].name, t, q[0].price]); if (q[0].lc) u.lastCall = true;
+      need -= t; q[0].kg -= t; if (q[0].kg <= 1e-6) q.shift();
     }
   });
   const names = Object.values(per).sort((x, y) => y.val / y.kg - x.val / x.kg).map(r => r.name);
