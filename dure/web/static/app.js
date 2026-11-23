@@ -1154,7 +1154,7 @@ function moneyFlow(m) {
 // the turn grid (Overview: a column per farmer, a row per turn) and the turn rings (Deals: a slice per farmer, a ring
 // per turn). In both, colour is the buyer who took the share, a dashed outline a share whose turn did not come,
 // grey stripes coffee moved to the next pool, red stripes a farmer's NO.
-const TV = { buyers: ["#1d3461", "#3f8fa3", "#d39a2f", "#9a4b6e", "#5e8c55", "#c4693f", "#7d8bb0"], soft: "#f6f8fb", out: "#e3e8ef",
+const TV = { buyers: ["#1d3461", "#3f8fa3", "#d39a2f", "#9a4b6e", "#5e8c55", "#c4693f", "#7d8bb0", "#6b4f9e", "#2f7d6d", "#a3743c", "#c25b7a", "#4c5a6e"], soft: "#f6f8fb", out: "#e3e8ef",
   ink: "#14233f", ink2: "#3f4c63", muted: "#6a7488", red: "#a8452a" };
 const SOLD_ST = ["yes", "picked", "inspected", "settled"];
 const BOOK_ORDER = ["grade-A", "grade-B", "grade-C", "blended"];
@@ -1203,14 +1203,18 @@ function turnModel(d, book) {
   };
   for (const [fid, turn, kg] of line) if (farm.has(fid)) push(fid, turn, kg);
   for (const f of fs) if (!inLine.has(f.id)) push(f.id, 1, f.kg);
-  // buyers' awards cover the sold shares in line order, highest price first
-  const q = allocs.map(a => ({ name: a.buyer, id: a.buyer_id, kg: a.kg, price: a.price }));
+  // buyers' kilograms cover the sold shares in line order, one block per buyer, the highest average price first (the
+  // same order as the buyer list). Every farmer gets the pool price, so this shows each buyer's share of the line,
+  // not a deal between one buyer and one farmer; the truck plan decides whose sacks go where.
+  const per = {};
+  allocs.forEach(a => { const r = per[a.buyer] = per[a.buyer] || { name: a.buyer, id: a.buyer_id, kg: 0, val: 0 }; r.kg += a.kg; r.val += a.kg * a.price; });
+  const q = Object.values(per).sort((x, y) => y.val / y.kg - x.val / x.kg).map(r => ({ name: r.name, id: r.id, kg: r.kg, price: r.val / r.kg }));
   units.forEach((u, i) => {
     u.seq = i + 1; if (u.st !== "sold") return;
     let need = u.kg; u.buyers = [];
     while (need > 1e-6 && q.length) { const t = Math.min(need, q[0].kg); u.buyers.push([q[0].name, t, q[0].price]); need -= t; q[0].kg -= t; if (q[0].kg <= 1e-6) q.shift(); }
   });
-  const names = []; allocs.forEach(a => { if (!names.includes(a.buyer)) names.push(a.buyer); });
+  const names = Object.values(per).sort((x, y) => y.val / y.kg - x.val / x.kg).map(r => r.name);
   const bcol = Object.fromEntries(names.map((n, i) => [n, TV.buyers[i % TV.buyers.length]]));
   const byBuyer = {};
   allocs.forEach(a => { const r = byBuyer[a.buyer] = byBuyer[a.buyer] || { name: a.buyer, id: a.buyer_id, kg: 0, val: 0 }; r.kg += a.kg; r.val += a.kg * a.price; });
