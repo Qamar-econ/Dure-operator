@@ -1188,7 +1188,11 @@ function turnModel(d, book) {
   }
   // farmers whose minimum the price did not meet stand outside the line, one share each, so they still show
   const inLine = new Set(line.map(x => x[0]));
-  const order = [...fs].sort((p, q) => cmpKey(p.key, q.key));
+  // columns follow the line itself: a farmer's place is where their first share stood, so turn 1 reads 1, 2, 3...
+  // from left to right; farmers whose minimum the price did not meet come last
+  const first = new Map();
+  line.forEach(([fid], i) => { if (!first.has(fid)) first.set(fid, i); });
+  const order = [...fs].sort((p, q) => (first.has(p.id) ? first.get(p.id) : 1e9 + 0) - (first.has(q.id) ? first.get(q.id) : 1e9 + 0) || cmpKey(p.key, q.key));
   const col = new Map(order.map((f, i) => [f.id, i]));
   const left = Object.fromEntries(fs.map(f => [f.id, { s: f.sold, n: f.no, c: f.carried }]));
   const units = [];
