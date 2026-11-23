@@ -1518,6 +1518,11 @@ class Market:
                 + ". Reply 'take' with the kg and your PIN.")
             return
         lc = last[book]
+        if not self.db.val("SELECT 1 FROM bids WHERE auction_id=? AND buyer_id=? AND round=1", (au["id"], p["id"])):
+            # the last call is for buyers who bid: waiting for leftovers without bidding must not pay
+            self.send(p["phone"], "The last call is open only to buyers who placed a sealed bid in this auction. "
+                                  "Bid in the next one to take part.")
+            return
         taken = self.db.val("SELECT COALESCE(SUM(kg),0) FROM bids WHERE auction_id=? AND book=? AND round=2", (au["id"], book))
         left = lc["kg"] - taken
         u = self.s.guardrails.unit_kg
@@ -2059,7 +2064,9 @@ class Market:
                 continue
             avg = sum(k * p for _, k, p in al) / sold if sold else None
             start = ((plan.get("start") or {}).get(book) or {}).get("price")
-            price = round(max(x for x in (avg, start, self.book_reserve(au["id"], book, res), 0) if x is not None), 2)
+            prem = 1 + self.s.guardrails.last_call_premium
+            price = round(max(x for x in (avg * prem if avg else None, start, self.book_reserve(au["id"], book, res), 0)
+                              if x is not None), 2)
             last[book] = {"kg": round(left), "price": price}
         if not au["round2_close"] or parse(au["round2_close"]) <= self.now:
             self.clear(au)
@@ -2072,7 +2079,8 @@ class Market:
         lines = "\n".join(f"- {v['kg']:,.0f} kg of {self.book_words(b)} at {money(v['price'])}/kg" for b, v in sorted(last.items()))
         ex = sorted(last)[0]
         exg = "" if len(last) == 1 else (" mixed" if ex == "blended" else " " + ex.split("-")[1])
-        for b in self.db.q("SELECT * FROM participants WHERE role='buyer' AND active=1"):
+        for b in self.db.q("SELECT DISTINCT p.* FROM participants p JOIN bids x ON x.buyer_id=p.id AND x.auction_id=? AND x.round=1 "
+                           "WHERE p.role='buyer' AND p.active=1", (au["id"],)):      # only buyers who bid hear of it
             self.send(b["phone"], f"Sealed bids for {self.sale_words(au)} are in. Still available at a fixed price, first come, "
                                   f"first served, until {parse(au['round2_close']):%a %H:%M}:\n{lines}\n"
                                   f"To take some, reply with the kg and your PIN, e.g. 'take 100{exg} #PIN'.")

@@ -852,6 +852,8 @@ def test_last_call_sells_what_sealed_bids_left_at_a_fixed_price():
     g = "" if len(m.open_supply(aid)) == 1 else " " + book[-1]
     say(rt, gw, "+67061000001", f"3.10{g} 300kg #{p1}", "buy")
     clock.advance(2); rt.step()                                   # the outbox sends at most 20 texts a minute
+    say(rt, gw, "+67061000002", f"3.00{g} 25kg #{p2}", "buy")    # a small sealed bid: buyer Two may take the last call
+    clock.advance(2); rt.step()
     assert any("Got your sealed bid" in t for t in gw.inbox_of["+67061000001"])
     au = rt.db.one("SELECT * FROM auctions WHERE id=?", (aid,))
     from dure.clock import parse as p_
@@ -859,12 +861,16 @@ def test_last_call_sells_what_sealed_bids_left_at_a_fixed_price():
     au = rt.db.one("SELECT * FROM auctions WHERE id=?", (aid,))
     assert au["status"] == "round2"
     lc = json.loads(au["plan"])["last_call"][book]
-    assert lc["kg"] == 300 and lc["price"] >= 3.10 - 1e-9
+    assert lc["kg"] == 275 and lc["price"] >= round(3.10 * 1.03, 2) - 1e-9   # the average of the sealed bids + 3%
     assert "first come" in gw.inbox_of["+67061000002"][-1]
     assert "reserved for you" in say(rt, gw, "+67061000002", f"take 200{g} #{p2}", "buy")
     advance_to(rt, clock, p_(au["round2_close"]) + timedelta(minutes=5))
-    al = {a["buyer_id"]: a for a in rt.db.q("SELECT * FROM allocations WHERE auction_id=? AND dropped=0", (aid,))}
-    assert al[b1]["kg"] == 300 and al[b1]["price"] == 3.10 and al[b2]["kg"] == 200 and al[b2]["price"] == lc["price"]
+    al = rt.db.q("SELECT * FROM allocations WHERE auction_id=? AND dropped=0", (aid,))
+    assert any(a["buyer_id"] == b1 and a["kg"] == 300 and a["price"] == 3.10 for a in al)
+    assert any(a["buyer_id"] == b2 and a["kg"] == 200 and a["price"] == lc["price"] for a in al)
+    # a buyer who never bid hears nothing of the last call and cannot take it
+    b3 = m.add_participant("buyer", "Three", "+67061000003"); p3 = m.issue_pin(b3)
+    assert not any("first come" in t for t in gw.inbox_of.get("+67061000003", []))
 
 
 def test_farmers_are_always_asked_for_a_photo_and_it_is_kept_without_the_grader():
