@@ -80,6 +80,7 @@ class AIConfig:
     price_model: bool = True                # reserves also respect the fair-price estimate (dure/pricing.py)
     photo_model: str = ""                   # CLIP int8 ONNX for coffee photo grading, empty = no photo grading
     n_threads: int = 0                      # 0 = let llama.cpp decide
+    phrase_answers: bool = True             # answers to farmers' questions in the Small AI's words, numbers checked (dure/ai/phrase.py)
 
 
 @dataclass

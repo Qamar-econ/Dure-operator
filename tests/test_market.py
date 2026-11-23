@@ -948,3 +948,23 @@ def test_help_menu_numbers_and_handoff():
     assert "Dure officer" in say(rt, gw, "+67077000001", "8")         # 8 = a person
     assert rt.db.val("SELECT COUNT(*) FROM approvals WHERE action='farmer_followup'") == 1
     assert "HELP" in say(rt, gw, "+67077000001", "tell me a joke about football")
+
+
+def test_ai_phrased_answers_keep_dures_numbers():
+    from dure.ai.phrase import phrase
+
+    class Model:
+        available, model_path = True, "dure-reader-v5.gguf"
+
+        def __init__(self, out):
+            self.out = out
+
+        def complete(self, prompt, max_tokens=0):
+            return self.out
+    facts = "Grade B looks like about $2.57-$3.05/kg this week."
+    ok = phrase(Model("Your grade B coffee should fetch about $2.57-$3.05 per kg this week."), "price?", facts)
+    assert ok[1] == "Small AI"
+    assert phrase(Model("About $3.10/kg, sell now!"), "price?", facts) [0] == facts       # a new number: Dure's own text
+    assert phrase(Model("Grade B is about $2.57—$3.05 \U0001F600"), "price?", facts)[0] == facts
+    v4 = Model("anything"); v4.model_path = "dure-reader-v4-3b-q4_k_m.gguf"
+    assert phrase(v4, "price?", facts) == (facts, "Dure")                             # v4 only reads, it does not write

@@ -993,7 +993,14 @@ class Market:
         """Answer a farmer's question from the market's own numbers (dure/talk.py)."""
         alias = {"price": "price_now", "pay": "payment", "help": "how_it_works"}
         t = alias.get(topics[0], topics[0]) if topics else "how_it_works"
-        self.send(p["phone"], self.talk.answer(p, t, text, f"{p['id']}:{text}"))
+        facts = self.talk.answer(p, t, text, f"{p['id']}:{text}")
+        msg, how = facts, "Dure"
+        if self.s.ai.phrase_answers and text and not self.understander.fast:
+            from .ai.phrase import phrase
+            msg, how = phrase(self.small_ai, text, facts)
+        self.send(p["phone"], msg)
+        self.db.x("UPDATE messages SET parser=? WHERE id=(SELECT MAX(id) FROM messages WHERE phone=? AND direction='out')",
+                  (f"answer: {how}", p["phone"]))
 
     def _handoff(self, p, text: str) -> None:
         """A message about coffee or Dure that Dure cannot answer from its own records goes to a person, word for word.
