@@ -1175,7 +1175,11 @@ function turnModel(d, book) {
   const sold = allocs.reduce((s, a) => s + a.kg, 0);
   const fs = [...farm.values()];
   const floor = Math.min(...fs.filter(f => f.ask).map(f => f.ask), price || 99);
-  for (const f of fs) { f.poor = f.rep < 60; f.key = [f.poor ? 1 : 0, f.ask || floor, -f.rep, f.name]; }
+  const tierOf = new Map(((b.line) || []).map(x => [x[0], x[3]]));     // 0 newcomer, 1 proven, 2 proven with a poor record
+  for (const f of fs) {
+    const t = tierOf.has(f.id) ? tierOf.get(f.id) : (f.rep < 60 ? 2 : 1);
+    f.poor = t === 2; f.fresh = t === 0; f.key = [t, f.ask || floor, -f.rep, f.name];
+  }
   // the line Dure stored when it priced the product; for older deals it is rebuilt from the lots
   let unit = b.unit, line = b.line;
   if (!line) {
@@ -1201,7 +1205,7 @@ function turnModel(d, book) {
     if (L.s > 0.5) { st = "sold"; L.s -= kg; } else if (L.n > 0.5) { st = "no"; L.n -= kg; } else if (L.c > 0.5) { st = "carried"; L.c -= kg; }
     units.push({ fid, f: farm.get(fid), turn, kg, st, fi: col.get(fid) });
   };
-  for (const [fid, turn, kg] of line) if (farm.has(fid)) push(fid, turn, kg);
+  for (const [fid, turn, kg] of line) if (farm.has(fid)) push(fid, turn, kg);   // (a 4th field, the tier, is optional)
   for (const f of fs) if (!inLine.has(f.id)) push(f.id, 1, f.kg);
   // buyers' kilograms cover the sold shares in line order, one block per buyer, the highest average price first (the
   // same order as the buyer list). Every farmer gets the pool price, so this shows each buyer's share of the line,
@@ -1279,8 +1283,8 @@ function turnGrid(m, width, maxH) {
   const by = 8 + gh + 8;
   fs.forEach((f, i) => {
     const x = left + i * (cw + gx) + cw / 2;
-    g.append(svg("g", { class: "tu", "data-tip": `${f.name}\nrecord ${n0(f.rep)} · minimum ${f.ask ? money(f.ask) : "any price"}\nsold ${n0(f.sold)} of ${n0(f.kg)} kg`, onclick: () => openPerson(f.id) },
-      svg("circle", { cx: x, cy: by + 14 * big, r: 14 * big, fill: f.poor ? "#fbeee9" : TV.soft }),
+    g.append(svg("g", { class: "tu", "data-tip": `${f.name}${f.fresh ? " (new to Dure: first in each turn)" : f.poor ? " (poor record: last in each turn)" : ""}\nrecord ${n0(f.rep)} · minimum ${f.ask ? money(f.ask) : "any price"}\nsold ${n0(f.sold)} of ${n0(f.kg)} kg`, onclick: () => openPerson(f.id) },
+      svg("circle", { cx: x, cy: by + 14 * big, r: 14 * big, fill: f.poor ? "#fbeee9" : f.fresh ? "#e3eefb" : TV.soft }),
       svg("text", { x, y: by + 18 * big, "font-size": 11 * big, "font-weight": 700, "text-anchor": "middle", fill: f.poor ? TV.red : TV.ink }, initials(f.name)),
       svg("text", { x, y: by + 46 * big, "font-size": 11 * big, "text-anchor": "middle", fill: TV.ink2 }, f.ask ? money(f.ask) : "any"),
       svg("text", { x, y: by + 62 * big, "font-size": 11 * big, "text-anchor": "middle", fill: TV.muted }, `${n0(f.sold)}/${n0(f.kg)}`)));
@@ -1317,8 +1321,8 @@ function turnRings(m, size) {
   fs.forEach((f, i) => {
     const a = a0s + (i + 0.5) / n * span, rr = outer + 26, x = c + rr * Math.cos(a), y = c + rr * Math.sin(a);
     const ring = f.sold >= f.kg - 0.5 ? "#5e8c55" : f.sold > 0 ? "#d39a2f" : TV.out;
-    g.append(svg("g", { class: "tu", "data-tip": `${f.name}\nrecord ${n0(f.rep)} · minimum ${f.ask ? money(f.ask) : "any price"}\nsold ${n0(f.sold)} of ${n0(f.kg)} kg`, onclick: () => openPerson(f.id) },
-      svg("circle", { cx: x, cy: y, r: 17, fill: f.poor ? "#fbeee9" : TV.soft, stroke: ring, "stroke-width": 2.5 }),
+    g.append(svg("g", { class: "tu", "data-tip": `${f.name}${f.fresh ? " (new to Dure: first in each turn)" : f.poor ? " (poor record: last in each turn)" : ""}\nrecord ${n0(f.rep)} · minimum ${f.ask ? money(f.ask) : "any price"}\nsold ${n0(f.sold)} of ${n0(f.kg)} kg`, onclick: () => openPerson(f.id) },
+      svg("circle", { cx: x, cy: y, r: 17, fill: f.poor ? "#fbeee9" : f.fresh ? "#e3eefb" : TV.soft, stroke: ring, "stroke-width": 2.5 }),
       svg("text", { x, y: y + 4, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: f.poor ? TV.red : TV.ink }, initials(f.name))));
   });
   let a = -Math.PI / 2;
@@ -1354,6 +1358,7 @@ function tvSwitch(models, cur, pick) {
 function tvLegend() {
   const k = (cls, t) => el("span", {}, el("i", { class: "tvk " + cls }), t);
   return el("div", { class: "tv-legend" }, k("sold", "Sold · colour is the buyer"), k("lc", "Bought at the last call"), k("open", "Turn did not come"), k("next", "Moved to next pool"), k("no", "Farmer said no"),
+    el("span", {}, el("i", { class: "tvk fresh" }, "AB"), "New to Dure: first in each turn"),
     el("span", {}, el("i", { class: "tvk poor" }, "AB"), "Record under 60: last in each turn"));
 }
 function tvBuyerRows(m) {
@@ -1379,7 +1384,7 @@ function tvFarmers(m) {
     m.farmers.map(f => {
       const all = f.sold >= f.kg - 0.5, st = all ? ["All sold", "good"] : f.sold > 0 ? ["Part sold", "warn"] : f.carried > 0 ? ["Next pool", "info"] : f.no > 0 ? ["Said no", "bad"] : ["Not reached", ""];
       return el("button", { type: "button", class: "row", onclick: () => openPerson(f.id), title: "Open their messages" },
-        el("i", { class: "chip" + (f.poor ? " poor" : "") }, initials(f.name)),
+        el("i", { class: "chip" + (f.poor ? " poor" : f.fresh ? " fresh" : "") }, initials(f.name)),
         el("span", { class: "n" }, el("b", {}, f.name), tag(st[0], st[1])),
         el("span", { class: "r" }, f.ask ? money(f.ask) : "any"),
         el("span", { class: "r" }, el("b", {}, n0(f.sold)), ` / ${n0(f.kg)}`),

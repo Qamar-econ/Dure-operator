@@ -1178,7 +1178,13 @@ class Market:
             self.db.x("UPDATE lots SET status='yes', pickup_code=?, updated_at=? WHERE id=?", (code_pin, self.nows(), l["id"]))
             self.send(p["phone"], self.tr(p, "vote_yes", code=l["code"], p=money(l["offered_price"]), pin=code_pin))
         else:
+            was_auto = l["status"] == "yes"                 # the minimum was met: an automatic YES taken back
             self.db.x("UPDATE lots SET status='no', pickup_code=NULL, updated_at=? WHERE id=?", (self.nows(), l["id"]))
+            if was_auto:
+                pen = self.s.guardrails.change_mind_penalty
+                self.rep(p["id"], "auto_yes_withdrawn", -pen, l["code"])
+                self.send(p["phone"], self.tr(p, "vote_no_auto", code=l["code"], pen=f"{pen:g}"))
+                return
             until = self.tr(p, "vote_no_until", code=l["code"], t=f"{vc:%a %H:%M}") if vc else ""
             self.send(p["phone"], self.tr(p, "vote_no", code=l["code"], until=until))
 
@@ -2235,6 +2241,7 @@ class Market:
         why, sacks = {}, []
         bag = self.s.bag_kg
         turn_of: dict = {}                              # sacks each farmer already has in the line (across lots)
+        tier: dict = {}                                 # 0 newcomer, 1 proven, 2 proven with a poor record
         ok = []
         for l in sorted(lots, key=lambda x: x["id"]):
             est = bp * (weights[l["prelim_grade"]] / (weights.get("B") or 1) if book == "blended" else 1)
@@ -2259,13 +2266,18 @@ class Market:
                 band = self.s.guardrails.turn_band
                 if band:
                     a = round(int((a + 1e-9) / band) * band, 4)  # minimums in the same band count as equal
-                poor = 1 if (l["rep"] if l["rep"] is not None else 50) < self.s.guardrails.poor_reputation else 0
+                # until a farmer has sold through Dure a few times (newcomer_sales), their record says little: they
+                # go first in each turn. After that a poor record (below poor_reputation) goes last.
+                if l["farmer_id"] not in tier:
+                    tier[l["farmer_id"]] = 0 if (self.newcomer(l["farmer_id"]) and not l.get("strikes")) else \
+                        (2 if (l["rep"] if l["rep"] is not None else 50) < self.s.guardrails.poor_reputation else 1)
+                poor = tier[l["farmer_id"]]
                 sacks.append(((done + k + 1 - early), poor, a, -(l["rep"] or 0), luck[l["farmer_id"]], l["id"], per))
         sacks.sort()
         fid = {l["id"]: l["farmer_id"] for l in lots}
         # the line as it stood, for the dashboard: farmer, turn and kg of every share, in order (who got it follows
         # from what each farmer sold). Farmers whose minimum the price did not meet are not in it.
-        self._last_line = {"unit": unit, "line": [[fid[lid], turn, round(kg, 2)] for turn, poor, ask, nrep, lk, lid, kg in sacks]}
+        self._last_line = {"unit": unit, "line": [[fid[lid], turn, round(kg, 2), poor] for turn, poor, ask, nrep, lk, lid, kg in sacks]}
         cap = sold * 1.10
         got, cum = {}, 0.0
         for turn, poor, ask, nrep, lk, lid, kg in sacks:
@@ -2314,7 +2326,7 @@ class Market:
             else:
                 avg = sum(a["kg"] * a["price"] for a in allocs) / sold
                 meta["books"][book] = {"price": round(avg, 2), "sold": sold}
-            lots = self.db.q("SELECT l.*, p.reputation rep FROM lots l JOIN participants p ON p.id=l.farmer_id "
+            lots = self.db.q("SELECT l.*, p.reputation rep, p.strikes strikes FROM lots l JOIN participants p ON p.id=l.farmer_id "
                              "WHERE l.auction_id=? AND l.status='in_auction' ORDER BY l.risk DESC, l.id", (au["id"],))
             lots = [l for l in lots if self.book_of(l) == book]
             # who gets the sold kilograms when there is more coffee than buyers took: first the farmers whose minimum

@@ -1003,3 +1003,31 @@ def test_a_small_sale_reaches_more_farmers_with_the_day_sized_turn(unit, sellers
         new = rt.db.one("SELECT * FROM lots WHERE carried_from=?", (l["code"],))
         assert new and new["status"] == "offered" and new["kg"] == l["kg"]
         assert rt.db.val("SELECT status FROM lots WHERE id=?", (l["id"],)) == "carried"
+
+
+def test_taking_back_an_automatic_yes_costs_a_little_record_and_says_so():
+    st = Settings(); st.guardrails.min_buyers = 1; st.guardrails.min_auction_kg = 300
+    rt, clock, gw = small_market(st)
+    m = rt.market
+    bid = m.add_participant("buyer", "Processor A", "+260961000001")
+    pin = m.issue_pin(bid)
+    m.add_participant("driver", "Driver", "+260951000001", capacity_kg=20000)
+    phones = [f"+26097400{i:04d}" for i in range(4)]
+    for i, ph in enumerate(phones):
+        m.add_participant("farmer", f"G{i}", ph, "Mbabala Market", reputation=65)
+    clock.advance(90); rt.step()
+    say(rt, gw, "+260961000001", "DEMAND 400 3.00", "buy")
+    for ph in phones:
+        say(rt, gw, ph, "100 kg dry, minimum 2.00"); say(rt, gw, ph, "OK")
+    advance_to(rt, clock, datetime(2026, 11, 12, 8, 30))
+    au = rt.db.one("SELECT * FROM auctions")
+    book = next(iter(m.open_supply(au["id"])))
+    say(rt, gw, "+260961000001", f"BID {'BLEND' if book == 'blended' else book[-1]} 3.00 400 #{pin}", "buy")
+    advance_to(rt, clock, datetime(2026, 11, 12, 14, 15))
+    say(rt, gw, "+260961000001", f"CONFIRM #{pin}", "buy")
+    advance_to(rt, clock, datetime(2026, 11, 12, 15, 0))
+    l = rt.db.one("SELECT l.*, p.phone, p.reputation rep FROM lots l JOIN participants p ON p.id=l.farmer_id WHERE l.status='yes' LIMIT 1")
+    assert "lowers your record" in [t for t in gw.inbox_of[l["phone"]] if "sold at" in t][-1]
+    reply = say(rt, gw, l["phone"], "NO")
+    assert "record goes down" in reply
+    assert rt.db.val("SELECT reputation FROM participants WHERE phone=?", (l["phone"],)) == l["rep"] - 3

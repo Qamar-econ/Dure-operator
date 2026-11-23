@@ -53,7 +53,9 @@ line is filled until the sold kilograms (plus the buyers' 10% tolerance) are use
    sacks sells before a large farmer's later sacks. A share is the day's sold kg divided by the farmers
    who can sell, in 25 kg steps between 25 kg and one 50 kg sack (`turn_unit = "auto"`): on a small
    day more farmers sell something instead of a few selling whole sacks;
-2. **record** - within a turn, a farmer with a poor record (below 60, `poor_reputation`) goes last;
+2. **record** - within a turn, farmers new to Dure (fewer than 3 sales, `newcomer_sales`, and no strikes) go
+   first, because their record does not say much yet; after that a farmer with a poor record (below 60,
+   `poor_reputation`) goes last;
 3. **minimum** - then the lower minimum first; "any price" counts as the pool's floor price;
 4. **record again** - then the better record, then a weekly draw.
 
@@ -67,8 +69,10 @@ the part that fits, in 25 kg steps. Up to two rounds of 90 minutes; a farmer who
 not asked again.
 
 **Changing your mind.** A price that meets the farmer's minimum is a YES without another text. It
-can be turned into NO for two hours (`change_mind_hours`); after that the buyer is counting on the
-coffee, and the farmer is pointed to the Dure officer if something is really wrong.
+can be turned into NO for two hours (`change_mind_hours`), at a small cost to the farmer's record
+(-3, `change_mind_penalty`): otherwise a low minimum would buy an early place in the line for free.
+The sale SMS says so before, and the NO is answered with what it cost. After two hours the buyer is
+counting on the coffee, and the farmer is pointed to the Dure officer if something is really wrong.
 
 **Next pool.** Unsold coffee can move to the next pool with one SMS (NEXT), once, with the same kg,
 minimum and grade. There it stands one turn ahead, because it already waited a cycle. The intake check
