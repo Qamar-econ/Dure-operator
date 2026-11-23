@@ -429,8 +429,8 @@ def test_dispute_goes_to_a_person():
 
 
 def test_backfill_fills_declined_kg_at_the_same_price_cap():
-    """A farmer says NO; an unsold lot in the same book fills the gap at the same price, never higher."""
-    st = Settings(); st.guardrails.min_buyers = 1
+    """A farmer says NO; an unsold lot in the same book fills the gap at the same price, never higher (whole lots)."""
+    st = Settings(); st.guardrails.min_buyers = 1; st.guardrails.allocation = "lots"
     rt, clock, gw = small_market(st)
     m = rt.market
     bid = m.add_participant("buyer", "Processor A", "+260961000001")

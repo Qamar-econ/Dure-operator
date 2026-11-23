@@ -44,6 +44,7 @@ def test_repeat_creates_a_series_and_a_planned_cycle_can_be_changed_or_cancelled
 def test_a_planned_cycle_runs_by_itself_from_offers_to_payment():
     s = _sim(rescue_trucks=True)
     m = s.m
+    m.s.guardrails.min_auction_kg = 1200.0     # 30 farmers in a short week: keep the test off the 1,500 kg edge
     assert m.planning()
     planning.create(m, "coffee", "short", planning.lay_out("short", "2026-11-13"))
     s.run_until(datetime(2026, 11, 13, 12, 0))

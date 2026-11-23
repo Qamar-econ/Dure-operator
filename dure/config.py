@@ -56,10 +56,12 @@ class Guardrails:
     unit_kg: float = 25.0                   # coffee is allocated to buyers in units of this many kg
     newcomer_share: float = 0.2             # share of every standing order kept for farmers new to Dure
     newcomer_sales: int = 3                 # a farmer with fewer sales than this counts as new
-    allocation: str = "lots"                # who sells when there is more coffee than buyers took:
-                                            # "lots"  - whole lots: minimum met, then reputation 70+, then quality risk
-                                            # "turns" - one sack per farmer per turn; in a turn the lower minimum first
-                                            #           ("any price" = the pool's floor), then the better record
+    allocation: str = "turns"               # who sells when there is more coffee than buyers took:
+                                            # "turns" - one sack per farmer per turn; in a turn a poor record goes last,
+                                            #           then the lower minimum first ("any price" = the pool's floor),
+                                            #           then the better record, then a weekly draw
+                                            # "lots"  - (older) whole lots: minimum met, then reputation 70+, then quality risk
+    poor_reputation: float = 60.0           # "turns": a farmer below this record sells after everyone else in the same turn
     turn_band: float = 0.0                  # "turns": minimums within this many $ of each other count as equal
     deposit_rate: float = 0.10              # share of awarded value buyers deposit
     stale_price_days: int = 14

@@ -762,6 +762,9 @@ class Market:
         mcode = re.search(r"\bs-?(\d{3,5})\b", low)
         if mcode:
             code = f"S-{int(mcode.group(1)):04d}"
+            yn = re.fullmatch(r"\s*(yes|y|ok|okay|no|n)\b[\s,.:-]*s-?\d{3,5}\s*[.!]*\s*", low)
+            if yn:                                   # "YES S-0001": the answer is for that lot, not the latest one
+                return Intent("no" if yn.group(1) in ("no", "n") else "yes", {"lot": code}, 1.0, "rules")
             if re.search(r"\b(dispute|re-?check|re-?test|wrong grade|not fair|unfair)\b", low):
                 return Intent("dispute", {"lot": code, "note": text[:200]}, 1.0, "rules")
             if re.search(r"\b(cancel|withdraw|remove|delete|take\b.{0,20}\bout|pull\b.{0,12}\bout)\b", low) and "?" not in low:
@@ -1649,9 +1652,16 @@ class Market:
                 if cum_new + l["kg"] <= want * g.newcomer_share:
                     chosen.append(l); cum_new += l["kg"]
             cum = cum_new
+            bag = self.s.bag_kg
             for l in good + [l for l in new if l not in chosen]:
                 if cum + l["kg"] <= want * 1.05:
                     chosen.append(l); cum += l["kg"]
+                elif want - cum >= bag:
+                    # the order is filled by the sack: the sacks that fit are sold to it, the rest of the lot stays
+                    # in the auction as its own lot
+                    keep = int((want - cum) / bag) * bag
+                    self._split_rest(l, keep, "in_auction")
+                    chosen.append(dict(l, kg=keep)); cum += keep
             if not chosen:
                 continue
             left = cum
@@ -1673,6 +1683,19 @@ class Market:
                                      "reason": f"{len(ords)} fixed order(s) for {want:,.0f} kg; filled by reputation "
                                                f"{g.premium_reputation:.0f}+ first, {cum_new:,.0f} kg from farmers new to Dure"}
         return out
+
+    def _split_rest(self, l: dict, keep: float, status: str, reason: str | None = None) -> str:
+        """Keep `keep` kg on lot l; the rest becomes a new lot of the same farmer with this status. Returns its code."""
+        bag = self.s.bag_kg
+        rest = round(l["kg"] - keep, 3)
+        code = self.next_lot_code()
+        self.db.x("INSERT INTO lots(code,week_id,farmer_id,kg,bags,dryness,ask_price,prelim_grade,stated_grade,status,"
+                  "pool,risk,auction_id,unsold_reason,created_at,updated_at) "
+                  "SELECT ?,week_id,farmer_id,?,?,dryness,ask_price,prelim_grade,stated_grade,?,pool,risk,auction_id,?,"
+                  "created_at,? FROM lots WHERE id=?",
+                  (code, rest, max(1, int(round(rest / bag))), status, reason, self.nows(), l["id"]))
+        self.db.x("UPDATE lots SET kg=?, bags=? WHERE id=?", (keep, max(1, int(round(keep / bag))), l["id"]))
+        return code
 
     def open_supply(self, auction_id: int) -> dict:
         """The products buyers bid for (standing-order coffee is already sold)."""
@@ -2153,7 +2176,7 @@ class Market:
     def _take_turns(self, au, book, lots, bp, weights, sold, gname):
         """Who sells when farmers offered more than buyers took ("turns" allocation): every sack of every farmer whose
         minimum the pool price meets stands in one line. Everyone's first sack comes before anyone's second; within a
-        turn the lower minimum goes first ("any price" counts as the pool's floor), then the better record, then a
+        turn a farmer with a poor record (below poor_reputation) goes last, then the lower minimum goes first ("any price" counts as the pool's floor), then the better record, then a
         weekly draw. A lot that is only partly reached is split: the sacks reached are sold, the rest stays unsold."""
         import random
         res = json.loads(self.db.val("SELECT reserve FROM weeks WHERE id=?", (au["week_id"],)) or "{}")
@@ -2178,11 +2201,12 @@ class Market:
                 band = self.s.guardrails.turn_band
                 if band:
                     a = round(int((a + 1e-9) / band) * band, 4)  # minimums in the same band count as equal
-                sacks.append(((done + k + 1), a, -(l["rep"] or 0), luck[l["farmer_id"]], l["id"], per))
+                poor = 1 if (l["rep"] if l["rep"] is not None else 50) < self.s.guardrails.poor_reputation else 0
+                sacks.append(((done + k + 1), poor, a, -(l["rep"] or 0), luck[l["farmer_id"]], l["id"], per))
         sacks.sort()
         cap = sold * 1.10
         got, cum = {}, 0.0
-        for turn, ask, nrep, lk, lid, kg in sacks:
+        for turn, poor, ask, nrep, lk, lid, kg in sacks:
             if cum + kg > cap + 1e-6:
                 continue
             got[lid] = got.get(lid, 0.0) + kg
