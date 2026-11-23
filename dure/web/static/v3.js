@@ -599,7 +599,7 @@ const PAGES_overview = async function () {
   if (au0 && ["confirm", "vote", "done"].includes(au0.status)) {
     try {
       const dd = await api("/api/deals/" + au0.id), body = overviewTurns(dd);
-      if (body) turns = el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "This week's auction"),
+      if (body) turns = el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, au0.label ? au0.label[0].toUpperCase() + au0.label.slice(1) : "Latest auction"),
         el("a", { href: "#/deals/" + au0.id, class: "small" }, "Open the deal")), body);
     } catch (e) { turns = null; }
   }

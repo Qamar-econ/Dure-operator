@@ -1091,3 +1091,5 @@ ol.ready li .ok { color: var(--leaf, #4e8b5c); font-weight: 700; }
 .tv-kpi { padding: 12px 16px; border-radius: 16px; }
 .tv-kpi b { font-size: 30px; line-height: 36px; margin-top: 2px; }
 .tv-kpi b small { font-size: 15px; }
+
+.tv-switch .nosale { font-size: 14px; font-weight: 600; opacity: .7; }

@@ -45,7 +45,8 @@ const money = (v) => v === null || v === undefined ? "-" : Math.abs(v) < 0.05 ? 
 const kg = (v) => v === null || v === undefined ? "-" : Math.round(v).toLocaleString("en") + " kg";
 const n0 = (v) => v === null || v === undefined ? "-" : Math.round(v).toLocaleString("en");
 const pct = (v) => v === null || v === undefined ? "-" : Math.round(v * 100) + "%";
-const words = (s) => String(s || "").replace(/_/g, " ");
+const WORD = { carried: "moved to next pool", in_auction: "in auction", cash_reported: "cash given" };
+const words = (s) => WORD[s] || String(s || "").replace(/_/g, " ");
 const cap = (s) => { s = words(s); return s.charAt(0).toUpperCase() + s.slice(1); };
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 function dt(s) { return s ? new Date(s.replace(" ", "T")) : null; }
@@ -1313,14 +1314,14 @@ function tvKpis(m) {
   const soldF = m.farmers.filter(f => f.sold > 0).length, pct = m.total ? Math.round(m.sold / m.total * 100) : 0;
   const k = (l, v, u, s) => el("div", { class: "tv-kpi" }, el("span", { class: "l" }, l), el("b", {}, v, u ? el("small", {}, u) : null), el("span", { class: "s" }, s));
   return el("div", { class: "tv-kpis" }, k("Sold", `${n0(m.sold)} kg`, null, `${pct}% of ${n0(m.total)} kg offered`),
-    k("Pool price", m.price ? money(m.price) : "-", " /kg", "same for every farmer"),
+    (m.sold > 0 && m.price ? k("Pool price", money(m.price), " /kg", "same for every farmer") : k("Pool price", "No sale", null, "no buyer took this grade")),
     k("Farmers who sold", String(soldF), ` of ${m.farmers.length}`, `turn size ${n0(m.unit)} kg`), k("Buyers", String(m.buyers.length), null, `${m.bids} sealed bids`));
 }
 function tvSwitch(models, cur, pick) {
   return el("div", { class: "tv-switch", role: "tablist", "aria-label": "Products" }, models.map((m, i) => {
     const pct = m.total ? m.sold / m.total * 100 : 0, on = i === cur;
     return el("button", { type: "button", role: "tab", "aria-selected": on ? "true" : "false", class: on ? "on" : "", onclick: () => pick(i) },
-      el("span", { class: "t" }, el("b", {}, BOOK_TITLE(m.book)), el("b", {}, m.price ? money(m.price) : "-", el("small", {}, "/kg"))),
+      el("span", { class: "t" }, el("b", {}, BOOK_TITLE(m.book)), m.sold > 0 && m.price ? el("b", {}, money(m.price), el("small", {}, "/kg")) : el("b", { class: "nosale" }, "No sale")),
       el("span", { class: "s" }, `${n0(m.sold)} of ${n0(m.total)} kg sold · ${m.farmers.length} farmers`),
       el("i", {}, el("u", { style: `width:${pct}%;background:${on ? "#fff" : GC[m.book.slice(-1)] || "#8592a8"}` })));
   }));

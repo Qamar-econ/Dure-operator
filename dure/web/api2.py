@@ -32,7 +32,7 @@ TASK_KIND = {
     "review_competition": ("market", "Check competition"), "review_photo": ("quality", "Same photo twice"), "express_auction": ("market", "Express auction"),
     "approve_auction_plan": ("market", "Auction plan"),
 }
-APPROVE_LABEL = {"farmer_followup": "Done, I called", "pay_farmers": "Money sent", "pay_drivers": "Money sent", "refund_buyer": "Money sent", "verify_farmer": "Approve farmer",
+APPROVE_LABEL = {"farmer_followup": "Done, I replied", "pay_farmers": "Money sent", "pay_drivers": "Money sent", "refund_buyer": "Money sent", "verify_farmer": "Approve farmer",
                  "buyer_not_prepaid": "Allow on credit", "accept_below_reserve": "Accept price",
                  "award_truck_over_cap": "Book truck", "apply_quality_penalty": "Apply penalty",
                  "resolve_dispute": "Order re-test", "postpone_week": "Postpone", "early_auction": "Open auction",
@@ -301,6 +301,10 @@ def register(app, ctx: dict) -> None:
         for a in rows:
             p = json.loads(a["params"] or "{}")
             cat, title = TASK_KIND.get(a["action"], ("market", a["action"].replace("_", " ").capitalize()))
+            if a["action"] == "farmer_followup" and p.get("topic") == "question":
+                title = "Farmer asked something Dure can't answer"       # a hand-off: reply or call
+            elif a["action"] == "accept_below_reserve" and p.get("why") == "opening_price":
+                title = "Buyers may not be competing"                    # nearly all bids on the opening price
             deal_id = p.get("auction_id")
             if not deal_id and p.get("lot"):
                 deal_id = db.val("SELECT auction_id FROM lots WHERE code=?", (p["lot"],))
