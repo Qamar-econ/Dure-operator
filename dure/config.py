@@ -57,17 +57,15 @@ class Guardrails:
     newcomer_share: float = 0.2             # share of every standing order kept for farmers new to Dure
     newcomer_sales: int = 3                 # a farmer with fewer sales than this counts as new
     allocation: str = "turns"               # who sells when there is more coffee than buyers took:
-                                            # "turns" - one sack per farmer per turn; in a turn a poor record goes last,
+                                            # "turns" - one share per farmer per turn; in a turn newcomers first, a poor record last,
                                             #           then the lower minimum first ("any price" = the pool's floor),
                                             #           then the better record, then a weekly draw
                                             # "lots"  - (older) whole lots: minimum met, then reputation 70+, then quality risk
     turn_unit: str = "auto"                 # "turns": "auto" = sold kg / farmers, 25-50 kg in 25 kg steps; "sack" = always 50 kg
-    poor_reputation: float = 60.0
-    change_mind_hours: float = 2.0
-    change_mind_penalty: float = 3.0
-    last_call_premium: float = 0.03         # the last call costs this much more than the sealed bids' average, and only
-                                            # buyers who placed a sealed bid may take it (waiting must not pay)        # record points lost for turning an automatic YES into a NO
-    backfill_rounds: int = 2                # second-chance rounds after farmers say NO (90 minutes each)          # an automatic YES (minimum met) can be turned into NO for this long           # "turns": a farmer below this record sells after everyone else in the same turn
+    poor_reputation: float = 60.0           # "turns": a proven farmer below this record sells after everyone else in the turn
+    change_mind_hours: float = 2.0          # an automatic YES (minimum met) can be turned into NO for this long
+    change_mind_penalty: float = 3.0        # record points lost for turning an automatic YES into a NO
+    backfill_rounds: int = 2                # second-chance rounds after farmers say NO (90 minutes each)
     turn_band: float = 0.0                  # "turns": minimums within this many $ of each other count as equal
     deposit_rate: float = 0.10              # share of awarded value buyers deposit
     stale_price_days: int = 14

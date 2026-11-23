@@ -861,16 +861,16 @@ def test_last_call_sells_what_sealed_bids_left_at_a_fixed_price():
     au = rt.db.one("SELECT * FROM auctions WHERE id=?", (aid,))
     assert au["status"] == "round2"
     lc = json.loads(au["plan"])["last_call"][book]
-    assert lc["kg"] == 275 and lc["price"] >= round(3.10 * 1.03, 2) - 1e-9   # the average of the sealed bids + 3%
-    assert "first come" in gw.inbox_of["+67061000002"][-1]
-    assert "reserved for you" in say(rt, gw, "+67061000002", f"take 200{g} #{p2}", "buy")
+    assert lc["kg"] == 275 and lc.get("own_bid")                         # no new price: each bidder tops up at its own bid
+    assert "your own bid" in gw.inbox_of["+67061000002"][-1] and "$3.00" in gw.inbox_of["+67061000002"][-1]
+    assert "Noted" in say(rt, gw, "+67061000002", f"take 200{g} #{p2}", "buy")
     advance_to(rt, clock, p_(au["round2_close"]) + timedelta(minutes=5))
     al = rt.db.q("SELECT * FROM allocations WHERE auction_id=? AND dropped=0", (aid,))
     assert any(a["buyer_id"] == b1 and a["kg"] == 300 and a["price"] == 3.10 for a in al)
-    assert any(a["buyer_id"] == b2 and a["kg"] == 200 and a["price"] == lc["price"] for a in al)
+    assert sum(a["kg"] for a in al if a["buyer_id"] == b2 and a["price"] == 3.00) == 225     # 25 sealed + 200 more, at its own bid
     # a buyer who never bid hears nothing of the last call and cannot take it
     b3 = m.add_participant("buyer", "Three", "+67061000003"); p3 = m.issue_pin(b3)
-    assert not any("first come" in t for t in gw.inbox_of.get("+67061000003", []))
+    assert not any("your own bid" in t for t in gw.inbox_of.get("+67061000003", []))
 
 
 def test_farmers_are_always_asked_for_a_photo_and_it_is_kept_without_the_grader():

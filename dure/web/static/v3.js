@@ -491,7 +491,7 @@ function stageCards(o, offered, pool) {
           el("span", { class: "muted small" }, `${kg(b.prov_kg)} of ${kg(b.kg)} would sell (${share}%)`),
           el("b", {}, b.prov_price ? money(b.prov_price) : "no bid"),
           el("span", { class: "small " + (d === null ? "muted" : d >= 0 ? "up" : "down") }, d === null ? `opens ${money(b.open)}` : `pool price now, ${d >= 0 ? "+" : ""}${d.toFixed(1)}% vs baseline`),
-          b.last_call ? el("span", { class: "small" }, `last call: ${kg(b.last_call.kg)} at ${money(b.last_call.price)}`) : null,
+          b.last_call ? el("span", { class: "small" }, `last call: ${kg(b.last_call.kg)} left, bidders top up at their own bids`) : null,
           el("span", { class: "muted small" }, `${b.bidders} buyer${b.bidders === 1 ? "" : "s"}`));
       }), fixed.map(b => el("div", { class: "bk so" }, el("div", { class: "bkh" }, el("i", { class: "dot", style: `background:${BOOK_C[b.book]}` }), cap(b.name)),
         el("span", { class: "muted small" }, `${kg(b.kg)} set aside, no bidding`), el("b", {}, b.prov_price ? money(b.prov_price) : "fair + premium"),

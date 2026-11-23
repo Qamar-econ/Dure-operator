@@ -293,7 +293,7 @@ def register(app, ctx: dict) -> None:
                 lc = [b for b in op if b.get("last_call")]
                 say = (f"Sealed bids are in: {kg_sell:,.0f} of {kg_on:,.0f} kg would sell. "
                        + (f"Last call until {views_when(m, parse(au['round2_close']))} for "
-                          + ", ".join(f"{b['last_call']['kg']:,.0f} kg of {b['name']} at {money(b['last_call']['price'])}" for b in lc) + "."
+                          + ", ".join(f"{b['last_call']['kg']:,.0f} kg of {b['name']}" for b in lc) + ", for the buyers who bid, at their own bids."
                           if lc else f"Results go out {views_when(m, parse(au['round2_close']))}."))
         elif st == "decide":
             v = (sv.get("votes") or {}).get("counts") or {}

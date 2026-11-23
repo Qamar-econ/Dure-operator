@@ -1508,34 +1508,35 @@ class Market:
                               f"the last one counts.")
 
     def _take(self, p, au: dict, book: str, f: dict) -> None:
-        """Last call: the coffee left after the sealed bids, at a fixed price, first come, first served."""
+        """Last call: the coffee left after the sealed bids goes to the buyers who bid, at their own bids, higher first."""
         last = (json.loads(au["plan"] or "{}").get("last_call") or {})
         if book not in last:
             book = next(iter(last)) if len(last) == 1 else book
         if book not in last:
-            self.send(p["phone"], "Sealed bidding is closed. Still available: " + ("; ".join(
-                f"{v['kg']:,.0f} kg of {self.book_words(b)} at {money(v['price'])}/kg" for b, v in sorted(last.items())) or "nothing")
+            self.send(p["phone"], "Sealed bidding is closed. Still available to the buyers who bid, at their own bids: " + ("; ".join(
+                f"{v['kg']:,.0f} kg of {self.book_words(b)}" for b, v in sorted(last.items())) or "nothing")
                 + ". Reply 'take' with the kg and your PIN.")
             return
         lc = last[book]
-        if not self.db.val("SELECT 1 FROM bids WHERE auction_id=? AND buyer_id=? AND round=1", (au["id"], p["id"])):
-            # the last call is for buyers who bid: waiting for leftovers without bidding must not pay
-            self.send(p["phone"], "The last call is open only to buyers who placed a sealed bid in this auction. "
-                                  "Bid in the next one to take part.")
+        own = self.db.one("SELECT * FROM bids WHERE auction_id=? AND buyer_id=? AND book=? AND round=1 ORDER BY id DESC LIMIT 1",
+                          (au["id"], p["id"], book))
+        if not own:
+            # more coffee goes only to the buyers who bid for it: waiting for leftovers without bidding must not pay
+            self.send(p["phone"], f"Only buyers who placed a sealed bid for {self.book_words(book)} in this auction can buy more of it, "
+                                  f"at their own bid. Bid in the next auction to take part.")
             return
-        taken = self.db.val("SELECT COALESCE(SUM(kg),0) FROM bids WHERE auction_id=? AND book=? AND round=2", (au["id"], book))
-        left = lc["kg"] - taken
         u = self.s.guardrails.unit_kg
-        kg = min(float(f.get("kg") or left), left)
-        if kg < left:
-            kg = (kg // u) * u
+        kg = min(float(f.get("kg") or lc["kg"]), lc["kg"])
+        kg = (kg // u) * u if kg < lc["kg"] else kg
         if kg <= 0:
-            self.send(p["phone"], f"Sorry, the {self.book_words(book)} on offer has all been taken.")
+            self.send(p["phone"], f"Please send at least {u:,.0f} kg, e.g. 'take {u:,.0f}'.")
             return
+        # one request per buyer and product (a new one replaces the old); the higher bids are served first when it closes
+        self.db.x("DELETE FROM bids WHERE auction_id=? AND buyer_id=? AND book=? AND round=2", (au["id"], p["id"], book))
         self.db.x("INSERT INTO bids(auction_id,buyer_id,book,price,kg,round,created_at) VALUES(?,?,?,?,?,?,?)",
-                  (au["id"], p["id"], book, lc["price"], kg, 2, self.nows()))
-        self.send(p["phone"], f"Done: {kg:,.0f} kg of {self.book_words(book)} at {money(lc['price'])}/kg is reserved for you. "
-                              f"I'll ask you to confirm when the sale closes at {parse(au['round2_close']):%a %H:%M}.")
+                  (au["id"], p["id"], book, own["price"], kg, 2, self.nows()))
+        self.send(p["phone"], f"Noted: up to {kg:,.0f} kg more of {self.book_words(book)} at your bid, {money(own['price'])}/kg. "
+                              f"Higher bids are served first; you'll hear how much is yours at {parse(au['round2_close']):%a %H:%M}.")
 
     # ---------------- driver and inspector messages
     def _in_driver(self, p, it: Intent, state: dict) -> None:
@@ -2062,12 +2063,9 @@ class Market:
             left = kg - sold
             if left < max(50.0, 2 * self.s.guardrails.unit_kg):
                 continue
-            avg = sum(k * p for _, k, p in al) / sold if sold else None
-            start = ((plan.get("start") or {}).get(book) or {}).get("price")
-            prem = 1 + self.s.guardrails.last_call_premium
-            price = round(max(x for x in (avg * prem if avg else None, start, self.book_reserve(au["id"], book, res), 0)
-                              if x is not None), 2)
-            last[book] = {"kg": round(left), "price": price}
+            # no new price: each buyer who bid may buy more at its own sealed bid (pay as bid, as before), so waiting
+            # never beats bidding and nothing has to be guessed about how much the leftover is worth
+            last[book] = {"kg": round(left), "price": None, "own_bid": True}
         if not au["round2_close"] or parse(au["round2_close"]) <= self.now:
             self.clear(au)
             return
@@ -2076,14 +2074,24 @@ class Market:
         self.db.x("UPDATE auctions SET status='round2', plan=? WHERE id=?", (json.dumps(plan), au["id"]))
         if not last:
             return
-        lines = "\n".join(f"- {v['kg']:,.0f} kg of {self.book_words(b)} at {money(v['price'])}/kg" for b, v in sorted(last.items()))
-        ex = sorted(last)[0]
-        exg = "" if len(last) == 1 else (" mixed" if ex == "blended" else " " + ex.split("-")[1])
+        # only the buyers who bid hear of it, each with its own bid for the products it bid on
         for b in self.db.q("SELECT DISTINCT p.* FROM participants p JOIN bids x ON x.buyer_id=p.id AND x.auction_id=? AND x.round=1 "
-                           "WHERE p.role='buyer' AND p.active=1", (au["id"],)):      # only buyers who bid hear of it
-            self.send(b["phone"], f"Sealed bids for {self.sale_words(au)} are in. Still available at a fixed price, first come, "
-                                  f"first served, until {parse(au['round2_close']):%a %H:%M}:\n{lines}\n"
-                                  f"To take some, reply with the kg and your PIN, e.g. 'take 100{exg} #PIN'.")
+                           "WHERE p.role='buyer' AND p.active=1", (au["id"],)):
+            mine = {}
+            for bk in last:
+                r = self.db.one("SELECT * FROM bids WHERE auction_id=? AND buyer_id=? AND book=? AND round=1 ORDER BY id DESC LIMIT 1",
+                                (au["id"], b["id"], bk))
+                if r:
+                    mine[bk] = r
+            if not mine:
+                continue
+            lines = "\n".join(f"- {last[bk]['kg']:,.0f} kg of {self.book_words(bk)}: more at your bid, {money(r['price'])}/kg"
+                              for bk, r in sorted(mine.items()))
+            ex = sorted(mine)[0]
+            exg = "" if len(last) == 1 else (" mixed" if ex == "blended" else " " + ex.split("-")[1])
+            self.send(b["phone"], f"Sealed bids for {self.sale_words(au)} are in and some coffee is left. You can buy more at your own "
+                                  f"bid until {parse(au['round2_close']):%a %H:%M}; the higher bids are served first:\n{lines}\n"
+                                  f"Reply with the kg and your PIN, e.g. 'take 100{exg} #PIN'.")
 
     def clear(self, au: dict) -> None:
         """Pay-as-bid allocation per product; checks the reserve; opens the confirmation window.

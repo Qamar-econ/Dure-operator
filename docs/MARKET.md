@@ -40,10 +40,11 @@ season, registered farmers and buyers, rain, Sunday pickups.
 - **Sealed bids, pay as bid.** Buyers bid in 25 kg units. Coffee goes to the highest prices first;
   in the first pass no buyer takes more than half a pool (when two or more bid), then the rest goes
   back to capped buyers. Each buyer pays their own bid.
-- **Last call.** Whatever is left is offered once at one fixed price, first come, first served
-  (`take 100 B`): the sealed bids' average plus 3% (`last_call_premium`), and never under the opening
-  price or the reserve. Only buyers who placed a sealed bid in that auction hear of it and may take it,
-  so waiting for leftovers never beats bidding. Last-call kilograms come at the end of the line.
+- **Last call (top-up at your own bid).** If coffee is left after the sealed bids, the buyers who bid
+  for that product may buy more of it at their own sealed bid (`take 100 B`), until the results; the
+  higher bids are served first. No new price is set, so waiting never beats bidding, and buyers who
+  did not bid cannot take part. What is still left goes back to the farmers (they can move it to the
+  next pool with NEXT). Top-up kilograms come at the end of the line and count in the pool price.
 - **Pool price.** Every farmer in a pool gets the kg-weighted average: same grade, same pay.
 
 ## Which coffee sells when buyers take less than the pool (turns)

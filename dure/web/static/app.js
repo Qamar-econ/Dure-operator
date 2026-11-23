@@ -1217,8 +1217,17 @@ function turnModel(d, book) {
   allocs.forEach(a => { const r = per[a.buyer] = per[a.buyer] || { name: a.buyer, id: a.buyer_id, kg: 0, val: 0, lc: 0 }; r.kg += a.kg; r.val += a.kg * a.price; if (isLC(a)) r.lc += a.kg; });
   // sealed-bid kilograms fill the line first (highest price first), then what was bought at the last call, which
   // came after the sealed bids: a buyer who did both shows up twice, its last-call block at the end
+  // a buyer's award at its own bid can hold sealed kg and extra kg bought at the last call (same price): the part
+  // beyond its sealed bid is the last-call part
+  const sealedKg = {};
+  (b.bids || []).filter(x => x.round === 1).forEach(x => { sealedKg[x.buyer_id] = x.kg; });   // the last sealed bid counts
   const sealedQ = [], lcQ = [];
-  allocs.forEach(a => (isLC(a) ? lcQ : sealedQ).push({ name: a.buyer, id: a.buyer_id, kg: a.kg, price: a.price, lc: isLC(a) }));
+  allocs.forEach(a => {
+    const extra = isLC(a) ? Math.max(0, a.kg - (sealedKg[a.buyer_id] || 0)) : 0;
+    if (a.kg - extra > 1e-6) sealedQ.push({ name: a.buyer, id: a.buyer_id, kg: a.kg - extra, price: a.price, lc: false });
+    if (extra > 1e-6) lcQ.push({ name: a.buyer, id: a.buyer_id, kg: extra, price: a.price, lc: true });
+  });
+  lcQ.sort((x, y) => y.price - x.price);
   sealedQ.sort((x, y) => y.price - x.price);
   const q = [...sealedQ, ...lcQ];
   // farmers may deliver up to 10% more than buyers won (the buyers' tolerance; invoices follow the coffee checked), so
