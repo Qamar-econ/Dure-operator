@@ -36,7 +36,7 @@ season, registered farmers and buyers, rain, Sunday pickups.
   200 kg (`min_book_kg`) goes into one mixed lot instead.
 - **Fixed orders.** A buyer with reputation 70+ can take the same grade every cycle at the fair
   price plus a premium (0–15%). The operator approves each one. Farmers with reputation 70+ fill
-  them first; 20% is kept for farmers new to Dure (fewer than 3 sales, no strikes).
+  them first, by the sack (a lot bigger than what is left sells the sacks that fit); 20% is kept for farmers new to Dure (fewer than 3 sales, no strikes).
 - **Sealed bids, pay as bid.** Buyers bid in 25 kg units. Coffee goes to the highest prices first;
   in the first pass no buyer takes more than half a pool (when two or more bid), then the rest goes
   back to capped buyers. Each buyer pays their own bid.
@@ -44,18 +44,27 @@ season, registered farmers and buyers, rain, Sunday pickups.
   bid, the start price and the reserve), first come, first served (`take 100 B`).
 - **Pool price.** Every farmer in a pool gets the kg-weighted average: same grade, same pay.
 
-## Which lots sell when buyers take less than the pool
+## Which coffee sells when buyers take less than the pool (turns)
 
-Lots are filled in this order until the sold kilograms (plus the buyers' 10% tolerance) are used:
+Every sack (50 kg) of every farmer whose minimum the pool price meets stands in one line, and the
+line is filled until the sold kilograms (plus the buyers' 10% tolerance) are used:
 
-1. lots whose minimum the pool price meets, then lots with no minimum, then the rest;
-2. within each, farmers with reputation 70+ first;
-3. then the lots most at risk of losing quality; then by lot number.
+1. **turn** - everyone's first sack comes before anyone's second, so a small farmer with one or two
+   sacks sells before a large farmer's later sacks;
+2. **record** - within a turn, a farmer with a poor record (below 60, `poor_reputation`) goes last;
+3. **minimum** - then the lower minimum first; "any price" counts as the pool's floor price;
+4. **record again** - then the better record, then a weekly draw.
 
-Sacks are not split, so a large lot can stay unsold while a smaller one behind it fits. Each unsold
-lot records why (`lots.unsold_reason`): no bids for that grade, the pool filled first, or too
-little left for the lot. The farmer's SMS says why, and the dashboard shows it next to the lot.
-When farmers say NO, the kilograms are offered again to unsold lots in the same auction (backfill).
+A lot that is only partly reached is split: the sacks reached are sold, the rest becomes its own
+unsold lot and the farmer gets one SMS saying how much sold. Each unsold lot records why
+(`lots.unsold_reason`); the farmer's SMS and the dashboard show it.
+
+**Second chance.** When farmers say NO, the freed kilograms go to the unsold sacks in the same order
+(minimum met first, then the lower minimum, then the better record); a lot bigger than the gap sells
+the sacks that fit. **A day before offers close**, a farmer whose minimum is above the week's likely
+range gets one SMS saying so; they can lower it or keep it.
+
+The older whole-lot rule (`allocation = "lots"`) can still be chosen in the settings.
 
 ## Votes, pickup and money
 

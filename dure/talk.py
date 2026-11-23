@@ -512,6 +512,7 @@ class Talk:
                 "1. Tell me how much you have, e.g. '60 kg'.\n"
                 f"2. Offers close {when(self.m, t['intake_close'])}. Then buyers bid.\n"
                 "3. I text you the price. Same grade, same price. Reply YES to sell or NO to keep it.\n"
+                "If buyers take less than the pool, everyone sells one sack in turn.\n"
                 "4. A truck collects it. You're paid after the check.\n\n"
                 "Farmers pay no fee.")
 
