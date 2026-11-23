@@ -5,7 +5,8 @@
               an answer to it; the message goes to the Dure officer word for word (dure/market.py _handoff).
             - minimum changes in the words farmers use after the day-before reminder ("minimum 2.60",
               "ok lower my minimum to 2.55", "keep my minimum")
-            - answers that name a lot ("YES S-0012", "no s-14")
+            - (rare) answers that name an internal lot code ("YES S-0012"): farmers are never shown these codes, but
+              one relayed by the officer is still understood
             - questions after a partly sold lot or a second chance ("why only 50 kg sold?")
             - more open questions that are not about Dure at all (off_topic) and more noise (unclear)
   phrase  QUESTION + Dure's FACTS -> one short SMS in the model's own words (gen_phrase_v5.py makes these rows)
@@ -84,7 +85,7 @@ def open_noise():
     return R.choice(["none", "kg"]), R.choice(["k", "...", "?!", "hmm ok", "xx", "test", "11", "qwe", "lol", "pls"]), out("unclear")
 
 
-V5 = [(other_question, 9), (minimum_reply, 6), (coded_answer, 3), (partly_sold, 3), (open_noise, 4)]
+V5 = [(other_question, 9), (minimum_reply, 6), (coded_answer, 1), (partly_sold, 3), (open_noise, 4)]
 
 
 def make(n: int) -> list:

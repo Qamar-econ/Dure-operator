@@ -458,7 +458,8 @@ class Market:
         until = self.now + timedelta(days=days)
         self.db.x("UPDATE participants SET strikes=?, suspended_until=? WHERE id=?", (strikes, iso(until), f["id"]))
         self.rep(f["id"], "quality_mismatch", -8, lot_code)
-        self.send_to(f["id"], f"Lot {lot_code} did not match the quality you reported. Warning {strikes}: "
+        lw = self.talk.describe(self.lot(lot_code)) if self.lot(lot_code) else "your coffee"
+        self.send_to(f["id"], f"At the check, {lw} did not match the quality you reported. Warning {strikes}: "
                               f"you can sell again from {until:%d %b}. Good deliveries reduce warnings.")
 
     def retest(self, code: str, moisture: float, foreign: float, splits: float) -> str:

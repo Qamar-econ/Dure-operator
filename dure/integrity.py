@@ -82,4 +82,11 @@ def check(m) -> list[str]:
     stuck = db.val("SELECT COUNT(*) FROM messages WHERE direction='in' AND status IN ('error','new')")
     if stuck:
         bad(f"{stuck} incoming SMS were not handled")
+    # 7. lot codes are Dure's own bookkeeping: farmers hear about "your 100 kg of grade A coffee" and get a pickup code
+    import re
+    for r in db.q("SELECT m.text FROM messages m JOIN participants p ON p.phone=m.phone WHERE m.direction='out' "
+                  "AND p.role='farmer'"):
+        if re.search(r"\bS-\d{4}\b", r["text"] or ""):
+            bad(f"a farmer was sent an internal lot code: \u201c{(r['text'] or '')[:60]}\u201d")
+            break
     return out

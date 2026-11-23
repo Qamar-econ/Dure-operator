@@ -90,7 +90,7 @@ TET = {
     "welcome": "Bemvindu {name}. Ita rejistu ona iha Dure. Haruka saida mak ita hakarak fan, hanesan '{example}'.",
     "register": "Bemvindu ba Dure. Atu rejistu hatan: REG <ita-nia naran>, <suku>",
     "help": "Dure fan ita-nia {crop} hamutuk ho viziñu sira. Haruka hanesan '{example}'. Husu: folin, pickup, osan. "
-            "STATUS, CANCEL S-0412, LOOS/LAE ba folin.",
+            "STATUS, CANCEL, LOOS/LAE ba folin.",
     "price_ref": "Folin referénsia {p}/kg. ",
     "price_none": "Seidauk iha folin referénsia. ",
     "price": "{ref}{Crop} oferese semana ne'e: {kg} kg.",
