@@ -84,7 +84,8 @@ def teach(teacher: str, path: str) -> None:
                 msgs += [{"role": "user", "content": f"QUESTION: {q}\nFACTS: {fa}"}, {"role": "assistant", "content": a}]
             user = f"QUESTION: {x['question']}\nFACTS: {x['facts']}"
             msgs.append({"role": "user", "content": user})
-            ids = tok.apply_chat_template(msgs, add_generation_prompt=True, return_tensors="pt").to(model.device)
+            enc = tok.apply_chat_template(msgs, add_generation_prompt=True, return_tensors="pt", return_dict=True)
+            ids = enc["input_ids"].to(model.device)
             outp = model.generate(ids, max_new_tokens=120, do_sample=True, temperature=0.7, top_p=0.9)
             ans = " ".join(tok.decode(outp[0][ids.shape[1]:], skip_special_tokens=True).strip().strip('"').split())
             for a, b in (("’", "'"), ("‘", "'"), ("“", '"'), ("”", '"'), ("–", "-"), ("—", "-")):

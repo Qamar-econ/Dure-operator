@@ -2,6 +2,7 @@
 
 In a Kaggle/Colab notebook with a T4, from the repository folder:
 
+  (or one cell: !git clone -q --depth 1 -b fix-small-ai-both-markets https://github.com/Qamar-econ/Dure-operator && bash Dure-operator/tools/train/kaggle_v5.sh)
   !pip -q install transformers peft accelerate bitsandbytes
   %cd tools/train
   !python gen_phrase_v5.py prompts 1500                  # Dure's facts from the simulation (CPU, a few minutes)
