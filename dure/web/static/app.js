@@ -177,7 +177,7 @@ function prepText(st) {
   if (st.state === "ready") return "Ready: five past weeks played out";
   if (st.state === "error") return "Could not be prepared: " + (st.error || "unknown error");
   if (st.state === "warming") return `Preparing… ${Math.round(st.pct || 0)}%`;
-  return "Practice with virtual farmers and buyers. Prepared when you sign in.";
+  return "Prepared when you sign in.";
 }
 function showAuth(setup, mode, simState) {
   $("app").classList.add("hidden"); $("auth").classList.remove("hidden");
