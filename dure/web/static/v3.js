@@ -603,7 +603,8 @@ const PAGES_overview = async function () {
         el("a", { href: "#/deals/" + au0.id, class: "small" }, "Open the deal")), body);
     } catch (e) { turns = null; }
   }
-  return el("div", { class: "ov" }, brief, turns, el("div", { class: "ov-main" }, el("div", { class: "ov-l" }, el("div", { class: "ov-row" }, ...stageCards(o, offered, pool)), week),
+  // Alerts and live messages always keep the right column, next to whatever the left column shows
+  return el("div", { class: "ov" }, brief, el("div", { class: "ov-main" }, el("div", { class: "ov-l" }, turns, el("div", { class: "ov-row" }, ...stageCards(o, offered, pool)), week),
     el("div", { class: "ov-r" }, alerts, feed)));
 };
 

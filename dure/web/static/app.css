@@ -1093,3 +1093,22 @@ ol.ready li .ok { color: var(--leaf, #4e8b5c); font-weight: 700; }
 .tv-kpi b small { font-size: 15px; }
 
 .tv-switch .nosale { font-size: 14px; font-weight: 600; opacity: .7; }
+
+/* Overview auction card in the left column: buyers as one compact row */
+.tv-ov { gap: 12px; }
+.tv-ov .tv-strip .cards { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.tv-ov .tv-strip button { flex: 1 1 0; min-width: 150px; padding: 8px 12px; gap: 4px; border-radius: 14px; }
+.tv-ov .tv-strip .pr b { font-size: 22px; }
+.tv-ov .tv-strip .h { font-size: 11px; }
+.tv-ov .tv-kpi b { font-size: 26px; line-height: 32px; }
+.tv-ov .tv-kpi { padding: 10px 14px; }
+.ov-r { position: sticky; top: 64px; align-self: start; }
+.ov-r { max-height: calc(100vh - 76px); }
+.ov-r .card.feed { flex: 1 1 auto; min-height: 260px; display: flex; flex-direction: column; }
+.ov-r .card.feed .feed-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; max-height: none; }
+.ov-r .card.alerts { flex: 0 1 auto; max-height: 46vh; overflow-y: auto; }
+
+.tv-ov .tv-strip button { min-width: 168px; }
+.tv-ov .tv-strip .nm b { font-size: 12.5px; }
+.tv-ov .tv-strip .pr { white-space: nowrap; gap: 6px; }
+.tv-ov .tv-strip .pr span { font-size: 12px; }

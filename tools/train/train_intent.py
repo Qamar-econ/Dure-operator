@@ -1,5 +1,5 @@
-"""Train Dure's fast intent model (dure/ai/intent_model.py) on the farmer part of the reader v4 data.
-  python train_intent.py            -> dure/ai/intent_model.json, scored on the hand-written test set"""
+"""Train Dure's fast intent model (dure/ai/intent_model.py) on the farmer part of the reader data.
+  python train_intent.py [reader_v5.jsonl]   -> dure/ai/intent_model.json, scored on the hand-written test set"""
 import base64
 import json
 import sys
@@ -80,7 +80,7 @@ def predict(m, labs, t, c):
 
 if __name__ == "__main__":
     here = Path(__file__).parent
-    tr = load_train(here / "reader_v4.jsonl")
+    tr = load_train(here / (sys.argv[1] if len(sys.argv) > 1 else "reader_v4.jsonl"))
     extra = load_extra(here / "intent_extra.tsv")
     tr += extra * 3                                   # hand-written lines count three times against the generated ones
     labs = sorted({l for _, _, l in tr})

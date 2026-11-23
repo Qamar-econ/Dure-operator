@@ -240,7 +240,7 @@ class Understander:
         cue = next((t for t, rx in TOPIC_CUES if rx.search(low)), None)
         if out.get("act") == "question":
             sure = bool(ai.get("topic")) and ai.get("topic") != "other" if ai else \
-                bool((ic >= UNSURE and ia == "question" and it) or cue)
+                bool((ic >= UNSURE and ia == "question" and it and it != "other") or cue)
             if not sure:
                 out = {"act": "question", "handoff": True}
         elif out.get("act") == "unclear" and not r.get("tetum") and DURE_WORDS.search(low):

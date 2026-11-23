@@ -1231,10 +1231,10 @@ const uStroke = (u) => ({ sold: "none", unsold: "#c3cbd8", carried: "#7d8aa3", n
 
 function turnGrid(m, width, maxH) {
   const fs = m.farmers, us = m.units, turns = us.map(u => u.turn);
-  const mt = Math.min(0, ...turns), nt = Math.max(3, ...turns);
+  const mt = Math.min(1, ...turns), nt = Math.max(1, ...turns);   // an 'Ahead' row only when coffee was carried in
   const left = 64, gx = 6, gy = 5;
   // rows share the height budget: many turns make thinner rows, so the whole grid fits one screen
-  const ch = maxH ? Math.max(20, Math.min(40, Math.floor((maxH - 110) / (nt - mt + 1) - gy))) : 40;
+  const ch = maxH ? Math.max(16, Math.min(36, Math.floor((maxH - 100) / (nt - mt + 1) - gy))) : 40;
   const cw = Math.min(180, Math.floor((width - left) / Math.max(1, fs.length) - gx)), big = cw > 70 ? 1.3 : 1;
   const rows = nt - mt + 1, gh = rows * (ch + gy), H = 8 + gh + 96 * big;
   const W = left + fs.length * (cw + gx);
@@ -1400,16 +1400,14 @@ function overviewTurns(d) {
   const box = el("div", { class: "tv" });
   let cur = 0;
   const draw = () => {
-    // one screen on a 16:9 or 16:10 laptop: products, numbers and the grid on the left, buyers in a rail on the right
-    const m = ms[cur], wide = (box.clientWidth || 1100) >= 1000;
-    const w = Math.max(560, (box.clientWidth || 1100) - (wide ? 330 : 0) - 34);
-    const hBudget = Math.max(260, Math.min(420, window.innerHeight - 520));
-    box.className = "tv tv-ov" + (wide ? " wide" : "");
-    box.replaceChildren(
-      el("div", { class: "tv-main" }, tvSwitch(ms, cur, (i) => { cur = i; draw(); }), tvKpis(m),
-        el("div", { class: "tv-gridbox" }, el("div", { class: "h" }, el("span", {}, "Turn grid · one column per farmer, in priority order"), el("span", {}, "Tile height = kg · number = place in line")),
-          el("div", { class: "c" }, turnGrid(m, w, hBudget))), tvLegend()),
-      wide ? tvBuyerRows(m) : tvBuyerStrip(m));
+    // fits the left column of the Overview (alerts and messages keep the right): products, figures, buyers in one
+    // row, then the grid with thin rows so the card stays about one screen tall
+    const m = ms[cur], w = Math.max(520, (box.clientWidth || 900) - 26);
+    const hBudget = Math.max(220, Math.min(330, window.innerHeight - 560));
+    box.className = "tv tv-ov";
+    box.replaceChildren(tvSwitch(ms, cur, (i) => { cur = i; draw(); }), tvKpis(m), tvBuyerStrip(m),
+      el("div", { class: "tv-gridbox" }, el("div", { class: "h" }, el("span", {}, "Turn grid · one column per farmer, in priority order"), el("span", {}, "Tile height = kg · number = place in line")),
+        el("div", { class: "c" }, turnGrid(m, w, hBudget))), tvLegend());
   };
   draw();
   requestAnimationFrame(draw);              // once the card has its width
