@@ -934,3 +934,17 @@ def test_unsold_coffee_is_not_carried_into_the_next_pool():
     assert rt.db.one("SELECT week_id FROM lots WHERE code='S-9011'")["week_id"] == m.week()["id"]
     m.pump_outbox()
     assert "new Dure pool is open" in gw.inbox_of["+2609710032"][-1]
+
+
+# ---------------------------------------------------------------- HELP menu, hand-off and polite refusals
+def test_help_menu_numbers_and_handoff():
+    rt, clock, gw = small_market()
+    rt.market.add_participant("farmer", "Ana Soares", "+67077000001", "Letefoho")
+    menu = say(rt, gw, "+67077000001", "help")
+    assert "1 Sell coffee" in menu and "8 Talk to the Dure officer" in menu
+    assert "/kg" in say(rt, gw, "+67077000001", "2")                 # 2 = today's price
+    clock.advance(10)
+    say(rt, gw, "+67077000001", "menu")
+    assert "Dure officer" in say(rt, gw, "+67077000001", "8")         # 8 = a person
+    assert rt.db.val("SELECT COUNT(*) FROM approvals WHERE action='farmer_followup'") == 1
+    assert "HELP" in say(rt, gw, "+67077000001", "tell me a joke about football")

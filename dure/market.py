@@ -745,6 +745,10 @@ class Market:
             ch = state["choices"]
             if 0 <= k < len(ch["lots"]):
                 return Intent(ch["intent"], dict(ch.get("fields") or {}, lot=ch["lots"][k]), 1.0, "rules")
+        if re.fullmatch(r"\s*(help|menu|\?+|ajuda|ajudu)\s*[.!]*\s*", text, re.I):
+            return Intent("help", {}, 1.0, "rules")
+        if state.get("menu") and re.fullmatch(r"\s*[1-8]\s*[.)]?\s*", text) and not expect:
+            return Intent("menu", {"n": int(text.strip().rstrip(".)"))}, 1.0, "rules")
         if self.db.val("SELECT COUNT(*) FROM settlements WHERE farmer_id=? AND status='cash_reported'", (p["id"],)):
             low = text.lower()
             if re.search(r"\b(not|never|didn'?t|did not|no)\b.*\b(receiv|got|get|paid)", low):
@@ -794,6 +798,8 @@ class Market:
             it = Intent("cancel", {}, conf)
         elif act in ("yes", "no"):
             it = Intent(act, {}, conf)
+        elif act == "question" and u.get("handoff"):
+            it = Intent("handoff", {}, 0.4)
         elif act == "question":
             it = Intent("question", {"topics": [u.get("topic") or "how_it_works"]}, conf)
         elif act == "complaint":
@@ -832,8 +838,22 @@ class Market:
             self.db.x("UPDATE participants SET lang=? WHERE id=?", (it.fields["lang"], p["id"]))
             p = self.participant(p["id"])
         if i == "help":
+            self.set_convo(ph, {"menu": 1})
             self.send(ph, self.tr(p, "help"))
             return
+        if i == "menu":
+            self.set_convo(ph, {})
+            n = it.fields["n"]
+            if n == 1:
+                self.send(ph, self.tr(p, "menu_sell"))
+            elif n == 8:
+                self._handoff(p, "asked to talk to the Dure officer (HELP 8)")
+            else:
+                t = {2: "price_now", 3: "my_offer", 4: "pickup", 5: "payment", 6: "weather", 7: "care"}[n]
+                self.send(ph, self.talk.answer(p, t, "", f"{p['id']}:menu{n}"))
+            return
+        if i == "handoff":
+            return self._handoff(p, state.get("_text", ""))
         if i == "price":
             ref = self.reference_price()
             tot = sum(v["kg"] for v in self.pool_totals(w["id"]).values())
@@ -963,6 +983,7 @@ class Market:
         if i == "register":
             self.send(ph, self.tr(p, "already_registered"))
             return
+        self.set_convo(ph, {"menu": 1})
         self.send(ph, self.tr(p, "not_understood"))
 
     def _questions(self, p, topics: list, text: str = "") -> None:
@@ -970,6 +991,16 @@ class Market:
         alias = {"price": "price_now", "pay": "payment", "help": "how_it_works"}
         t = alias.get(topics[0], topics[0]) if topics else "how_it_works"
         self.send(p["phone"], self.talk.answer(p, t, text, f"{p['id']}:{text}"))
+
+    def _handoff(self, p, text: str) -> None:
+        """A message about coffee or Dure that Dure cannot answer from its own records goes to a person, word for word.
+        Dure does not guess an answer; it says who will reply and what it can answer by itself (HELP)."""
+        if self.operator:
+            self.operator.request_approval("farmer_followup", {"farmer_id": p["id"], "topic": "question", "at": self.nows()},
+                                           f"{p['name']} asked: \u201c{text[:200]}\u201d Dure could not answer this by itself. "
+                                           "Reply or call them, and note what you did.")
+        self.set_convo(p["phone"], {"menu": 1})
+        self.send(p["phone"], self.tr(p, "handoff"))
 
     def _complaint(self, p, topic: str | None, text: str) -> None:
         """A complaint goes to a person: an Alerts task with the farmer's words, and a kind reply. A complaint about a

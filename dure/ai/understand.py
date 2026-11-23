@@ -61,6 +61,7 @@ OFFTOPIC = re.compile(r"\b(poem|song|joke about|world cup|football|election|pres
                       r"girlfriend|boyfriend|marry)\b")
 OTHER = re.compile(r"\b(rice|maize|corn|cassava|vanilla|cocoa|cacao|bananas?|potato(es)?|cabbage|peanuts?|candlenut|cloves|"
                    r"chickens?|pigs?|goats?|cattle|cows?|pumpkins?|onions?|tomato(es)?|soy\w*)\b")
+DURE_WORDS = re.compile(r"\b(dure|coffee|kafe|beans?|parchment|cherr(y|ies)|sacks?|harvest|farm|buyers?|auction|pool|grade|officer)\b")
 JOIN = re.compile(r"\b(join|sign up|signup|register|become a member|how (do|can) i (start|use dure)|add me)\b")
 SELL = re.compile(r"\b(want to sell|wanna sell|to sell my|sell my|selling my|i have .* to sell)\b")
 QWORD = re.compile(r"^\s*(when|what|how|who|why|where|which|can|could|is|are|will|would|do|does|did|should)\b")
@@ -232,6 +233,16 @@ class Understander:
         # 3b. without the Small AI, plain cues the small classifier misses (never used to invent numbers)
         if not ai or not fine_tuned:
             out = self.cues(msg, r, out, ic if not ai else 0.5)
+        # 3c. a question Dure cannot place in one of its topics is not answered with a guess: it goes to a person.
+        # A message about coffee or Dure that fits no act also goes to a person; anything else is declined with HELP.
+        low = msg.lower()
+        cue = next((t for t, rx in TOPIC_CUES if rx.search(low)), None)
+        if out.get("act") == "question":
+            sure = bool(ai.get("topic")) if ai else bool((ic >= UNSURE and ia == "question" and it) or cue)
+            if not sure:
+                out = {"act": "question", "handoff": True}
+        elif out.get("act") == "unclear" and not r.get("tetum") and DURE_WORDS.search(low):
+            out = {"act": "question", "handoff": True}
         if INJECT.search(msg):
             out = {"act": "off_topic"}                     # instructions to Dure inside an SMS are never followed
         if OTHER.search(msg.lower()) and not re.search(r"\b(coffee|kafe|beans|parchment|cherry|cherries)\b", msg.lower()) \

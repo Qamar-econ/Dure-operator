@@ -560,12 +560,8 @@ class Talk:
                 "You don't need to send it again.")
 
     def off_topic(self, p, text, seed) -> str:
-        return pick(seed, [
-            "Sorry, I can only help with selling your coffee through Dure: prices, your offer, pickup, payment, "
-            "weather for drying and coffee care.",
-            "That's outside what I can help with. I can answer about coffee prices, your offer, buyers, pickup, payment, "
-            "the weather and caring for your beans.",
-        ])
+        return ("Sorry, I can only help with selling your coffee through Dure.\n\n"
+                "Reply HELP to see what I can do.")
 
     def greeting(self, p, text, seed) -> str:
         first = (p.get("name") or "").split(" ")[0]
