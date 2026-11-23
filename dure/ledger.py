@@ -96,6 +96,7 @@ def invoices(m, auction_id: int) -> list[dict]:
     for a in allocs:
         by_book.setdefault(a["book"], []).append(a)
     out = {}
+    parts: dict = {}
     for book, rows in by_book.items():
         book_kg = sum(a["kg"] for a in rows) or 1.0
         book_lots = [l for l in lots if m.book_of(l) == book]
@@ -109,19 +110,25 @@ def invoices(m, auction_id: int) -> list[dict]:
             inv = out.setdefault(a["buyer_id"], {"buyer_id": a["buyer_id"], "buyer": a["name"], "kg": 0.0, "goods": 0.0,
                                                  "final": True, "deposit_paid": bool(a["deposit_received"])})
             inv["kg"] += a["kg"]
-            inv["goods"] += share * (final_val + est_rest) if (final_val or est_rest) else a["kg"] * a["price"]
+            v = share * (final_val + est_rest) if (final_val or est_rest) else a["kg"] * a["price"]
+            inv["goods"] += v
+            parts.setdefault(book, {})[a["buyer_id"]] = parts.get(book, {}).get(a["buyer_id"], 0.0) + v
             inv["final"] = inv["final"] and all_checked and bool(final_val)
     # round each buyer's goods to the cent so that together they are exactly the deal's goods value (largest
     # remainder): rounded one by one they could fall a cent short of what the farmers are paid out of escrow
+    # Done per product, so a product that is final keeps its cents when another product's estimate still moves.
     if out:
-        exact = {bid: inv["goods"] for bid, inv in out.items()}
-        target = round(sum(exact.values()) * 100)
-        cents = {bid: int(v * 100 + 1e-9) for bid, v in exact.items()}
-        short = target - sum(cents.values())
-        for bid in sorted(exact, key=lambda k: exact[k] * 100 - cents[k], reverse=True)[:max(0, short)]:
-            cents[bid] += 1
+        total_c = {bid: 0 for bid in out}
+        for book, exact in parts.items():
+            target = round(sum(exact.values()) * 100)
+            cents = {bid: int(v * 100 + 1e-9) for bid, v in exact.items()}
+            short = target - sum(cents.values())
+            for bid in sorted(exact, key=lambda k: (exact[k] * 100 - cents[k], -k), reverse=True)[:max(0, short)]:
+                cents[bid] += 1
+            for bid, c in cents.items():
+                total_c[bid] += c
         for bid, inv in out.items():
-            inv["goods_exact"] = cents[bid] / 100
+            inv["goods_exact"] = total_c[bid] / 100
         fr = _apportion(freight, {bid: inv["kg"] for bid, inv in out.items()})
         for bid, inv in out.items():
             inv["freight_exact"] = fr[bid]
@@ -201,7 +208,10 @@ def take_fees(m, auction_id: int, by_user: str = "") -> None:
         # the fee comes out of what the buyer actually paid in, once the invoice is final and paid
         if inv["final"] and inv["received"] >= inv["total"] - 0.01 and not m.db.val("SELECT 1 FROM ledger WHERE kind='fee' AND auction_id=? AND ref=?",
                                          (auction_id, f"buyer:{inv['buyer_id']}")):
-            post(m, "dure:fees", "escrow", inv["fee"], "fee", auction_id, f"buyer:{inv['buyer_id']}", by_user)
+            # a cent the buyer is short (the final invoice moved by rounding after the prepayment) comes out of
+            # Dure's fee, never out of the farmers' money
+            fee = round(inv["fee"] - max(0.0, inv["total"] - inv["received"]), 2)
+            post(m, "dure:fees", "escrow", fee, "fee", auction_id, f"buyer:{inv['buyer_id']}", by_user)
 
 
 def forfeit_deposit(m, auction_id: int, buyer_id: int, dropped_farmers: list[int]) -> float:

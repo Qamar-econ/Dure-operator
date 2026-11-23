@@ -2085,7 +2085,21 @@ class Market:
             result[book] = r
             reserve = self.book_reserve(au["id"], book, res)
             r["reserve"] = reserve
-            if r["price"] and reserve and r["price"] < reserve * (1 - self.s.guardrails.reserve_tolerance):
+            st = ((json.loads(au["plan"] or "{}").get("start") or {}).get(book) or {}).get("price")
+            top: dict = {}
+            for b in self.db.q("SELECT buyer_id, price FROM bids WHERE auction_id=? AND book=?", (au["id"], book)):
+                top[b["buyer_id"]] = max(top.get(b["buyer_id"], 0), b["price"])
+            if r["price"] and st and len(top) >= 3 and not r.get("held") and \
+                    sum(1 for v in top.values() if v <= st * 1.01) / len(top) >= 0.8:
+                # nearly every sealed bid sits on the opening price: buyers may have agreed not to compete. The
+                # product waits for a person, who can accept it or keep the coffee for the next auction.
+                r["held"] = True
+                self.operator.request_approval(
+                    "accept_below_reserve", {"auction_id": au["id"], "book": book, "why": "opening_price"},
+                    f"{self.book_words(book)[:1].upper() + self.book_words(book)[1:]}: {len(top)} buyers, nearly all bidding "
+                    f"the opening price {money(st)}/kg; they may have agreed not to compete. Accept {money(r['price'])}/kg "
+                    f"or keep the coffee for the next auction.")
+            elif r["price"] and reserve and r["price"] < reserve * (1 - self.s.guardrails.reserve_tolerance):
                 r["held"] = True
                 self.operator.request_approval(
                     "accept_below_reserve", {"auction_id": au["id"], "book": book},

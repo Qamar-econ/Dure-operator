@@ -43,8 +43,10 @@ class Simulator:
     def __init__(self, seed: int = 7, start: datetime | None = None, db_path: str = ":memory:",
                  settings: Settings | None = None, farmers: int = 40, buyers: int | None = None, drivers: int = 6,
                  reference_price: float | None = None, history_weeks: int = 0, progress=None, plan_first: bool = False,
-                 rescue_trucks: bool = True):
+                 rescue_trucks: bool = True, cartel: float | None = None):
         self.rng = random.Random(seed)
+        # a stress test: every buyer agrees to bid this share below the opening price (0 = all at the opening price)
+        self.cartel = cartel
         self.seed = seed
         self.rescue_trucks = rescue_trucks       # the simulated operator phones a driver when a tender fails
         start = start or datetime(2026, 11, 9, 5, 0)   # a Monday, before intake opens
@@ -249,7 +251,15 @@ class Simulator:
                 if r.random() > 0.9:
                     continue
                 price = round(self.ref * mult * t["aggr"] * r.uniform(0.97, 1.02), 2)
-                price = max(price, round((starts.get(book) or {}).get("price", 0), 2))
+                st0 = round((starts.get(book) or {}).get("price", 0), 2)
+                if self.cartel is not None and st0:
+                    price = round(st0 * (1 - self.cartel), 2)
+                elif price < st0:
+                    # the coffee is worth less to this buyer than the opening price: it either stays out or, needing
+                    # the coffee, bids a little above the opening price (not all to the same cent)
+                    if r.random() < 0.4:
+                        continue
+                    price = round(st0 + r.choice([0.0, 0.01, 0.02, 0.03, 0.05, 0.08]), 2)
                 need = t["need"] * (share or r.uniform(0.2, 0.4)) * r.uniform(0.85, 1.15)
                 take = int(min(kg, max(25, need)) // 25 * 25) or int(kg)
                 t.setdefault("bids", {})[(au["id"], book)] = (price, take)
@@ -570,6 +580,8 @@ class Simulator:
                     au = self.rt.db.one("SELECT result FROM auctions WHERE id=?", (pa["auction_id"],))
                     r = (json.loads(au["result"] or "{}") if au else {}).get(pa["book"]) or {}
                     approve = bool(r.get("price") and r.get("reserve") and r["price"] >= 0.94 * r["reserve"])
+                    if pa.get("why") == "opening_price":         # likely collusion: taken only at the reserve or above
+                        approve = bool(r.get("price") and r.get("reserve") and r["price"] >= r["reserve"])
                 op.resolve(a["id"], approve, "operator (simulated)")
                 self.events.append(f"{now:%a %H:%M} operator {'approved' if approve else 'rejected'} {a['action']}")
         if self.rescue_trucks:
