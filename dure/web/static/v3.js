@@ -251,7 +251,7 @@ function feedDot() {
 }
 function feedRow(m) {
   const who = m.name || fmtPhone(m.phone);
-  return el("div", { class: "feed-row " + m.direction + (m.pid ? " click" : ""), role: m.pid ? "button" : null, tabindex: m.pid ? "0" : null,
+  return el("div", { "data-id": m.id, class: "feed-row " + m.direction + (m.pid ? " click" : ""), role: m.pid ? "button" : null, tabindex: m.pid ? "0" : null,
       title: m.pid ? "Open the conversation" : null, onclick: m.pid ? () => openPerson(m.pid) : null,
       onkeydown: m.pid ? (e) => { if (e.key === "Enter") openPerson(m.pid); } : null },
     el("div", { class: "fh" }, el("b", {}, m.direction === "in" ? who : "Dure → " + who), el("span", { class: "muted" }, hm(m.created_at))),
@@ -605,7 +605,7 @@ const PAGES_overview = async function () {
     : el("p", { class: "muted small", style: "padding:8px 2px" }, ST.mode === "live" ? "No SMS yet. Texts from farmers, buyers and drivers appear here as they arrive." : "No SMS yet."));
   const dot = el("button", { class: "newdot", hidden: true, title: "New messages above", "aria-label": "New messages: go to the newest",
     onclick: () => list.scrollTo({ top: 0, behavior: "smooth" }) }, "New");
-  list.addEventListener("scroll", () => { if (list.scrollTop < 4) { FEED.seen = Math.max(FEED.seen, top); dot.hidden = true; } });
+  list.addEventListener("scroll", feedDot, { passive: true });
   const feed = el("section", { class: "card feed" },
     el("div", { class: "ch" }, el("h3", {}, "Live messages", dot), el("span", { class: "muted small", title: "Tap a message to open the conversation" }, "newest first")),
     list);

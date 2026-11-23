@@ -284,10 +284,10 @@ async function loadState() {
   // clock and simulation speed: market time runs at a multiple of real time; the clock only ever moves forward
   const clock = $("clock");
   // speed, as in the website demo: slower · play/pause · faster, and the current multiple of real time
-  const SP = [1, 60, 120, 240, 480, 1440], cur = ST.mode === "sim" ? ST.speed : 0, held = !!(cur && ST.hold);
+  const SP = [120, 240, 480, 1440], cur = ST.mode === "sim" ? ST.speed : 0, held = !!(cur && ST.hold);
   if (cur) CLK.last = cur;
   const setSp = (v) => act(() => api("/api/sim/speed", { multiplier: v }));
-  const i = Math.max(0, SP.indexOf(cur || CLK.last || 60));
+  const i = Math.max(0, SP.indexOf(cur || CLK.last || 120));
   const spdTip = { 1: "Real time", 60: "1 real minute = 1 market hour", 120: "1 real minute = 2 market hours", 240: "1 real minute = 4 market hours",
     480: "1 real minute = 8 market hours: a 3-day cycle in about 9 minutes", 1440: "1 real minute = 1 market day: a 3-day cycle in about 3 minutes" };
   clockSync(ST.mode, dt(ST.now).getTime(), held ? 0 : cur);
@@ -299,11 +299,11 @@ async function loadState() {
     ST.mode === "sim" ? el("div", { class: "spd", role: "group", "aria-label": "simulation speed" },
       el("button", { title: "slower", "aria-label": "slower", disabled: cur && i === 0 ? true : null, onclick: () => setSp(SP[Math.max(0, i - 1)]) }, "‹"),
       el("button", { class: "pp" + (cur ? " on" : ""), title: cur ? "pause" : "play", "aria-label": cur ? "pause" : "play",
-        onclick: () => setSp(cur ? 0 : (CLK.last || 60)) }, cur ? "❚❚" : "▶"),
+        onclick: () => setSp(cur ? 0 : (CLK.last || 120)) }, cur ? "❚❚" : "▶"),
       el("button", { title: "faster", "aria-label": "faster", disabled: cur && i === SP.length - 1 ? true : null, onclick: () => setSp(SP[Math.min(SP.length - 1, cur ? i + 1 : i)]) }, "›"),
       ST.next ? el("button", { class: "skip", title: `Skip to: ${ST.next.what}`, "aria-label": `Skip to ${ST.next.what}`,
         onclick: () => act(() => api("/api/sim/advance", { hours: Math.min(96, Math.max(0.25, (tOf(ST.next.at) - tOf(ST.now)) / HOUR + 0.25)) }), `Skipped to ${ST.next.what.toLowerCase()}`) }, "⏭") : null,
-      el("span", { class: "lbl", title: (spdTip[cur || CLK.last || 60] || "") + (cur > 1 && ST.rate && ST.rate < cur * 0.8 && !held ? `. This computer manages about ×${Math.round(ST.rate)} right now.` : "") },
+      el("span", { class: "lbl", title: (spdTip[cur || CLK.last || 120] || "") + (cur > 1 && ST.rate && ST.rate < cur * 0.8 && !held ? `. This computer manages about ×${Math.round(ST.rate)} right now.` : "") },
         cur ? `×${cur}` : "paused")) : el("span", { class: "tag good" }, "live")].filter(Boolean));
   const b = [];
   if (ST.paused) b.push(el("div", { class: "banner paused" }, "The market is paused. No automatic decisions are made until you resume it."));
@@ -372,6 +372,47 @@ function swapIfChanged(box, kids) {
   if (PAGE_SIG.get(box) === html && box.childElementCount === kids.length) return false;
   box.replaceChildren(...kids); PAGE_SIG.set(box, html); return true;
 }
+
+// Overview refresh without rebuilding the right-hand column: Alerts and Live messages keep their scroll position and
+// momentum; new messages are added at the top of the list in place instead of the whole list being replaced.
+function patchOverview(nOv) {
+  const main = $("main"), oOv = main.querySelector(".ov");
+  if (!oOv || !nOv || !nOv.classList || !nOv.classList.contains("ov")) return false;
+  const oR = oOv.querySelector(".ov-r"), nR = nOv.querySelector(".ov-r");
+  if (!oR || !nR || oR.children.length !== nR.children.length) return false;
+  const ser = new XMLSerializer(), key = (n) => ser.serializeToString(n);
+  // everything except the right column: replace only the parts that changed
+  const same = (a, b) => key(a) === key(b);
+  const oKids = [...oOv.children], nKids = [...nOv.children];
+  if (oKids.length !== nKids.length) return false;
+  oKids.forEach((o, i) => {
+    const n = nKids[i];
+    if (o.classList.contains("ov-main") && n.classList.contains("ov-main")) {
+      const oc = [...o.children], nc = [...n.children];
+      if (oc.length !== nc.length) { o.replaceWith(n); return; }
+      oc.forEach((x, j) => { if (x.classList.contains("ov-r")) return; if (!same(x, nc[j])) { const kept = innerScroll(); x.replaceWith(nc[j]); innerScroll(kept); } });
+    } else if (!same(o, n)) o.replaceWith(n);
+  });
+  // right column: alerts as a block (only when changed, keeping its scroll), messages in place
+  [...oR.children].forEach((o, i) => {
+    const n = nR.children[i];
+    if (o.classList.contains("feed") && n.classList.contains("feed")) {
+      const ol = o.querySelector(".feed-list"), nl = n.querySelector(".feed-list");
+      const rows = [...nl.children];
+      if (!ol || !rows.length || !rows.every(r => r.dataset.id) || ![...ol.children].every(r => r.dataset && r.dataset.id)) { if (ol) ol.replaceWith(nl); return; }
+      const have = new Set([...ol.children].map(r => r.dataset.id)), want = new Set(rows.map(r => r.dataset.id));
+      const before = ol.scrollHeight, top = ol.scrollTop;
+      [...ol.children].forEach(r => { if (!want.has(r.dataset.id)) r.remove(); });
+      const fresh = rows.filter(r => !have.has(r.dataset.id));
+      if (fresh.length) ol.prepend(...fresh);
+      if (top > 4) ol.scrollTop = top + (ol.scrollHeight - before);     // keep what the reader is looking at where it is
+      ol.dataset.top = nl.dataset.top;
+    } else if (!same(o, n)) {
+      const st = o.scrollTop; o.replaceWith(n); n.scrollTop = st;
+    }
+  });
+  return true;
+}
 let rendering = false;
 async function render(fresh) {
   if (rendering) return; rendering = true;
@@ -382,6 +423,7 @@ async function render(fresh) {
     const kept = fresh ? null : innerScroll();       // a refresh keeps every inner list where the reader left it
     const content = await page(ROUTE.slice(1));
     // an unchanged page is left alone: rebuilding it would restart charts, photos and animations (a visible blink)
+    if (!fresh && patchOverview(content)) { requestAnimationFrame(syncWx); if (typeof feedDot === "function") feedDot(); return; }
     if (!swapIfChanged($("main"), [el("div", { class: "page" }, content)]) && !fresh) return;
     requestAnimationFrame(syncWx);
     if (!fresh) { window.scrollTo(0, y); innerScroll(kept); } else window.scrollTo(0, 0);

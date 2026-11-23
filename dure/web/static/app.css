@@ -1139,3 +1139,8 @@ details.notes .alert { margin-top: 6px; }
 .bview { display: flex; flex-direction: column; gap: 8px; }
 .bbar { display: flex; justify-content: space-between; align-items: center; }
 .bpdf { width: 100%; flex: 1; min-height: 78vh; border: 1px solid var(--line2); border-radius: 10px; background: #fff; }
+
+/* right column: Alerts get real room, both lists scroll on their own without chaining to the page */
+.ov-r .card.alerts { flex: 0 0 auto; min-height: min(300px, 38vh); max-height: 44vh; overscroll-behavior: contain; scroll-behavior: auto; }
+.ov-r .card.feed { flex: 1 1 0; min-height: 220px; }
+.feed-list { overscroll-behavior: contain; scroll-behavior: auto; overflow-anchor: auto; }
