@@ -50,6 +50,16 @@ class Runtime:
         with self.lock:
             self.operator.tick(brain_props)
             self.market.pump_outbox()
+        # After a cycle closes, its brief is written once and kept (checked numbers; the brain may polish the summary).
+        closed = self.db.val("SELECT COUNT(*) FROM weeks WHERE phase='closed'")
+        if closed != getattr(self, "_closed_seen", None):
+            self._closed_seen = closed
+            try:
+                from .web import cycle_brief
+                with self.lock:
+                    cycle_brief.ensure(self.market, self.brain_llm if self.brain_llm.available else None)
+            except Exception:
+                pass
         # Once a day from 06:00 the brain (if loaded) writes the operator's briefing. Text only, and in
         # its own thread so a slow model never delays SMS handling.
         now = self.market.now

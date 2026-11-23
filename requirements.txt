@@ -27,3 +27,4 @@ packaging==26.3
 # Tray icon: Dure keeps running after its window is closed
 pystray==0.19.5
 six==1.17.0
+reportlab==5.0.1

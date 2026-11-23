@@ -202,7 +202,7 @@ function gcal(cal, o = {}) {
       const day0 = start + i * DAY, top = Math.max(0, (b.s - day0) / HOUR - h0) * hpx, bot = Math.min(h1 - h0, (b.e - day0) / HOUR - h0) * hpx;
       const w = 100 / lanes.length;
       const short = bot - top < 2.2 * hpx;
-      c.append(el("button", { class: "gc-ev " + (KCOL[b.kind] || "") + (short ? " short" : "") + (b.e <= now ? " past" : b.s <= now ? " now" : ""),
+      c.append(el("button", { class: "gc-ev " + (wk ? "closed" : (KCOL[b.kind] || "")) + (short ? " short" : "") + (b.e <= now ? " past" : b.s <= now ? " now" : ""),
         title: `${b.label} ${hm(b.start)}–${hm(b.end)}`,
         style: `top:${top}px;height:${Math.max(hpx, bot - top - 2)}px;left:${b.lane * w}%;width:calc(${w}% - 3px)`, onclick: (e) => gcPop(e, b, cal) },
         el("b", {}, b.label), el("span", {}, `${hm(b.start)}–${hm(b.end)}`)));
@@ -549,15 +549,25 @@ function stageCards(o, offered, pool) {
     el("ol", { class: "ready" }, sv.setup.map(x => el("li", { class: x.done ? "done" : "" }, el("a", { href: x.href }, x.label), x.done ? el("span", { class: "ok", "aria-label": "done" }, " ✓") : null)))) :
   card("Last cycle", null, last ? el("div", { class: "facts" }, fact(last.label, "cycle"), fact(kg(last.kg), "sold"), fact(money(last.amt), "paid to farmers"), fact(n0(last.farmers), "farmers")) : el("p", { class: "muted" }, "No finished cycle yet."))];
 }
+// The first line of the Overview: where the cycle is, what comes next, and whether anything waits for the operator.
+function nowLine(o) {
+  const d = dt(o.now).getDay();
+  if (d === 0 || d === 6) return "Closed for the weekend. Dure answers on Monday from 06:00.";
+  const parts = [];
+  if (ST.next) { const u = until(ST.next.at); parts.push(u === "now" ? `${ST.next.what} now` : `${ST.next.what} in ${u}`); }
+  else { const st = o.stage, now = st && st.steps.find(x => x.key === st.stage); parts.push(now ? `${now.name} under way` : "Between cycles"); }
+  if (o.n_tasks) parts.push(`${o.n_tasks} decision${o.n_tasks > 1 ? "s" : ""} waiting`);
+  return parts.join(" · ");
+}
 const PAGES_overview = async function () {
   const o = await api("/api/glance");
   const k = o.kpi;
   const brief = el("section", { class: "card brief" },
     el("div", { class: "bl" },
       el("div", { class: "when" }, `${longDate(o.now)} · week ${o.week.replace("W", "")}`, ST && ST.mode === "sim" ? tag("simulation", "sim") : null),
-      el("div", { class: "say" }, o.brief.length ? o.brief.join(" ") : "Nothing is happening in the market right now."),
-      cycleSteps(o.stage),
-      el("div", { class: "src small muted" }, "Briefing put together from the numbers on this page.")),
+      el("div", { class: "say" }, nowLine(o)),
+      o.brief.length ? el("div", { class: "sub small muted" }, o.brief[0]) : null,
+      cycleSteps(o.stage)),
     widgets(o));
   const ser = o.series;
   const a0 = ser.this.length ? tOf(ser.this[0].t) : 0;
@@ -578,12 +588,17 @@ const PAGES_overview = async function () {
     el("div", { class: "ch" }, el("h3", {}, `Calendar · ${o.week}`),
       el("div", { class: "row" }, el("a", { class: "btn small", href: "/api/calendar.ics", download: `dure-${o.week}.ics` }, "Export .ics"))),
     gcal(o.calendar, { compact: true, h0: 6, h1: 21, hpx: 13, fit: true }));
+  const rank = { crit: 0, bad: 0, warn: 1 };
+  const probs = [...o.problems].sort((a, b) => (rank[a.level] ?? 2) - (rank[b.level] ?? 2));
+  const urgent = probs.filter(a => (rank[a.level] ?? 2) < 2), notes = probs.filter(a => (rank[a.level] ?? 2) === 2);
+  const noteBox = notes.length ? el("details", { class: "notes" }, el("summary", { class: "small muted" }, `${notes.length} notice${notes.length > 1 ? "s" : ""}`),
+    notes.map(a => el("div", { class: "alert " + a.level }, el("span", { class: "muted small" }, dayhm(a.created_at) + " "), a.text))) : null;
   const alerts = el("section", { class: "card alerts", id: "alerts" },
     el("div", { class: "ch" }, el("h3", {}, "Alerts", o.n_tasks ? el("span", { class: "count" }, o.n_tasks) : null),
       o.n_tasks > o.tasks.length ? el("a", { href: "#", class: "small", onclick: (e) => { e.preventDefault(); openTasks(); } }, `All ${o.n_tasks}`) : null),
-    o.tasks.length ? el("div", { class: "stack" }, (await api("/api/tasks")).open.slice(0, 3).map(t => taskCard(t, true))) : null,
-    o.problems.length ? el("div", { class: "stack probs" }, o.problems.map(a => el("div", { class: "alert " + a.level }, el("span", { class: "muted small" }, dayhm(a.created_at) + " "), a.text)),
-      el("button", { class: "ghost small", onclick: () => act(() => api("/api/alerts/seen", {}), "Marked as seen") }, "Mark as seen")) : null,
+    o.tasks.length ? el("div", { class: "stack decide" }, el("div", { class: "lbl" }, "Your decision"), (await api("/api/tasks")).open.slice(0, 3).map(t => taskCard(t, true))) : null,
+    urgent.length || notes.length ? el("div", { class: "stack probs" }, urgent.map(a => el("div", { class: "alert " + a.level }, el("span", { class: "muted small" }, dayhm(a.created_at) + " "), a.text)),
+      noteBox, el("button", { class: "ghost small", onclick: () => act(() => api("/api/alerts/seen", {}), "Marked as seen") }, "Mark as seen")) : null,
     !o.tasks.length && !o.problems.length ? el("div", { class: "empty-rail" }, "Nothing waits for you. Dure puts decisions that need a person here.") : null);
   const top = o.feed.length ? o.feed[0].id : 0;
   const list = el("div", { class: "feed-list", "data-top": top }, o.feed.length ? o.feed.map(feedRow)
@@ -749,13 +764,13 @@ function sortTable(cols, rows, o = {}) {
     const list = c ? [...rows].sort((a, b) => { const x = val(c, a), y = val(c, b);
       if (x === null && y === null) return 0; if (x === null) return 1; if (y === null) return -1;
       return (typeof x === "string" ? x.localeCompare(y) : x - y) * (st.dir === "desc" ? -1 : 1); }) : rows;
-    if (!list.length) { wrap.replaceChildren(el("p", { class: "muted" }, o.empty || "Nothing here yet.")); return; }
+    if (!list.length) { wrap.replaceChildren(emptyState(o.empty || "Nothing here yet.", o.action)); return; }
     wrap.replaceChildren(el("div", { class: "tw", style: o.max ? `max-height:${o.max}px` : null }, el("table", { class: "sortable" },
       el("thead", {}, el("tr", {}, cols.map(x => el("th", { class: (x.num ? "num " : "") + (x.k ? "sk " : "") + (x.h === st.h ? "on " + st.dir : ""),
         "aria-sort": x.h === st.h ? (st.dir === "desc" ? "descending" : "ascending") : null, tabindex: x.k ? 0 : null,
         onclick: x.k ? () => { st = { h: x.h, dir: st.h === x.h && st.dir === "asc" ? "desc" : st.h === x.h && st.dir === "desc" ? "asc" : (x.num ? "desc" : "asc") };
           try { localStorage.setItem(key, JSON.stringify(st)); } catch (e) { } draw(); } : null,
-        onkeydown: x.k ? (e) => { if (e.key === "Enter") e.target.click(); } : null }, x.h, x.k ? el("i", { class: "arr" }) : null)))),
+        onkeydown: x.k ? (e) => { if (e.key === "Enter") e.target.click(); } : null }, term(x.h), x.k ? el("i", { class: "arr" }) : null)))),
       el("tbody", {}, list.map(r => el("tr", { class: o.click ? "click" : null, onclick: o.click ? () => o.click(r) : null },
         cols.map(x => el("td", { class: (x.num ? "num " : "") + (x.wrap ? "wrap" : "") }, x.f(r)))))))));
     wrap._list = list;

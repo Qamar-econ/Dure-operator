@@ -466,6 +466,34 @@ def register(app, ctx: dict) -> None:
     def brief_(s=Depends(session)):
         return registry.brief(m)
 
+    # cycle briefs: one A4 page per finished cycle, kept as written
+    from . import cycle_brief
+
+    def _llm():
+        return rt.brain_llm if getattr(rt, "brain_llm", None) is not None and rt.brain_llm.available else None
+
+    @app.get("/api/briefs")
+    def briefs_(s=Depends(session)):
+        with rt.lock:
+            cycle_brief.ensure(m, _llm())
+        return cycle_brief.index(m)
+
+    @app.get("/api/briefs/{label}")
+    def brief_one(label: str, s=Depends(session)):
+        b = cycle_brief.stored(m, label[:20])
+        if not b:
+            raise HTTPException(404, "no brief for that cycle")
+        return b
+
+    @app.get("/api/briefs/{label}/pdf")
+    def brief_pdf(label: str, inline: int = 0, s=Depends(session)):
+        b = cycle_brief.stored(m, label[:20])
+        if not b:
+            raise HTTPException(404, "no brief for that cycle")
+        name = "".join(ch for ch in b["label"] if ch.isalnum() or ch == "-")
+        return Response(cycle_brief.pdf(b), media_type="application/pdf",
+                        headers={"Content-Disposition": f'{"inline" if inline else "attachment"}; filename="Dure-brief-{name}.pdf"'})
+
     # ---------------------------------------------------------------- money, pricing
     @app.get("/api/money")
     def money_(s=Depends(session)):

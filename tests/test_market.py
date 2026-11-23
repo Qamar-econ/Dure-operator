@@ -1064,3 +1064,15 @@ def test_plan_skips_weekends():
     assert parse(t["intake_open"]).weekday() == 0
     t2 = lay_out("two_weeks", "2026-11-16")
     assert all(parse(v).weekday() < 5 for v in t2.values())
+
+
+def test_cycle_briefs_are_written_kept_and_printable(tmp_path):
+    from dure.sim import Simulator
+    from dure.web import cycle_brief
+    s = Simulator(seed=7, db_path=str(tmp_path / "b.db"))
+    s.run_until(datetime(2026, 11, 24, 12, 0))
+    idx = cycle_brief.index(s.m)
+    assert idx and idx[0]["headline"]
+    b = cycle_brief.stored(s.m, idx[0]["label"])
+    assert b["summary"] and b["recommend"] and len(b["kpis"]) == 4
+    assert cycle_brief.pdf(b)[:5] == b"%PDF-"

@@ -110,10 +110,44 @@ async function act(fn, okMsg, after) {
   try { const r = await fn(); if (okMsg) toast(okMsg); if (after) await after(r); else await refresh(); return r; }
   catch (e) { toast(e.message, true); }
 }
+// One meaning per word, everywhere: hover a dotted word for how the number is made; "?" in the top bar lists them all.
+const TERMS = {
+  "Fair price": "Dure's estimate of what the coffee is worth: the reference market price adjusted for grade and costs.",
+  "Opening price": "Where bids start: 2 to 6% under the fair price, and never under the middle of the farmers' minimums.",
+  "Pool price": "What every farmer in a product is paid: the kg-weighted average of the bids that bought it, top-ups included.",
+  "Last call": "After the sealed bids, buyers who bid may take what is left at their own bid, highest bid first.",
+  "Minimum": "The lowest price a farmer accepts. At or above it Dure says YES for them; they can change to NO within 2 hours (record -3).",
+  "Record": "0 to 100. Rises when a farmer delivers what was promised at the stated grade; falls on no-shows, wrong grades or a NO after an automatic YES.",
+  "Share": "The kg one turn sells: the day's sold kg divided by the farmers in the line, 25 to 50 kg. Everyone's first share comes before anyone's second.",
+  "Offers sold": "Offers that found a buyer, as a share of all offers in the cycle.",
+  "Escrow": "Buyers pay in before pickup; Dure pays farmers and drivers out of it after the intake check.",
+  "Intake check": "The hand check at pickup. It sets the final grade and kg, and so the pay.",
+};
+const TERM_ALIAS = { "fair price": "Fair price", "fair": "Fair price", "opening": "Opening price", "opened at": "Opening price", "pool price": "Pool price",
+  "average price per kg": "Pool price", "price": "Pool price", "last call": "Last call", "minimum": "Minimum", "record": "Record", "reputation": "Record",
+  "share": "Share", "offers sold": "Offers sold", "escrow": "Escrow", "held in escrow now": "Escrow", "intake check": "Intake check" };
+function term(label) {
+  if (typeof label !== "string") return label;
+  const t = TERM_ALIAS[label.trim().toLowerCase()];
+  return t ? el("span", { class: "term", title: TERMS[t] }, label) : label;
+}
+function glossary() {
+  document.querySelectorAll(".gloss").forEach(p => p.remove());
+  const p = el("div", { class: "gloss gc-pop", role: "dialog", "aria-label": "Words Dure uses" },
+    el("div", { class: "t" }, "Words Dure uses"),
+    el("dl", {}, Object.entries(TERMS).map(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])));
+  document.body.append(p);
+  setTimeout(() => document.addEventListener("click", function close(ev) { if (!p.contains(ev.target)) { p.remove(); document.removeEventListener("click", close); } }), 0);
+}
+// An empty place says what will fill it and, where there is one, the next thing to do (5).
+function emptyState(text, action) {
+  return el("div", { class: "empty-state" }, el("span", {}, text),
+    action ? el("button", { class: "tonal small", onclick: action[1] }, action[0]) : null);
+}
 function table(cols, rows, opts = {}) {
-  if (!rows || !rows.length) return el("p", { class: "muted" }, opts.empty || "Nothing here yet.");
+  if (!rows || !rows.length) return emptyState(opts.empty || "Nothing here yet.", opts.action);
   return el("div", { class: "tw", style: opts.max ? `max-height:${opts.max}px` : null }, el("table", {},
-    el("thead", {}, el("tr", {}, cols.map(c => el("th", { class: c.num ? "num" : null }, c.h)))),
+    el("thead", {}, el("tr", {}, cols.map(c => el("th", { class: c.num ? "num" : null }, term(c.h))))),
     el("tbody", {}, rows.map(r => el("tr", { class: opts.click ? "click" : null, onclick: opts.click ? () => opts.click(r) : null },
       cols.map(c => el("td", { class: (c.num ? "num " : "") + (c.wrap ? "wrap" : "") }, c.f(r))))))));
 }
@@ -214,6 +248,7 @@ window.addEventListener("hashchange", () => { readRoute(); render(true); });
 async function startApp() {
   $("auth").classList.add("hidden"); $("app").classList.remove("hidden");
   $("logout").onclick = async () => { try { await api("/api/logout", {}); } catch (e) { } location.reload(); };
+  $("help").onclick = (e) => { e.stopPropagation(); glossary(); };
   $("pause").onclick = () => {
     const on = !(ST && ST.paused);
     if (on && !confirm("Pause the market? Dure stops every automatic decision (auctions, trucks, payments to prepare) until you resume. SMS replies to farmers continue.")) return;
@@ -266,6 +301,8 @@ async function loadState() {
       el("button", { class: "pp" + (cur ? " on" : ""), title: cur ? "pause" : "play", "aria-label": cur ? "pause" : "play",
         onclick: () => setSp(cur ? 0 : (CLK.last || 60)) }, cur ? "❚❚" : "▶"),
       el("button", { title: "faster", "aria-label": "faster", disabled: cur && i === SP.length - 1 ? true : null, onclick: () => setSp(SP[Math.min(SP.length - 1, cur ? i + 1 : i)]) }, "›"),
+      ST.next ? el("button", { class: "skip", title: `Skip to: ${ST.next.what}`, "aria-label": `Skip to ${ST.next.what}`,
+        onclick: () => act(() => api("/api/sim/advance", { hours: Math.min(96, Math.max(0.25, (tOf(ST.next.at) - tOf(ST.now)) / HOUR + 0.25)) }), `Skipped to ${ST.next.what.toLowerCase()}`) }, "⏭") : null,
       el("span", { class: "lbl", title: (spdTip[cur || CLK.last || 60] || "") + (cur > 1 && ST.rate && ST.rate < cur * 0.8 && !held ? `. This computer manages about ×${Math.round(ST.rate)} right now.` : "") },
         cur ? `×${cur}` : "paused")) : el("span", { class: "tag good" }, "live")].filter(Boolean));
   const b = [];
@@ -840,7 +877,7 @@ function poolSplit(pool) {
   return el("div", { class: "stack", style: "margin-bottom:14px" }, el("div", { class: "small muted" }, `${kg(tot)} in the pool, by the grade farmers or their photos gave`),
     segBar(["A", "B", "C"].map(g => ({ label: "Grade " + g, v: pool.supply[g] || 0, color: GC[g], dark: g === "B" })), tot, "kg"));
 }
-function kpi(v, l) { return el("div", { class: "kpi" }, el("div", { class: "fig" }, v), el("div", { class: "lab" }, l)); }
+function kpi(v, l) { return el("div", { class: "kpi" }, el("div", { class: "fig" }, v), el("div", { class: "lab" }, term(l))); }
 function planChips(plan) {
   if (!plan || !plan.books) return null;
   return el("div", { class: "stack", style: "margin-top:10px" }, el("div", { class: "small muted" }, "If the auction opened now, Dure would sell:"),
@@ -1389,7 +1426,7 @@ function tvBuyerStrip(m) {
         el("i", { class: "bar" }, el("u", { style: `width:${b.kg / mx * 100}%;background:${m.bcol[b.name]}` }))))));
 }
 function tvFarmers(m) {
-  return el("div", { class: "tv-farmers" }, el("div", { class: "h" }, el("span", {}), el("span", {}, "Farmer"), el("span", {}, "Minimum"), el("span", {}, "Sold / kg"), el("span", {}, "Record")),
+  return el("div", { class: "tv-farmers" }, el("div", { class: "h" }, el("span", {}), el("span", {}, "Farmer"), el("span", {}, term("Minimum")), el("span", {}, "Sold / kg"), el("span", {}, term("Record"))),
     m.farmers.map(f => {
       const all = f.sold >= f.kg - 0.5, st = all ? ["All sold", "good"] : f.sold > 0 ? ["Part sold", "warn"] : f.carried > 0 ? ["Next pool", "info"] : f.no > 0 ? ["Said no", "bad"] : ["Not reached", ""];
       return el("button", { type: "button", class: "row", onclick: () => openPerson(f.id), title: "Open their messages" },
@@ -1773,7 +1810,7 @@ async function PAGES_registry(args) {
   const bar = (extra) => el("div", { class: "regbar" },
     el("div", { class: "seg" }, REG_TABS.map(([k, l]) => el("button", { "aria-pressed": String(k === tab), onclick: () => go("data", k) }, l))),
     el("div", { class: "row" }, extra || null, el("a", { class: "btn", href: "/api/export/registry.xlsx", download: "dure-registry.xlsx" }, "Download workbook (.xlsx)")));
-  if (tab === "brief") return el("div", { class: "page" }, bar(), briefDoc(await api("/api/brief")));
+  if (tab === "brief") return el("div", { class: "page" }, bar(), await briefArchive(args[1]));
   const rows = await api("/api/registry/" + tab);
   const cols = rows.length ? Object.keys(rows[0]) : [];
   const fx = el("div", { class: "fx" }, el("b", {}, "A1"), el("span", {}, "Select a cell to see its full value."));
@@ -1812,6 +1849,19 @@ function sigHeat(rows, key, minN) {
       return el("td", { class: thin ? "thin" : "", style: thin ? "" : `background:${shade(r[key])};color:${r[key] > 55 ? "#fff" : INK}`,
         "data-tip": `${v}, ${w}\n${r[key]}% of ${key === "grade_C_pct" ? r.checked + " checked lots" : r.offers + " offers"}${thin ? "\ntoo few offers to compare" : ""}` }, r[key] + "%");
     }))))));
+}
+// One A4 brief per finished cycle, kept as written: the list on the left, the page itself on the right.
+async function briefArchive(pick) {
+  const list = await api("/api/briefs");
+  if (!list.length) return emptyState("The first brief appears after the first cycle closes.", ST.mode === "sim" ? ["Run the simulation", () => go("overview")] : null);
+  const cur = list.find(b => b.label === pick) || list[0];
+  const src = `/api/briefs/${encodeURIComponent(cur.label)}/pdf`;
+  return el("div", { class: "barch" },
+    el("nav", { class: "blist" }, list.map(b => el("button", { class: "bitem" + (b === cur ? " on" : ""), onclick: () => go("data", "brief", b.label) },
+      el("b", {}, b.label), el("span", {}, `${b.kg} · ${b.price}`)))),
+    el("div", { class: "bview" },
+      el("div", { class: "bbar" }, el("b", {}, `Cycle brief ${cur.label}`), el("a", { class: "btn", href: src, download: `Dure-brief-${cur.label}.pdf` }, "Download PDF")),
+      el("iframe", { class: "bpdf", src: src + "?inline=1#view=FitH&toolbar=0", title: `Cycle brief ${cur.label}` })));
 }
 function briefDoc(b) {
   const go2 = (s) => () => go("data", s.tab, Object.entries(s.filter || {}).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&"));

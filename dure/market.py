@@ -2784,7 +2784,9 @@ class Market:
                 and not self.db.flag(f"pickup_overdue:{w['id']}"):
             left = self.db.q("SELECT code FROM lots WHERE week_id=? AND status IN ('yes','picked')", (w["id"],))
             if left:
-                self.alert("Lots not picked up or not inspected: " + ", ".join(l["code"] for l in left), "warn")
+                codes = [l["code"] for l in left]
+                self.alert(f"{len(codes)} lot{'s' if len(codes) != 1 else ''} not picked up or not checked: "
+                           + (", ".join(codes) if len(codes) <= 4 else f"{codes[0]} to {codes[-1]}") + ". See Deals for the list.", "warn")
                 self.db.set_flag(f"pickup_overdue:{w['id']}", True, self.nows())
         if w["phase"] == "settle" and not self.db.val(
                 "SELECT COUNT(*) FROM settlements WHERE week_id=? AND status='pending'", (w["id"],)):
