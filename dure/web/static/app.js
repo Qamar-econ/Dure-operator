@@ -394,8 +394,9 @@ function patchOverview(nOv) {
     } else if (!same(o, n)) o.replaceWith(n);
   });
   // right column: alerts as a block (only when changed, keeping its scroll), messages in place
+  const nRk = [...nR.children];            // a snapshot: replacing a node moves it out of the new column
   [...oR.children].forEach((o, i) => {
-    const n = nR.children[i];
+    const n = nRk[i];
     if (o.classList.contains("feed") && n.classList.contains("feed")) {
       const ol = o.querySelector(".feed-list"), nl = n.querySelector(".feed-list");
       const rows = [...nl.children];

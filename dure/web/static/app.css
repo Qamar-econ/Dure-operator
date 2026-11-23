@@ -1144,3 +1144,5 @@ details.notes .alert { margin-top: 6px; }
 .ov-r .card.alerts { flex: 0 0 auto; min-height: min(260px, 30vh); max-height: 36vh; overscroll-behavior: contain; scroll-behavior: auto; }
 .ov-r .card.feed { flex: 1 1 0; min-height: 46vh; }
 .feed-list { overscroll-behavior: contain; scroll-behavior: auto; overflow-anchor: auto; }
+.ov-r .card.alerts { padding-bottom: 20px; }
+.ov-r .card.alerts .stack.probs { padding-bottom: 4px; }
