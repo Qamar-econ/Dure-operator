@@ -1141,6 +1141,6 @@ details.notes .alert { margin-top: 6px; }
 .bpdf { width: 100%; flex: 1; min-height: 78vh; border: 1px solid var(--line2); border-radius: 10px; background: #fff; }
 
 /* right column: Alerts get real room, both lists scroll on their own without chaining to the page */
-.ov-r .card.alerts { flex: 0 0 auto; min-height: min(300px, 38vh); max-height: 44vh; overscroll-behavior: contain; scroll-behavior: auto; }
-.ov-r .card.feed { flex: 1 1 0; min-height: 220px; }
+.ov-r .card.alerts { flex: 0 0 auto; min-height: min(260px, 30vh); max-height: 36vh; overscroll-behavior: contain; scroll-behavior: auto; }
+.ov-r .card.feed { flex: 1 1 0; min-height: 46vh; }
 .feed-list { overscroll-behavior: contain; scroll-behavior: auto; overflow-anchor: auto; }
