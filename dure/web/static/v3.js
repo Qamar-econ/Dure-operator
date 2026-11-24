@@ -631,6 +631,22 @@ const PAGES_overview = async function () {
 const PAGES_price = async function () {
   const p = await api("/api/price");
   const e = p.estimate;
+  const rangeHist = (g) => {
+    const rows = (p.history.weeks || []).filter(r => r.grades[g] && r.grades[g].est).slice(-10);
+    if (rows.length < 2) return null;
+    const vals = rows.flatMap(r => [r.grades[g].low, r.grades[g].high, r.grades[g].actual]).filter(v => v);
+    const lo = Math.min(...vals) * 0.985, hi = Math.max(...vals) * 1.015, W = 300, H = 74, Y = (v) => 6 + (hi - v) / (hi - lo) * (H - 22);
+    const step = (W - 20) / rows.length, s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "rhist", role: "img", "aria-label": `Grade ${g}: range shown before each week and the result` });
+    rows.forEach((r, i) => {
+      const x = r.grades[g], cx = 10 + step * (i + 0.5), inside = x.actual ? x.low <= x.actual && x.actual <= x.high : null;
+      s.append(svg("g", { "data-tip": `${r.week}\nrange ${money(x.low)}–${money(x.high)}` + (x.actual ? `\nresult ${money(x.actual)}${inside ? "" : " (outside)"}` : "\nno result") },
+        svg("rect", { x: cx - step * 0.3, y: Y(x.high), width: step * 0.6, height: Math.max(2, Y(x.low) - Y(x.high)), rx: 3, fill: GC[g], opacity: .22 }),
+        x.actual ? svg("circle", { cx, cy: Y(x.actual), r: 4, fill: inside ? GC[g] : "#b3401f", stroke: SURF, "stroke-width": 1.5 }) : null,
+        i === 0 || i === rows.length - 1 ? svg("text", { x: cx, y: H - 3, "text-anchor": "middle", "font-size": 10.5, fill: MUTED }, r.week) : null));
+    });
+    const n = rows.filter(r => r.grades[g].actual).length, ins = rows.filter(r => { const x = r.grades[g]; return x.actual && x.low <= x.actual && x.actual <= x.high; }).length;
+    return el("div", { class: "rh" }, el("div", { class: "small muted" }, `Range shown before each week, and the result: ${ins} of ${n} inside`), s);
+  };
   const gcard = (g) => {
     const x = e.grades && e.grades[g];
     if (!x) return el("div", { class: "card pg" }, el("h3", {}, "Grade " + g), el("p", { class: "muted" }, "No baseline yet."));
@@ -641,8 +657,10 @@ const PAGES_price = async function () {
       el("div", { class: "small muted" }, `80% range ${money(x.low)} – ${money(x.high)}`),
       tr === null || tr === undefined ? null : el("div", { class: "delta " + (tr >= 0 ? "up" : "down") },
         `${tr >= 0 ? "▲" : "▼"} ${Math.abs(tr).toFixed(1)}% vs ${x.last_week} (${money(x.last)}${x.last_equiv ? ", from other grades" : ""})`),
-      el("ol", { class: "steps" }, x.steps.map(s => el("li", {}, el("div", { class: "sn" }, el("b", {}, s.step), el("span", { class: "fig" }, s.value)),
-        el("div", { class: "small muted" }, s.detail)))));
+      rangeHist(g),
+      el("details", { class: "pgd" }, el("summary", { class: "small" }, "How this price is made"),
+        el("ol", { class: "steps" }, x.steps.map(s => el("li", {}, el("div", { class: "sn" }, el("b", {}, s.step), el("span", { class: "fig" }, s.value)),
+          el("div", { class: "small muted" }, s.detail))))));
   };
   // history: candles + the baseline Dure had shown before each week
   const hist = p.history.weeks;
@@ -667,11 +685,6 @@ const PAGES_price = async function () {
         (p.history.coverage !== null ? `So far ${Math.round(p.history.coverage * 100)}% of ${p.history.checked} results landed inside the range Dure showed before the auction (aim: 80%); mean error ${p.history.mean_error_pct}%.`
           : "Its honesty is checked against results as they come in.")))),
     el("p", { class: "note" }, "The baseline sets farmers' expectations, the opening price and the reserve. Bids set the price."));
-  const histTable = table([{ h: "Week", f: r => r.week },
-    ...["A", "B", "C"].map(g => ({ h: "Grade " + g, f: r => { const x = r.grades[g]; if (!x || !x.est) return el("span", { class: "muted" }, "-");
-      const inside = x.actual !== null && x.actual !== undefined ? x.low <= x.actual && x.actual <= x.high : null;
-      return el("span", {}, `${money(x.low)}–${money(x.high)}`, x.actual ? el("span", { class: "res " + (inside ? "in" : "out") }, ` → ${money(x.actual)}`) : null); } })),
-    { h: "Mixed lot result", f: r => r.mixed ? money(r.mixed) : el("span", { class: "muted" }, "-") }], [...hist].reverse().slice(0, 10));
   const refs = el("div", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "Reference prices you entered"), el("a", { href: "#/settings/prices", class: "small" }, "Add one")),
     p.references.length ? table([{ h: "Date", f: r => r.date }, { h: "Source", f: r => r.source }, { h: "Price", f: r => money(r.price) }], p.references.slice(0, 6))
       : el("p", { class: "muted" }, "None yet. Add the price a local buyer posts, so Dure has a starting point."));
@@ -680,12 +693,7 @@ const PAGES_price = async function () {
       el("p", {}, "This week's baseline from past auctions, buyers' answers and supply. Bids set the price.")),
     e.ready === false ? el("div", { class: "card" }, e.why) : el("div", { class: "pgrid" }, ["A", "B", "C"].map(gcard)),
     el("div", { class: "pgrid2" },
-      el("div", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "Auction results"), el("span", { class: "muted small" }, "one candle per product per auction")),
-        candleChart(p.candles.slice(-40))),
-      formula),
-    el("div", { class: "pgrid2" },
-      el("div", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "Did the range hold?"), el("span", { class: "muted small" }, "range shown before each week → result")), histTable),
-      refs));
+      refs, formula));
 };
 
 // ------------------------------------------------------------------ Dure Mind: the evidence behind a hand-off

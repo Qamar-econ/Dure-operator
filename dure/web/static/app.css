@@ -1153,16 +1153,11 @@ details.notes .alert { margin-top: 6px; }
 .sqs { display: flex; flex-wrap: wrap; gap: 3px; min-height: 13px; }
 .sq { display: block; box-sizing: border-box; width: 13px; height: 13px; border-radius: 3px; background: var(--c); }
 .sq.ask { background: repeating-linear-gradient(135deg, var(--c) 0 2px, transparent 2px 4px); border: 1.5px solid var(--c); }
-.sq.none { background: transparent; border: 1.5px dashed var(--c); }
 .sqkey { margin-top: -4px; }
 .pgrade .pgh .ofk { white-space: nowrap; } .pgrade .gp { white-space: nowrap; }
 .pgrade .pgh { flex-wrap: nowrap; } .pgrade .pgh .small { overflow: hidden; text-overflow: ellipsis; }
-.sw.none { background: transparent; border: 1.5px dashed var(--ink2); }
 .sw.ask { border: 1.5px solid var(--ink2); background: repeating-linear-gradient(135deg, var(--ink2) 0 2px, transparent 2px 4px); }
 
-.sqblock { display: flex; flex-direction: column; gap: 5px; }
-.sq.cap { margin-right: 4px; box-shadow: 5px 0 0 -3px var(--ink); }
-.gdot.gany { background: var(--ink2); }
 
 /* Plan review as one flow: grades on the left flow into the auction products; small product cards hold the prices */
 .pflow { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px 8px; box-shadow: var(--shadow); }
@@ -1248,3 +1243,5 @@ button.chip[aria-pressed="true"] { background: var(--ink); color: #fff; border-c
 .jrow details > summary { cursor: pointer; list-style: none; } .jrow details > summary::-webkit-details-marker { display: none; }
 .jrow details > summary .what::after { content: " ▸"; color: var(--muted); } .jrow details[open] > summary .what::after { content: " ▾"; }
 .jsub { margin-top: 4px; }
+.rh { margin-top: 6px; } svg.rhist { width: 100%; height: auto; display: block; }
+details.pgd > summary { cursor: pointer; color: var(--ink2); margin: 6px 0 2px; }

@@ -740,14 +740,6 @@ function volumeColumns(rows) {
 // net result per week around zero (diverging: above = income covers costs)
 // Dure's own books, week by week, as lines: what it earned, what its SMS cost, and the margin left. Plain words in the
 // legend and a running total underneath, so it reads without a title that asks a question.
-function marginChart(weeks) {
-  const rows = weeks.map(w => ({ ...w, income: (w.fees || 0) + (w.subscriptions || 0), cost: w.sms_cost || 0, margin: (w.fees || 0) + (w.subscriptions || 0) - (w.sms_cost || 0) }));
-  if (rows.length < 2) return el("p", { class: "muted" }, "Shows after two weeks of trading.");
-  const tot = rows.reduce((a, r) => a + r.margin, 0);
-  return el("div", {}, lineChart(rows, [{ key: "income", label: "earned (fees and subscriptions)", color: "#2e7d4f", emph: true },
-    { key: "cost", label: "spent on SMS", color: "#b3401f" }, { key: "margin", label: "left after SMS", color: ACCENT, area: true }], money, { label: "Dure's income and costs by week", w: 520, h: 210 }),
-    el("p", { class: "small muted" }, `Over ${rows.length} weeks Dure earned ${money(rows.reduce((a, r) => a + r.income, 0))} and spent ${money(rows.reduce((a, r) => a + r.cost, 0))} on SMS: ${money(tot)} left. Staff and other costs are not included.`));
-}
 function netColumns(weeks, W = 1000) {
   const rows = weeks.filter(w => w.fees || w.sms);
   if (!rows.length) return el("p", { class: "muted" }, "Shows once deals have been invoiced.");
