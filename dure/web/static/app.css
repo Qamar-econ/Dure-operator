@@ -1160,3 +1160,7 @@ details.notes .alert { margin-top: 6px; }
 .sq.ask { background: repeating-linear-gradient(135deg, var(--c) 0 2px, transparent 2px 4px); border: 1.5px solid var(--c); }
 .sq.none { background: transparent; border: 1.5px dashed var(--c); }
 .sqkey { margin-top: -4px; }
+.pgrade .pgh .ofk { white-space: nowrap; } .pgrade .gp { white-space: nowrap; }
+.pgrade .pgh { flex-wrap: nowrap; } .pgrade .pgh .small { overflow: hidden; text-overflow: ellipsis; }
+.sw.none { background: transparent; border: 1.5px dashed var(--ink2); }
+.sw.ask { border: 1.5px solid var(--ink2); background: repeating-linear-gradient(135deg, var(--ink2) 0 2px, transparent 2px 4px); }
