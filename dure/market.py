@@ -1997,20 +1997,37 @@ class Market:
             b["kg"] += l["kg"]; b["mix"][l["prelim_grade"]] += l["kg"]; b["lots"] += 1
         # how much of each grade could go into its own product (eligible = any lot of that grade)
         movable = {g: sum(l["kg"] for l in lots if l["prelim_grade"] == g and l["pool"] != "contract") for g in GRADES}
+        # every grade with spot coffee, whether or not it has its own pool right now (a grade folded into the mixed lot
+        # keeps a row here, so the operator can give it its pool back)
+        grades = {g: {"movable": movable[g], "own": sum(l["kg"] for l in lots if l["prelim_grade"] == g and l["pool"] == "grade")}
+                  for g in GRADES if movable[g] > 0}
         dem = self.db.q("SELECT p.name buyer, d.grade, d.kg, d.price, d.text FROM demand d JOIN participants p ON p.id=d.buyer_id "
                         "WHERE d.week_id=? AND d.kg>0 ORDER BY p.name", (au["week_id"],))
         return {"id": aid, "label": self.auction_label(au), "status": au["status"], "opens_at": au["opens_at"],
                 "approved_by": au["approved_by"], "approved_at": au["approved_at"], "books": books, "plan": plan.get("books", {}),
-                "start": plan.get("start", {}), "brain": plan.get("brain"), "movable": movable, "requests": dem, "total_kg": sum(l["kg"] for l in lots),
+                "start": plan.get("start", {}), "brain": plan.get("brain"), "movable": movable, "grades": grades, "requests": dem, "total_kg": sum(l["kg"] for l in lots),
                 "min_book_kg": self.s.guardrails.min_book_kg, "edited": plan.get("edited")}
 
-    def edit_plan(self, aid: int, targets: dict, starts: dict, by: str) -> dict:
+    def edit_plan(self, aid: int, targets: dict, starts: dict, by: str, reset: bool = False) -> dict:
         """The operator's changes: kg per grade product (the rest of each grade goes to the mixed lot, so the total never
-        changes) and starting prices. Products under the minimum size are folded into the mixed lot."""
+        changes) and starting prices. Products under the minimum size are folded into the mixed lot.
+
+        A price the operator set stays set while other products change (only Dure's own suggestion is recalculated),
+        unless it no longer fits the product's allowed band. reset=True goes back to Dure's first proposal."""
         au = self.db.one("SELECT * FROM auctions WHERE id=?", (aid,))
         if not au or au["status"] != "planned":
             raise ValueError("this auction can no longer be changed")
         plan = json.loads(au["plan"] or "{}")
+        if reset:
+            ids = [l["id"] for l in self.db.q("SELECT id FROM lots WHERE auction_id=? AND status='in_auction'", (aid,))]
+            contracts = {b: v for b, v in (plan.get("books") or {}).items() if b.startswith("contract-")}
+            fresh_plan = self.assign_pools(ids, au["week_id"], contracts)
+            plan["books"] = fresh_plan["books"]
+            plan["surveyed"] = fresh_plan.get("surveyed")
+            targets, starts = {}, {}
+            prev_start = {}
+        else:
+            prev_start = plan.get("start") or {}
         g_min = self.s.guardrails.min_book_kg
         for g in GRADES:
             if f"grade-{g}" not in targets:
@@ -2030,6 +2047,9 @@ class Market:
         start = {}
         for b, v in fresh.items():
             s_ = dict(v)
+            old_ = prev_start.get(b) or {}
+            if b not in starts and old_.get("set_by") and est_floor[b] <= old_.get("price", 0) <= v["fair"] * 1.1:
+                s_["price"], s_["set_by"] = old_["price"], old_["set_by"]      # the operator's own price stays
             if b in starts and starts[b] is not None:
                 p = round(float(starts[b]), 2)
                 if not (est_floor[b] <= p <= v["fair"] * 1.1):
@@ -2037,7 +2057,10 @@ class Market:
                 s_["price"], s_["set_by"] = p, by
             start[b] = s_
         plan["start"] = start
-        plan["edited"] = {"by": by, "at": self.nows()}
+        if reset:
+            plan.pop("edited", None)
+        else:
+            plan["edited"] = {"by": by, "at": self.nows()}
         self.db.x("UPDATE auctions SET plan=? WHERE id=?", (json.dumps(plan), aid))
         return self.plan_view(aid)
 

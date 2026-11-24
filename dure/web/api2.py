@@ -97,6 +97,7 @@ class Mode(BaseModel):
 class PlanEdit(BaseModel):
     targets: dict[Literal["grade-A", "grade-B", "grade-C"], float] = Field(default_factory=dict)
     starts: dict[Literal["grade-A", "grade-B", "grade-C", "blended"], float | None] = Field(default_factory=dict)
+    reset: bool = False
 
 
 class Theme(BaseModel):
@@ -806,10 +807,10 @@ def register(app, ctx: dict) -> None:
     @app.post("/api/deals/{deal_id}/plan")
     def plan_set(deal_id: int, body: PlanEdit, s=Depends(session), _l=Depends(write_lock)):
         try:
-            v = m.edit_plan(deal_id, body.targets, body.starts, s["username"])
+            v = m.edit_plan(deal_id, body.targets, body.starts, s["username"], body.reset)
         except ValueError as e:
             raise HTTPException(400, str(e))
-        audit(s["username"], "edit_auction_plan", {"deal": deal_id, "targets": body.targets, "starts": body.starts})
+        audit(s["username"], "edit_auction_plan", {"deal": deal_id, "targets": body.targets, "starts": body.starts, "reset": body.reset})
         return v
 
     @app.post("/api/deals/{deal_id}/plan/approve")

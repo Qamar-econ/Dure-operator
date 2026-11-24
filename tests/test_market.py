@@ -670,6 +670,16 @@ def test_auction_plan_review_edit_approve_and_deadline():
     b0 = list(v["start"])[0]
     v2 = s.m.edit_plan(au["id"], {"grade-B": 0}, {b0: round(v["start"][b0]["fair"] * 0.9, 2)}, "maria")
     assert abs(v2["total_kg"] - total) < 0.01 and "grade-B" not in v2["books"]
+    # the folded grade can be given its pool back, and the opening price the operator set stays through other edits
+    assert v2["grades"]["B"]["movable"] > 0 and v2["grades"]["B"]["own"] == 0
+    kept = v2["start"][b0]["price"]
+    v3 = s.m.edit_plan(au["id"], {"grade-B": v2["grades"]["B"]["movable"]}, {}, "maria")
+    assert "grade-B" in v3["books"] and abs(v3["total_kg"] - total) < 0.01
+    if b0 in v3["start"]:
+        assert v3["start"][b0]["price"] == kept and v3["start"][b0]["set_by"] == "maria"
+    v4 = s.m.edit_plan(au["id"], {}, {}, "maria", reset=True)            # back to Dure's first proposal
+    assert abs(v4["total_kg"] - total) < 0.01 and not v4["edited"] and set(v4["books"]) == set(v["books"])
+    s.m.edit_plan(au["id"], {"grade-B": 0}, {}, "maria")
     import pytest as _pt
     with _pt.raises(ValueError):
         s.m.edit_plan(au["id"], {}, {"blended": 0.01}, "maria")          # outside the allowed band

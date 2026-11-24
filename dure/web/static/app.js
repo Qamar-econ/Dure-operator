@@ -1042,12 +1042,24 @@ async function planEditor(aid) {
   const holder = el("div", { class: "plan" });
   let v = await api(`/api/deals/${aid}/plan`);
   const ai = {}; for (const [b, st] of Object.entries(v.start)) ai[b] = st.set_by ? undefined : st.price;
-  const save = async (targets, starts) => {
-    try { v = await api(`/api/deals/${aid}/plan`, { targets, starts }); draw(); } catch (e) { toast(e.message, true); }
+  const save = async (targets, starts, reset) => {
+    const y = window.scrollY;
+    try { v = await api(`/api/deals/${aid}/plan`, { targets, starts, reset: !!reset }); draw(); window.scrollTo(0, y); } catch (e) { toast(e.message, true); }
   };
   function draw() {
-    const books = Object.keys(v.books).sort((a, b) => a === "blended" ? 1 : b === "blended" ? -1 : a < b ? -1 : 1);
+    // a grade with spot coffee always has a place here, also when it sits in the mixed lot: one tap gives it its pool back
+    const names = new Set(Object.keys(v.books));
+    for (const g of Object.keys(v.grades || {})) names.add("grade-" + g);
+    const books = [...names].sort((a, b) => a === "blended" ? 1 : b === "blended" ? -1 : a < b ? -1 : 1);
+    const mixedKg = () => (v.books.blended ? v.books.blended.kg : 0);
     const cards = books.map(b => {
+      if (!v.books[b] && b.startsWith("grade-")) {
+        const g = b.slice(-1), mv = (v.grades[g] || {}).movable || 0;
+        return el("section", { class: "pcard folded" },
+          el("div", { class: "phead" }, gdot(g), el("div", {}, el("h4", {}, BOOKNAME(b)), el("div", { class: "small muted" }, `${kg(mv)} sold in the mixed lot`))),
+          el("div", { class: "small muted band" }, mv < v.min_book_kg ? `Too little for its own pool (at least ${kg(v.min_book_kg)}).` : "Farmers of this grade are paid by grade weight inside the mixed lot."),
+          mv >= v.min_book_kg ? el("button", { class: "primary small", onclick: () => save({ [b]: mv }, {}) }, `Give it its own pool (${kg(mv)})`) : null);
+      }
       const bk = v.books[b], st = v.start[b] || {}, pl = v.plan[b] || {};
       st.aiPrice = ai[b];
       const dem = st.demand_kg || pl.demand_kg || 0, ratio = dem ? bk.kg / dem : null;
@@ -1057,10 +1069,13 @@ async function planEditor(aid) {
       : g ? (() => {
         const max = v.movable[g] || bk.kg, r = el("input", { type: "range", min: 0, max, step: 10, value: bk.kg, "aria-label": `kg in ${BOOKNAME(b)}` });
         const o = el("b", {}, kg(bk.kg));
-        r.oninput = () => { o.textContent = kg(+r.value) + (+r.value < v.min_book_kg ? " (joins the mixed lot)" : ""); };
+        const eff = el("div", { class: "small muted" });
+        const note = () => { const own = +r.value < v.min_book_kg ? 0 : +r.value; eff.textContent = `Mixed lot would be ${kg(mixedKg() + bk.kg - own)}. Prices you set stay as they are.`; };
+        r.oninput = () => { o.textContent = kg(+r.value) + (+r.value < v.min_book_kg ? " (joins the mixed lot)" : ""); note(); };
+        note();
         r.onchange = () => save({ [b]: +r.value }, {});
         return el("div", { class: "band" }, el("div", { class: "bandrow" }, el("span", { class: "muted small" }, `Grade ${g} in its own pool (of ${kg(max)})`), o), r,
-          el("div", { class: "small muted" }, "What you take out goes to the mixed lot, and back."));
+          eff);
       })() : el("div", { class: "small muted band" }, "Grades too small for their own pool, sold together and paid by grade weight.");
       return el("section", { class: "pcard" },
         el("div", { class: "phead" }, planRing(b, bk.mix, bk.kg), el("div", {},
@@ -1083,7 +1098,9 @@ async function planEditor(aid) {
         el("div", {}, el("h3", {}, `Auction plan: ${v.books ? Object.keys(v.books).length : 0} product${v.books && Object.keys(v.books).length === 1 ? "" : "s"}, ${kg(v.total_kg)}`),
           el("div", { class: "small muted" }, done ? `Approved by ${v.approved_by}. Bidding opens ${dayhm(v.opens_at)}.`
             : `Dure's proposal${v.edited ? `, changed by ${v.edited.by}` : ""}. Adjust if needed and approve before ${dayhm(v.opens_at)}; otherwise bidding opens with this plan.`)),
-        el("div", { class: "row" }, done ? tag("approved", "good") : el("button", { class: "primary", onclick: () => act(() => api(`/api/deals/${aid}/plan/approve`, {}), "Plan approved", () => render(false)) }, "Approve plan"))),
+        el("div", { class: "row" }, done ? tag("approved", "good") : [
+          v.edited ? el("button", { class: "ghost", title: "Products and opening prices as Dure first proposed them", onclick: () => save({}, {}, true) }, "Back to Dure's proposal") : null,
+          el("button", { class: "primary", onclick: () => act(() => api(`/api/deals/${aid}/plan/approve`, {}), "Plan approved", () => render(false)) }, "Approve plan")])),
       v.brain ? el("div", { class: "pconf " + v.brain.level }, el("b", {}, `Dure's confidence: ${v.brain.level}. `), v.brain.reasons.join("; ") + ".") : null,
       el("div", { class: "pgrid" }, cards),
       panel("What buyers asked for", "this week's survey answers", reqs));
