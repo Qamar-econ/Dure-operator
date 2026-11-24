@@ -1199,3 +1199,4 @@ svg.flow { width: 100%; height: auto; display: block; user-select: none; touch-a
 .whyd summary { cursor: pointer; color: var(--ink2); font-size: 13px; }
 .whyd div { margin-top: 6px; color: var(--ink2); line-height: 1.5; }
 .pc .band { gap: 0; } .pc .track { padding: 2px 0; } .pc .bandrow.small { margin-top: -2px; }
+.pc .band input[type=range] { margin: 2px 0 4px; }
