@@ -39,7 +39,8 @@ def when(m, t: datetime) -> str:
     """'today 18:00', 'tomorrow 08:00', 'Thursday 12:00'."""
     d = (t.date() - m.now.date()).days
     day = "today" if d == 0 else "tomorrow" if d == 1 else "yesterday" if d == -1 else DAYS[t.weekday()]
-    return f"{day} {t:%H:%M}"
+    # a day with no hour (the pickup day is a date): say the day only, never "today 00:00"
+    return day if (t.hour, t.minute) == (0, 0) else f"{day} {t:%H:%M}"
 
 
 def pick(seed: str, options: list[str]) -> str:
