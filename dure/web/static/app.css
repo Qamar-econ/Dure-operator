@@ -1165,3 +1165,7 @@ details.notes .alert { margin-top: 6px; }
 .sw.none { background: transparent; border: 1.5px dashed var(--ink2); }
 .sw.ask { border: 1.5px solid var(--ink2); background: repeating-linear-gradient(135deg, var(--ink2) 0 2px, transparent 2px 4px); }
 .pcard.folded { background: transparent; border-style: dashed; box-shadow: none; } .pcard.folded .phead { display: flex; gap: 10px; align-items: center; }
+.sqblock { display: flex; flex-direction: column; gap: 5px; }
+.sq.cap { margin-right: 4px; box-shadow: 5px 0 0 -3px var(--ink); }
+.gdot.gany { background: var(--ink2); }
+.pcard .phead { grid-template-columns: auto 1fr; }

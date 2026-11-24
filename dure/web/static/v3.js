@@ -264,11 +264,9 @@ function gradeRows(gr, price) {
   // and a dashed square is coffee nobody asked for. Every grade shares one scale, so the rows compare.
   const any = (gr.any && gr.any.asked) || 0;
   const top = Math.max(1, any, ...["A", "B", "C"].flatMap(g => [gr[g].offered, gr[g].asked]));
-  const unit = [50, 100, 200, 500, 1000].find(u => top / u <= 40) || 2000;
-  const sq = (c, kind, f) => el("i", { class: "sq " + kind, style: `--c:${c}` + (f < 1 ? `;width:${Math.max(3, Math.round(f * 13))}px` : "") });
-  const run = (c, kind, kgv) => { const n = kgv / unit, w = Math.floor(n + 1e-9), f = n - w;
-    return [...Array.from({ length: w }, () => sq(c, kind, 1)), f > 0.08 ? sq(c, kind, f) : null]; };
-  const line = (cls, tip, kids) => el("div", { class: "sqs " + cls, "data-tip": tip }, kids);
+  const unit = sackUnit(top);
+  const run = (c, kind, kgv) => sackRun(c, kind, kgv, unit);
+  const line = sackLine;
   const rows = ["A", "B", "C"].map(g => {
     const p = price[g], o = gr[g].offered, k = gr[g].asked, c = GC[g];
     return el("div", { class: "pgrade" },

@@ -2006,7 +2006,7 @@ class Market:
         return {"id": aid, "label": self.auction_label(au), "status": au["status"], "opens_at": au["opens_at"],
                 "approved_by": au["approved_by"], "approved_at": au["approved_at"], "books": books, "plan": plan.get("books", {}),
                 "start": plan.get("start", {}), "brain": plan.get("brain"), "movable": movable, "grades": grades, "requests": dem, "total_kg": sum(l["kg"] for l in lots),
-                "min_book_kg": self.s.guardrails.min_book_kg, "edited": plan.get("edited")}
+                "min_book_kg": self.s.guardrails.min_book_kg, "buyer_cap": self.s.guardrails.buyer_cap, "edited": plan.get("edited")}
 
     def edit_plan(self, aid: int, targets: dict, starts: dict, by: str, reset: bool = False) -> dict:
         """The operator's changes: kg per grade product (the rest of each grade goes to the mixed lot, so the total never

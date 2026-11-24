@@ -1005,6 +1005,17 @@ function stepper(stage) {
 // Dure proposes the products (one ring per auction), their kg and opening prices. The operator moves kg between a
 // grade product and the mixed lot (the total never changes), sets opening prices inside the allowed band, and approves.
 const BOOKNAME = (b) => b === "blended" ? "Mixed lot" : b.startsWith("contract-") ? "Grade " + b.slice(-1) + " · fixed buyers" : "Grade " + b.slice(-1);
+
+// one square per sack (shared by the Overview pool card and the Deals plan review): solid = offered, hatched = asked for,
+// dashed = coffee nobody asked for. `unit` is the kg one square stands for.
+function sackUnit(top) { return [50, 100, 200, 500, 1000].find(u => top / u <= 40) || 2000; }
+function sackSq(c, kind, f) { return el("i", { class: "sq " + kind, style: `--c:${c}` + (f < 1 ? `;width:${Math.max(3, Math.round(f * 13))}px` : "") }); }
+function sackRun(c, kind, kgv, unit) {
+  const n = kgv / unit, w = Math.floor(n + 1e-9), f = n - w;
+  return [...Array.from({ length: w }, () => sackSq(c, kind, 1)), f > 0.08 ? sackSq(c, kind, f) : null];
+}
+function sackLine(cls, tip, kids) { return el("div", { class: "sqs " + cls, "data-tip": tip }, kids); }
+
 function planRing(book, mix, kgv, size = 132) {
   const c = size / 2, R = size / 2 - 6, r = R - 18, tot = Object.values(mix).reduce((a, v) => a + v, 0) || 1;
   const g = svg("svg", { viewBox: `0 0 ${size} ${size}`, width: size, height: size, class: "ring" });
@@ -1052,6 +1063,23 @@ async function planEditor(aid) {
     for (const g of Object.keys(v.grades || {})) names.add("grade-" + g);
     const books = [...names].sort((a, b) => a === "blended" ? 1 : b === "blended" ? -1 : a < b ? -1 : 1);
     const mixedKg = () => (v.books.blended ? v.books.blended.kg : 0);
+    const demOf = (b) => (v.start[b] && v.start[b].demand_kg) || (v.plan[b] && v.plan[b].demand_kg) || 0;
+    const unit = sackUnit(Math.max(1, ...books.map(b => Math.max((v.books[b] || {}).kg || 0, demOf(b)))));
+    function sackBlock(b, bk, dem, unit, cap) {
+      if (b.startsWith("contract-")) return null;
+      const g = b.startsWith("grade-") ? b.slice(-1) : null, kgv = bk.kg;
+      // a grade is one colour; the mixed lot shows its grade mix (the only place colours differ)
+      const off = (g ? sackRun(GC[g], "off", kgv, unit)
+        : ["A", "B", "C"].flatMap(x => sackRun(GC[x], "off", bk.mix[x] || 0, unit))).filter(Boolean);
+      const ac = g ? GC[g] : GC.any;
+      const capAt = cap ? Math.round(kgv * cap / unit) : 0;               // first round: one buyer takes at most this much
+      if (capAt > 0 && capAt < off.length) off[capAt - 1].classList.add("cap");
+      return el("div", { class: "sqblock" },
+        sackLine("off", `${BOOKNAME(b)} offered\n${kg(kgv)}` + (cap ? `\nFirst round: one buyer takes at most ${kg(kgv * cap)}` : ""), off),
+        sackLine("ask", `Asked for by buyers\n${kg(dem)}` + (kgv > dem ? `\n${kg(kgv - dem)} nobody asked for` : ""),
+          [...sackRun(ac, "ask", dem, unit), ...(kgv > dem ? sackRun(ac, "none", kgv - dem, unit) : [])]),
+        el("div", { class: "small muted" }, `${kg(kgv)} offered · ${kg(dem)} asked · one square ${kg(unit)}` + (cap ? " · line: most one buyer takes in round 1" : "")));
+    }
     const cards = books.map(b => {
       if (!v.books[b] && b.startsWith("grade-")) {
         const g = b.slice(-1), mv = (v.grades[g] || {}).movable || 0;
@@ -1078,12 +1106,13 @@ async function planEditor(aid) {
           eff);
       })() : el("div", { class: "small muted band" }, "Grades too small for their own pool, sold together and paid by grade weight.");
       return el("section", { class: "pcard" },
-        el("div", { class: "phead" }, planRing(b, bk.mix, bk.kg), el("div", {},
+        el("div", { class: "phead" }, g ? gdot(g) : el("span", { class: "gdot gany", title: "mixed lot" }, "M"), el("div", {},
           el("h4", {}, BOOKNAME(b)), el("div", { class: "small muted" }, `${bk.lots} lots`),
           b.startsWith("contract-") ? el("div", { class: "chips" }, tag(`${pl.orders || 1} fixed order${pl.orders === 1 ? "" : "s"} for ${kg(dem)}`, "good"),
             pl.newcomer_kg ? tag(`${kg(pl.newcomer_kg)} from farmers new to Dure`, "") : null) :
           el("div", { class: "chips" }, tag(fit[0], fit[1]), tag(`${st.buyers || 0} buyer${st.buyers === 1 ? "" : "s"}, ${st.competition || "no"} competition`, st.competition === "weak" ? "warn" : ""),
             st.accept_share !== null && st.accept_share !== undefined ? tag(`${Math.round(st.accept_share * 100)}% of kg asked at or under fair`, st.accept_share >= 0.7 ? "good" : "warn") : null))),
+        sackBlock(b, bk, dem, unit, v.buyer_cap),
         b.startsWith("contract-") ? null : st.ai ? el("div", { class: "aifc small" }, el("b", {}, "AI forecast: "),
           `farmers would get about ${money(st.ai.p50)} (likely ${money(st.ai.p10)}-${money(st.ai.p90)}), ${st.ai.bidders} bidders, ${Math.round(st.ai.p_fair * 100)}% chance of reaching fair, about ${kg(st.ai.sold_kg)} sold.`,
           null) : el("div", { class: "aifc small muted" }, "Opening price from the rules: Dure Mind forecasts after 2 deals of history."),
