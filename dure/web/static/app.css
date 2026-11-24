@@ -1168,3 +1168,34 @@ details.notes .alert { margin-top: 6px; }
 .sqblock { display: flex; flex-direction: column; gap: 5px; }
 .sq.cap { margin-right: 4px; box-shadow: 5px 0 0 -3px var(--ink); }
 .gdot.gany { background: var(--ink2); }
+
+/* Plan review as one flow: grades on the left flow into the auction products; small product cards hold the prices */
+.pflow { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px 8px; box-shadow: var(--shadow); }
+.pfh { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.pfh h3 { margin: 0; font-size: 16.5px; }
+svg.flow { width: 100%; height: auto; display: block; user-select: none; touch-action: none; }
+.flow .rib { opacity: .42; transition: opacity .15s; }
+.flow .rib:hover { opacity: .7; }
+.flow.hl .rib { opacity: .12; } .flow.hl .rib.on { opacity: .75; }
+.flow .hnd { cursor: ns-resize; outline: none; }
+.flow .hnd .pill { fill: #fff; stroke: #8794a8; stroke-width: 1.5; filter: drop-shadow(0 1px 2px rgba(20,35,63,.25)); }
+.flow .hnd .grip { stroke: #6a7488; stroke-width: 1.6; stroke-linecap: round; fill: none; }
+.flow .hnd:hover .pill, .flow .hnd:focus-visible .pill, .flow .hnd.on .pill { stroke: var(--ink); stroke-width: 2; }
+.flow .dragtip { paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
+.pboard { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; align-items: start; }
+.pc { background: var(--paper); border: 1px solid var(--line); border-top: 4px solid var(--c); border-radius: 12px; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow); }
+.pc.empty { border-style: dashed; border-top-style: solid; box-shadow: none; background: transparent; }
+.pch { display: grid; grid-template-columns: 72px 1fr; gap: 12px; align-items: center; }
+.pch h4 { margin: 0; font-size: 16px; }
+.pc .pcn { margin: 0; }
+.dbars { display: flex; flex-direction: column; gap: 5px; }
+.dbr { display: grid; grid-template-columns: 52px 1fr 64px; gap: 8px; align-items: center; }
+.dbr b { text-align: right; font-weight: 600; }
+.dtrack { height: 10px; border-radius: 3px; background: var(--line2); overflow: hidden; }
+.dtrack i { display: block; height: 100%; border-radius: 3px; }
+.dtrack i.off { background: var(--c); }
+.dtrack i.ask { background: repeating-linear-gradient(135deg, var(--c) 0 2px, transparent 2px 5px); box-shadow: inset 0 0 0 1.5px var(--c); }
+.pc .tag { margin-left: 0; font-size: 12.5px; }
+.whyd summary { cursor: pointer; color: var(--ink2); font-size: 13px; }
+.whyd div { margin-top: 6px; color: var(--ink2); line-height: 1.5; }
+.pc .band { gap: 0; } .pc .track { padding: 2px 0; } .pc .bandrow.small { margin-top: -2px; }
