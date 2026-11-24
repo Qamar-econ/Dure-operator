@@ -1105,7 +1105,7 @@ async function planEditor(aid) {
       const bk = v.books[b] || { kg: 0 }, st = v.start[b] || {}, pl = v.plan[b] || {}, dem = st.demand_kg || pl.demand_kg || 0;
       if (!bk.kg) return null;
       const ratio = dem ? bk.kg / dem : null;
-      return !dem ? ["no buyer asked for it", "warn"] : ratio > 1.3 ? ["more than buyers asked", "warn"] : ratio < 0.7 ? ["buyers want more", "good"] : ["matches what buyers asked", "good"];
+      return !dem ? ["no demand", "warn"] : ratio > 1.3 ? ["weak demand", "warn"] : ratio < 0.7 ? ["strong demand", "good"] : ["balanced demand", "good"];
     };
 
     // ---- the flow: each grade's coffee (left) runs into the auction products (right); the sliders in the cards below move it ----
@@ -1271,7 +1271,7 @@ function poolBoard(d) {
   const buyersAll = new Set((d.demand_rows || []).filter(r => r.kg > 0).map(r => r.buyer)).size;
   const top = Math.max(1, any.kg || 0, ...G.flatMap(g => [d.supply[g] || 0, dm(g).kg || 0])), unit = sackUnit(top);
   const need = d.min_auction_kg, have = d.kg;
-  const fit = (o, k) => !o ? null : !k ? ["nobody asked", "warn"] : o / k > 1.3 ? ["more than asked", "warn"] : o / k < 0.7 ? ["buyers want more", "good"] : ["matches what buyers asked", "good"];
+  const fit = (o, k) => !o ? null : !k ? ["no demand", "warn"] : o / k > 1.3 ? ["weak demand", "warn"] : o / k < 0.7 ? ["strong demand", "good"] : ["balanced demand", "good"];
   const row = (cls, c, kind, kgv, label) => el("div", { class: "plr" }, sackLine(cls, label, sackRun(c, kind, kgv, unit)), el("div", { class: "plv small" }, label));
   const grades = G.map(g => {
     const o = d.supply[g] || 0, k = dm(g).kg || 0, f = fit(o, k), c = GC[g];
