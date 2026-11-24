@@ -91,7 +91,11 @@ class LocalLLM:
         with self._lock:
             t0 = time.time()
             try:
-                out = self._llm.create_completion(prompt=prompt, temperature=0, max_tokens=max_tokens,
+                # the prompt already starts with <|begin_of_text|>: tokenized as text it would get a second one
+                # (llama.cpp adds its own), which the fine-tune never saw in training
+                p = self._llm.tokenize(prompt.encode("utf-8"), add_bos=False, special=True) \
+                    if prompt.startswith("<|begin_of_text|>") else prompt
+                out = self._llm.create_completion(prompt=p, temperature=0, max_tokens=max_tokens,
                                                   stop=stop or ["<|eot_id|>", "\n"])
                 return out["choices"][0]["text"]
             except Exception as e:

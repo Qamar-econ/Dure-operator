@@ -428,7 +428,7 @@ class Operator:
                         self.request_approval("pay_farmers", {"auction_id": au["id"]},
                                               f"Escrow for {label} holds {money(held)}. Pay {len(pend)} farmer(s) {money(owed)} "
                                               f"for their checked lots. Dure does not move money: send each farmer's payment by mobile money or "
-                                              f"cash first (amounts on Deals, Buyers & money), then press Money sent. Each farmer "
+                                              f"cash first (amounts on the deal's Money tab), then press Money sent. Each farmer "
                                               f"is then texted that they were paid.")
                     elif not db.flag(f"escrow_short:{au['id']}"):
                         db.set_flag(f"escrow_short:{au['id']}", True, m.nows())

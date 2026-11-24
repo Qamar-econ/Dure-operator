@@ -7,26 +7,23 @@ A pack is a .durepack file (a zip) with:
                               "photo": [{"file": "sample_A.jpg", "grade": "A"}],
                               "small_ai": [["ctx", "message", {"act": ..., "kg": ...}]], "small_ai_min": 0.85},
                    "notes": "what changed, scores"}
-  manifest.sig    Ed25519 signature of manifest.json by Dure's release key
   <model files>   named in the manifest
 Installing a pack: choose the file on Settings > AI (or copy it into the models folder). Dure then
-  1. checks the signature against the public key built into the program (a pack from anyone else is refused),
-  2. checks every file's SHA-256 against the signed manifest,
-  3. unpacks into its own folder and runs the pack's checks with the new models (SMS readings must reach
+  1. checks every file's SHA-256 against the manifest,
+  2. unpacks into its own folder and runs the pack's checks with the new models (SMS readings must reach
      reader_min; photos must get their expected grades), and only then
-  4. switches to the new models. The previous pack stays on disk, so going back is one click.
+  3. switches to the new models. The previous pack stays on disk, so going back is one click.
+There is no secret key: anyone can read a pack, check it and build their own (tools/make_pack.py). To know that
+a pack is the one Dure published, compare its SHA-256 with the one on the release page (SHA256SUMS.txt).
 """
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import shutil
 import zipfile
 from pathlib import Path
 
-# Dure's model-release public key (Ed25519). The private key exists only as a GitHub Actions secret.
-PUBLIC_KEY = "ItX7ahCRtZAiKQu6b8AVIP263+yEb7WjKkhWfiqkC6k="
 MAX_PACK = 4 * 1024 ** 3
 
 
@@ -34,28 +31,29 @@ class PackError(Exception):
     pass
 
 
-def _verify_sig(manifest: bytes, sig: bytes) -> None:
-    from cryptography.exceptions import InvalidSignature
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-    key = Ed25519PublicKey.from_public_bytes(base64.b64decode(PUBLIC_KEY))
-    try:
-        key.verify(sig, manifest)
-    except InvalidSignature:
-        raise PackError("the pack is not signed by Dure: refused")
-
+ROLES = ("reader", "photo", "small_ai")
 
 def read_manifest(path: Path) -> dict:
     if path.stat().st_size > MAX_PACK:
         raise PackError("pack too large")
     with zipfile.ZipFile(path) as z:
         try:
-            man, sig = z.read("manifest.json"), z.read("manifest.sig")
+            man = z.read("manifest.json")
         except KeyError:
-            raise PackError("not a Dure model pack (no signed manifest)")
-        _verify_sig(man, base64.b64decode(sig))
-        m = json.loads(man)
+            raise PackError("not a Dure model pack (no manifest)")
+        try:
+            m = json.loads(man)
+            pack, models = m["pack"], m["models"]
+        except (ValueError, KeyError, TypeError):
+            raise PackError("not a Dure model pack (unreadable manifest)")
+        if not isinstance(pack, str) or not pack.replace("-", "").replace(".", "").isalnum():
+            raise PackError("bad pack name")
+        if not isinstance(models, list) or not models:
+            raise PackError("the pack lists no models")
         names = set(z.namelist())
-        for f in m["models"]:
+        for f in models:
+            if f.get("role") not in ROLES or len(str(f.get("sha256", ""))) != 64:
+                raise PackError(f"every model needs a role and a SHA-256: {f.get('file')}")
             if f["file"] not in names or "/" in f["file"] or "\\" in f["file"] or f["file"].startswith("."):
                 raise PackError(f"pack file missing or unsafe name: {f['file']}")
         return m
@@ -80,9 +78,8 @@ def unpack(path: Path, models_dir: Path) -> tuple[dict, Path]:
                     out.write(chunk)
             if "sha256" in f and h.hexdigest() != f["sha256"]:
                 shutil.rmtree(tmp, ignore_errors=True)
-                raise PackError(f"{f['file']} does not match its signed fingerprint")
+                raise PackError(f"{f['file']} does not match its fingerprint in the manifest")
         (tmp / "manifest.json").write_bytes(z.read("manifest.json"))
-        (tmp / "manifest.sig").write_bytes(z.read("manifest.sig"))     # kept: the folder is re-verified at every start
     shutil.rmtree(dest, ignore_errors=True)
     tmp.rename(dest)
     return m, dest
@@ -142,16 +139,14 @@ def _same(a, b) -> bool:
 
 
 def installed(*dirs: Path) -> list[dict]:
-    """Unpacked packs whose signed manifest still verifies, newest first."""
+    """Unpacked packs with a readable manifest, newest first (each model is checked against its SHA-256 when it loads)."""
     out, seen = [], set()
     for models_dir in dirs:
         if not models_dir or not Path(models_dir).is_dir():
             continue
         for d in sorted(Path(models_dir).glob("*/manifest.json")):
             try:
-                man = d.read_bytes()
-                _verify_sig(man, base64.b64decode((d.parent / "manifest.sig").read_bytes()))
-                m = json.loads(man)
+                m = json.loads(d.read_bytes())
             except (OSError, ValueError, KeyError, PackError):
                 continue
             if m["pack"] in seen:

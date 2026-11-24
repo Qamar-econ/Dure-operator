@@ -44,13 +44,14 @@ def test_repeat_creates_a_series_and_a_planned_cycle_can_be_changed_or_cancelled
 def test_a_planned_cycle_runs_by_itself_from_offers_to_payment():
     s = _sim(rescue_trucks=True)
     m = s.m
+    m.s.guardrails.min_auction_kg = 1200.0     # 30 farmers in a short week: keep the test off the 1,500 kg edge
     assert m.planning()
     planning.create(m, "coffee", "short", planning.lay_out("short", "2026-11-13"))
     s.run_until(datetime(2026, 11, 13, 12, 0))
     w = m.week()
     assert w["phase"] == "intake" and w["preset"] == "short"
     assert any("pool is open" in t for box in s.gw.inbox_of.values() for t in box)
-    s.run_until(datetime(2026, 11, 18, 12, 0))
+    s.run_until(datetime(2026, 11, 20, 12, 0))         # Friday start: the steps skip the weekend
     w = m.db.one("SELECT * FROM weeks WHERE preset='short'")
     assert m.db.val("SELECT COUNT(*) FROM auctions WHERE week_id=? AND kind='main'", (w["id"],)) == 1
     assert m.db.val("SELECT COUNT(*) FROM settlements WHERE week_id=?", (w["id"],)) > 0

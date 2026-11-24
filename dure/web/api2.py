@@ -32,7 +32,7 @@ TASK_KIND = {
     "review_competition": ("market", "Check competition"), "review_photo": ("quality", "Same photo twice"), "express_auction": ("market", "Express auction"),
     "approve_auction_plan": ("market", "Auction plan"),
 }
-APPROVE_LABEL = {"farmer_followup": "Done, I called", "pay_farmers": "Money sent", "pay_drivers": "Money sent", "refund_buyer": "Money sent", "verify_farmer": "Approve farmer",
+APPROVE_LABEL = {"farmer_followup": "Done, I replied", "pay_farmers": "Money sent", "pay_drivers": "Money sent", "refund_buyer": "Money sent", "verify_farmer": "Approve farmer",
                  "buyer_not_prepaid": "Allow on credit", "accept_below_reserve": "Accept price",
                  "award_truck_over_cap": "Book truck", "apply_quality_penalty": "Apply penalty",
                  "resolve_dispute": "Order re-test", "postpone_week": "Postpone", "early_auction": "Open auction",
@@ -95,8 +95,9 @@ class Mode(BaseModel):
 
 
 class PlanEdit(BaseModel):
-    targets: dict[Literal["grade-A", "grade-B", "grade-C"], float] = Field(default_factory=dict)
+    targets: dict[Literal["grade-A", "grade-B", "grade-C", "blended", "contract-A", "contract-B", "contract-C"], float] = Field(default_factory=dict)
     starts: dict[Literal["grade-A", "grade-B", "grade-C", "blended"], float | None] = Field(default_factory=dict)
+    reset: bool = False
 
 
 class Theme(BaseModel):
@@ -301,6 +302,10 @@ def register(app, ctx: dict) -> None:
         for a in rows:
             p = json.loads(a["params"] or "{}")
             cat, title = TASK_KIND.get(a["action"], ("market", a["action"].replace("_", " ").capitalize()))
+            if a["action"] == "farmer_followup" and p.get("topic") == "question":
+                title = "Farmer asked something Dure can't answer"       # a hand-off: reply or call
+            elif a["action"] == "accept_below_reserve" and p.get("why") == "opening_price":
+                title = "Buyers may not be competing"                    # nearly all bids on the opening price
             deal_id = p.get("auction_id")
             if not deal_id and p.get("lot"):
                 deal_id = db.val("SELECT auction_id FROM lots WHERE code=?", (p["lot"],))
@@ -462,6 +467,34 @@ def register(app, ctx: dict) -> None:
     def brief_(s=Depends(session)):
         return registry.brief(m)
 
+    # cycle briefs: one A4 page per finished cycle, kept as written
+    from . import cycle_brief
+
+    def _llm():
+        return rt.brain_llm if getattr(rt, "brain_llm", None) is not None and rt.brain_llm.available else None
+
+    @app.get("/api/briefs")
+    def briefs_(s=Depends(session)):
+        with rt.lock:
+            cycle_brief.ensure(m, _llm())
+        return cycle_brief.index(m)
+
+    @app.get("/api/briefs/{label}")
+    def brief_one(label: str, s=Depends(session)):
+        b = cycle_brief.stored(m, label[:20])
+        if not b:
+            raise HTTPException(404, "no brief for that cycle")
+        return b
+
+    @app.get("/api/briefs/{label}/pdf")
+    def brief_pdf(label: str, inline: int = 0, s=Depends(session)):
+        b = cycle_brief.stored(m, label[:20])
+        if not b:
+            raise HTTPException(404, "no brief for that cycle")
+        name = "".join(ch for ch in b["label"] if ch.isalnum() or ch == "-")
+        return Response(cycle_brief.pdf(b), media_type="application/pdf",
+                        headers={"Content-Disposition": f'{"inline" if inline else "attachment"}; filename="Dure-brief-{name}.pdf"'})
+
     # ---------------------------------------------------------------- money, pricing
     @app.get("/api/money")
     def money_(s=Depends(session)):
@@ -470,7 +503,7 @@ def register(app, ctx: dict) -> None:
         names = {f"{r['role']}:{r['id']}": r["name"] for r in db.q("SELECT id, role, name FROM participants")}
         for r in rows:
             r["from"] = names.get(r["credit"], r["credit"]); r["to"] = names.get(r["debit"], r["debit"])
-        return {"ledger": rows, "economics": ledger.economics(m),
+        return {"ledger": rows, "economics": ledger.economics(m), "live": ledger.live(m),
                 "escrow": round(ledger.balance(m, "escrow"), 2), "fees": round(ledger.balance(m, "dure:fees"), 2)}
 
     @app.get("/api/pricing")
@@ -524,20 +557,25 @@ def register(app, ctx: dict) -> None:
     state["pack_job"] = None
 
     def reload_models():
+        """Switch to the installed models in every market of this program. The live market and the simulation run
+        side by side (the simulation is prepared at start-up), so a pack installed on one screen must reach the other
+        too; before 3.2.1 the other market kept the models it started with until Dure was restarted."""
         from ..app import load_small_ai
-        cm, g = load_coffee_models(rt.settings)
-        sa = load_small_ai(rt.settings) if rt.settings.coffee else None
-        with rt.lock:
-            m.reader.coffee_model, m.grader = cm, g
-            if rt.settings.coffee:
-                m.small_ai = sa
-            if cm:
-                rt.reader_llm = cm.llm
+        hub = getattr(app.state, "hub", None)
+        runtimes = [rt] + [r for r in (getattr(hub, "rts", {}) or {}).values() if r is not None and r is not rt]
+        for r in runtimes:
+            cm, g = load_coffee_models(r.settings)
+            sa = load_small_ai(r.settings)
+            with r.lock:
+                r.market.reader.coffee_model, r.market.grader = cm, g
+                r.market.small_ai = sa
+                if cm:
+                    r.reader_llm = cm.llm
 
     @app.get("/api/packs")
     def packs_(s=Depends(session)):
         user_models.mkdir(parents=True, exist_ok=True)
-        act = coffee_model_paths(rt.settings) if rt.settings.coffee else {}
+        act = coffee_model_paths(rt.settings)
         sa = getattr(m, "small_ai", None)
         active = {k: {"pack": v["pack"], "file": _P(v["path"]).name if v["path"] else None} for k, v in act.items()}
         active["small_ai"] = {"file": _P(sa.model_path).name if sa is not None and getattr(sa, "model_path", "") else None}
@@ -590,7 +628,7 @@ def register(app, ctx: dict) -> None:
                     out.write(chunk)
             if got != size:
                 raise HTTPException(400, "the upload was cut off; try again")
-            _packs.read_manifest(part)                    # refuse anything that is not signed by Dure before keeping it
+            _packs.read_manifest(part)                    # refuse anything that is not a well-formed pack before keeping it
             await retry(lambda: part.replace(dest))
         except _packs.PackError as e:
             await drop()
@@ -769,10 +807,10 @@ def register(app, ctx: dict) -> None:
     @app.post("/api/deals/{deal_id}/plan")
     def plan_set(deal_id: int, body: PlanEdit, s=Depends(session), _l=Depends(write_lock)):
         try:
-            v = m.edit_plan(deal_id, body.targets, body.starts, s["username"])
+            v = m.edit_plan(deal_id, body.targets, body.starts, s["username"], body.reset)
         except ValueError as e:
             raise HTTPException(400, str(e))
-        audit(s["username"], "edit_auction_plan", {"deal": deal_id, "targets": body.targets, "starts": body.starts})
+        audit(s["username"], "edit_auction_plan", {"deal": deal_id, "targets": body.targets, "starts": body.starts, "reset": body.reset})
         return v
 
     @app.post("/api/deals/{deal_id}/plan/approve")

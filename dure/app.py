@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 import threading
 import time
@@ -50,6 +51,16 @@ class Runtime:
         with self.lock:
             self.operator.tick(brain_props)
             self.market.pump_outbox()
+        # After a cycle closes, its brief is written once and kept (checked numbers; the brain may polish the summary).
+        closed = self.db.val("SELECT COUNT(*) FROM weeks WHERE phase='closed'")
+        if closed != getattr(self, "_closed_seen", None):
+            self._closed_seen = closed
+            try:
+                from .web import cycle_brief
+                with self.lock:
+                    cycle_brief.ensure(self.market, self.brain_llm if self.brain_llm.available else None)
+            except Exception:
+                pass
         # Once a day from 06:00 the brain (if loaded) writes the operator's briefing. Text only, and in
         # its own thread so a slow model never delays SMS handling.
         now = self.market.now
@@ -127,13 +138,13 @@ def load_coffee_models(settings: Settings):
     return (_LOADED.get(key_r) if p["reader"]["path"] else None), (_LOADED.get(key_g) if p["photo"]["path"] else None)
 
 
-SMALL_AI_FILES = ("dure-reader-v4-3b-q4_k_m.gguf", "Llama-3.2-3B-Instruct-Q4_K_M.gguf")   # the 1B fine-tune scored below the intent model
+SMALL_AI_FILES = ("dure-reader-v51-3b-q4_k_m.gguf", "dure-reader-v4-3b-q4_k_m.gguf", "Llama-3.2-3B-Instruct-Q4_K_M.gguf")   # the 1B fine-tune scored below the intent model
 
 
 def small_ai_ctx(path: str) -> int:
     """Context for the Small AI. Dure's fine-tune reads one SMS with a one-line instruction (under 300 tokens), so 512
     is enough and saves about 170 MB against 2048; the released model needs room for its long few-shot prompt."""
-    return 512 if "reader-v4" in Path(path).name else 2048
+    return 512 if re.search(r"dure-reader-v\d", Path(path).name) else 2048
 
 
 def load_small_ai(settings: Settings):
@@ -143,7 +154,7 @@ def load_small_ai(settings: Settings):
         return None
     from .ai import packs
     path, sha, _ = packs.choose(packs.installed(*model_dirs()), "small_ai", settings.ai.pack)
-    if path:                                              # a signed model pack (the usual way to get the 3B)
+    if path:                                              # a model pack (the usual way to get the 3B)
         key = ("small_ai", path)
         if key not in _LOADED:
             _LOADED[key] = LocalLLM(path, n_ctx=small_ai_ctx(path), n_threads=settings.ai.n_threads, max_tokens=48, expected_sha256=sha)
@@ -169,18 +180,16 @@ def build(settings: Settings, db_path: str | Path, clock: Clock, gateway: Gatewa
     ai = settings.ai
     sec = settings.security
     coffee_model = grader = None
-    if settings.coffee:
-        coffee_model, grader = load_coffee_models(settings)
+    coffee_model, grader = load_coffee_models(settings)
     reader_llm = (coffee_model.llm if coffee_model else
                   LocalLLM(ai.reader_model, n_ctx=1024, n_threads=ai.n_threads, max_tokens=160,
                            expected_sha256=sec.reader_model_sha256))
     brain_llm = LocalLLM(ai.brain_model, n_ctx=4096, n_threads=ai.n_threads, max_tokens=400,
                          expected_sha256=sec.brain_model_sha256)
-    market = Market(db, settings, clock, gateway, Reader(None if settings.coffee else reader_llm, ai.reader_min_confidence,
+    market = Market(db, settings, clock, gateway, Reader(None, ai.reader_min_confidence,
                                                          coffee_model=coffee_model, crop=settings.crop))
     market.grader = grader
-    if settings.coffee:
-        market.small_ai = load_small_ai(settings)
+    market.small_ai = load_small_ai(settings)
     market.photo_dir = Path(db_path).parent / "photos"
     op = Operator(market, Brain(brain_llm))
     return Runtime(settings, db, clock, gateway, market, op, reader_llm, brain_llm)

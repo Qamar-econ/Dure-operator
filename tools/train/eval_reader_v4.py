@@ -35,6 +35,8 @@ def main() -> None:
     t0 = time.time()
     for ctx, text, exp in cases:
         got = u.read(text, ctx)
+        if got.pop("handoff", None):         # a question sent to the Dure officer is topic 'other'
+            got["topic"] = "other"
         n += 1
         a = got.get("act") == exp.get("act")
         ok_act += a

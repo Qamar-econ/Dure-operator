@@ -33,36 +33,30 @@ STAGE_NAMES = {k: n for k, n, _ in STAGES}
 
 # day offset from the start date, local time
 PRESETS = {
-    "week": {"label": "1 week", "about": "Offers Monday to Wednesday, auction Thursday, pickup Friday. The usual rhythm.",
-             "steps": {"intake_open": (0, "06:00"), "intake_close": (2, "18:00"), "bidding_open": (3, "08:00"),
-                       "round1_close": (3, "11:00"), "round2_close": (3, "14:00"), "vote_close": (3, "20:00"),
-                       "tender_close": (3, "22:00"), "pickup": (4, "00:00")}},
-    "two_weeks": {"label": "2 weeks", "about": "Offers stay open for ten days so a thin season still fills a truck.",
-                  "steps": {"intake_open": (0, "06:00"), "intake_close": (9, "18:00"), "bidding_open": (10, "08:00"),
-                            "round1_close": (10, "11:00"), "round2_close": (10, "14:00"), "vote_close": (10, "20:00"),
-                            "tender_close": (10, "22:00"), "pickup": (11, "00:00")}},
     "short": {"label": "3 days", "about": "A quick round at the peak of the harvest: offers for a day and a half.",
               "steps": {"intake_open": (0, "06:00"), "intake_close": (1, "18:00"), "bidding_open": (2, "08:00"),
                         "round1_close": (2, "11:00"), "round2_close": (2, "14:00"), "vote_close": (2, "20:00"),
                         "tender_close": (2, "22:00"), "pickup": (3, "00:00")}},
+    "week": {"label": "1 week", "about": "Offers Monday to Wednesday, auction Thursday, pickup Friday. The usual rhythm.",
+             "steps": {"intake_open": (0, "06:00"), "intake_close": (2, "18:00"), "bidding_open": (3, "08:00"),
+                       "round1_close": (3, "11:00"), "round2_close": (3, "14:00"), "vote_close": (3, "20:00"),
+                       "tender_close": (3, "22:00"), "pickup": (4, "00:00")}},
+    "two_weeks": {"label": "2 weeks", "about": "Offers stay open for two working weeks so a thin season still fills a truck.",
+                  "steps": {"intake_open": (0, "06:00"), "intake_close": (9, "18:00"), "bidding_open": (10, "08:00"),
+                            "round1_close": (10, "11:00"), "round2_close": (10, "14:00"), "vote_close": (10, "20:00"),
+                            "tender_close": (10, "22:00"), "pickup": (11, "00:00")}},
 }
 
-# Crops a market can trade. Only the market's own crop runs today; the rest show where Dure is going.
+# Crops a market can trade. Dure runs coffee only for now; a new crop is added here (and as a profile in
+# config.PROFILES) when it is ready.
 CROPS = [
     {"id": "coffee", "name": "Coffee", "season": (5, 10), "note": "Arabica parchment, Ermera highlands"},
-    {"id": "cocoa", "name": "Cocoa", "season": (4, 9), "note": "coming later"},
-    {"id": "vanilla", "name": "Vanilla", "season": (6, 9), "note": "coming later"},
-    {"id": "candlenut", "name": "Candlenut", "season": (3, 8), "note": "coming later"},
-    {"id": "cloves", "name": "Cloves", "season": (7, 10), "note": "coming later"},
-    {"id": "rice", "name": "Rice", "season": (3, 6), "note": "coming later"},
-    {"id": "maize", "name": "Maize", "season": (2, 5), "note": "coming later"},
-    {"id": "soybean", "name": "Soybean", "season": (4, 7), "note": "coming later"},
 ]
 MAX_REPEAT = 12
 
 
 def market_crop(m) -> str:
-    return "soybean" if not m.s.coffee else "coffee"
+    return m.s.crop if any(c["id"] == m.s.crop for c in CROPS) else "coffee"
 
 
 def crops(m) -> list[dict]:
@@ -100,12 +94,31 @@ def grows(m, p: dict, crop: str | None = None) -> bool:
 def lay_out(preset: str, start: str) -> dict:
     """Step times for a preset from a start date (YYYY-MM-DD)."""
     p = PRESETS.get(preset) or PRESETS["week"]
-    d0 = datetime.strptime(start[:10], "%Y-%m-%d")
+    d0 = next_workday(datetime.strptime(start[:10], "%Y-%m-%d"))
     out = {}
     for k, (day, hm) in p["steps"].items():
         h, mi = (int(x) for x in hm.split(":"))
-        out[k] = iso(d0 + timedelta(days=day, hours=h, minutes=mi))
+        out[k] = iso(add_workdays(d0, day) + timedelta(hours=h, minutes=mi))
     return out
+
+
+# Dure is closed on Saturdays and Sundays: no step of a cycle (offers, bids, votes, trucks, pickup) falls there.
+def is_weekend(t: datetime) -> bool:
+    return t.weekday() >= 5
+
+
+def next_workday(d: datetime) -> datetime:
+    while is_weekend(d):
+        d += timedelta(days=1)
+    return d
+
+
+def add_workdays(d: datetime, n: int) -> datetime:
+    """The date n working days after d (preset day offsets count Monday to Friday only)."""
+    d = next_workday(d)
+    for _ in range(n):
+        d = next_workday(d + timedelta(days=1))
+    return d
 
 
 def label_for(times: dict) -> str:
@@ -133,6 +146,9 @@ def check(m, crop: str, times: dict, exclude_id: int | None = None) -> dict:
                 errors.append(f"{name} must come at least {gap} h after {STAGE_NAMES[prev].lower()}"
                               f" (now {max(0, hours):.0f} h).")
         prev = k
+    for k, name, _ in STAGES:
+        if is_weekend(t[k]):
+            errors.append(f"{name} falls on a {t[k]:%A}. Dure is closed at weekends; move it to a weekday.")
     if t["intake_open"] < m.now - timedelta(minutes=1):
         errors.append("Offers would open in the past. Pick a later start, or start now.")
     # clashes: one cycle of a crop at a time, from offers opening to the day after pickup
@@ -175,9 +191,10 @@ def check(m, crop: str, times: dict, exclude_id: int | None = None) -> dict:
         if past:
             avg = sum(p["kg"] for p in past) / len(past)
             days = (t["intake_close"] - t["intake_open"]).total_seconds() / 86400
-            exp = avg * days / 2.5
-            notes.append(f"Recent cycles pooled about {avg:,.0f} kg with 2.5 days of offers; {days:.1f} days suggests "
-                         f"about {exp:,.0f} kg.")
+            # a longer window reaches more farmers, but each farm sells its harvest once: supply grows with the square
+            # root of the window, not in proportion to it
+            exp = avg * (days / 2.5) ** 0.5
+            notes.append(f"Recent cycles pooled about {avg:,.0f} kg in 2.5 days; {days:.0f} days likely bring about {exp:,.0f} kg.")
             if exp < g.min_auction_kg:
                 warnings.append(f"That is under the {g.min_auction_kg:,.0f} kg an auction needs. Keep offers open longer.")
     # weather inside the forecast

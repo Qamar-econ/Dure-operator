@@ -56,6 +56,17 @@ class Guardrails:
     unit_kg: float = 25.0                   # coffee is allocated to buyers in units of this many kg
     newcomer_share: float = 0.2             # share of every standing order kept for farmers new to Dure
     newcomer_sales: int = 3                 # a farmer with fewer sales than this counts as new
+    allocation: str = "turns"               # who sells when there is more coffee than buyers took:
+                                            # "turns" - one share per farmer per turn; in a turn newcomers first, a poor record last,
+                                            #           then the lower minimum first ("any price" = the pool's floor),
+                                            #           then the better record, then a weekly draw
+                                            # "lots"  - (older) whole lots: minimum met, then reputation 70+, then quality risk
+    turn_unit: str = "auto"                 # "turns": "auto" = sold kg / farmers, 25-50 kg in 25 kg steps; "sack" = always 50 kg
+    poor_reputation: float = 60.0           # "turns": a proven farmer below this record sells after everyone else in the turn
+    change_mind_hours: float = 2.0          # an automatic YES (minimum met) can be turned into NO for this long
+    change_mind_penalty: float = 3.0        # record points lost for turning an automatic YES into a NO
+    backfill_rounds: int = 2                # second-chance rounds after farmers say NO (90 minutes each)
+    turn_band: float = 0.0                  # "turns": minimums within this many $ of each other count as equal
     deposit_rate: float = 0.10              # share of awarded value buyers deposit
     stale_price_days: int = 14
     max_sms_per_minute: int = 20
@@ -73,6 +84,7 @@ class AIConfig:
     price_model: bool = True                # reserves also respect the fair-price estimate (dure/pricing.py)
     photo_model: str = ""                   # CLIP int8 ONNX for coffee photo grading, empty = no photo grading
     n_threads: int = 0                      # 0 = let llama.cpp decide
+    phrase_answers: bool = True             # answers to farmers' questions in the Small AI's words, numbers checked (dure/ai/phrase.py)
 
 
 @dataclass
@@ -119,6 +131,7 @@ class Network:
 
 # Crop profiles: what the market trades, where, in which money and language, and how the intake
 # check grades it. A new market starts from one profile; every value can then be edited.
+DEFAULT_PROFILE = "coffee-tl"
 PROFILES = {
     # Timor-Leste parchment coffee (the hackathon build): Tetum and English SMS, photo grading,
     # fine-tuned SMS reader. Grades follow the SCA green coffee defect count per 350 g sample.
@@ -134,33 +147,24 @@ PROFILES = {
         "example_offer": "I have 50 kg of coffee, minimum $2.60",
         "network": {"latitude": -8.84, "longitude": 125.32},
     },
-    # Zambia soybean (Chris Lindinger's suggestion): English SMS, moisture meter and sieve.
-    "soy-zm": {
-        "market_name": "Dure Soy Pilot", "crop": "soybean", "currency": "K", "currency_name": "kwacha",
-        "bag_kg": 50.0, "timezone_label": "CAT", "timezone": "Africa/Lusaka", "languages": ["en"],
-        "measures": {"moisture": "Moisture (%)", "foreign": "Foreign matter (%)", "splits": "Split beans (%)"},
-        "grades": {"moisture": {"A": 12.0, "B": 13.0, "C": 14.0}, "foreign": {"A": 1.0, "B": 2.0, "C": 3.0},
-                   "splits": {"A": 10.0, "B": 20.0, "C": 30.0}},
-        "guardrails": {"min_auction_kg": 5000.0, "haul_cost_per_kg": 0.30, "truck_cap_per_kg": 0.45},
-        "example_offer": "6 bags dry K9 per kg",
-        "network": {"latitude": -16.81, "longitude": 26.98},
-    },
+    # Other crops (e.g. the earlier Zambia soybean pilot in kwacha) are added here as new profiles later. Until then
+    # Dure is coffee in US dollars only; settings saved under a removed profile are moved to coffee-tl at start.
 }
 
 
 @dataclass
 class Settings:
-    profile: str = "soy-zm"
-    market_name: str = "Dure Soy Pilot"
-    crop: str = "soybean"
-    currency: str = "K"                     # Zambian kwacha
-    currency_name: str = "kwacha"
+    profile: str = "coffee-tl"
+    market_name: str = "Dure"
+    crop: str = "coffee"
+    currency: str = "$"                     # US dollars (Timor-Leste's currency)
+    currency_name: str = "US dollars"
     bag_kg: float = 50.0
-    timezone_label: str = "CAT"
-    timezone: str = "Africa/Lusaka"        # schedule runs on this zone, not the laptop's
+    timezone_label: str = "TLT"
+    timezone: str = "Asia/Dili"            # schedule runs on this zone, not the laptop's
     languages: list = field(default_factory=lambda: ["en"])
-    measures: dict = field(default_factory=lambda: dict(PROFILES["soy-zm"]["measures"]))
-    example_offer: str = "6 bags dry K9 per kg"
+    measures: dict = field(default_factory=lambda: dict(PROFILES["coffee-tl"]["measures"]))
+    example_offer: str = "I have 50 kg of coffee, minimum $2.60"
     sell_channel: str = "sell"
     buy_channel: str = "buy"
     schedule: Schedule = field(default_factory=Schedule)
@@ -176,11 +180,18 @@ class Settings:
     # Dure Test Phone (simulation only): {"serial": "...", "token": "..."}; it reaches Dure through `adb reverse`
     testphone: dict = field(default_factory=dict)
 
+    def __post_init__(self):
+        # Settings() is a complete market of its profile (grades, guardrails, network too), not only its currency
+        if self.profile in PROFILES:
+            self._apply(PROFILES[self.profile])
+
     @classmethod
     def for_profile(cls, name: str) -> "Settings":
         """New settings for a crop profile (PROFILES)."""
-        prof = PROFILES[name]
-        s = cls(profile=name)
+        return cls(profile=name)
+
+    def _apply(self, prof: dict) -> None:
+        s = self
         for k, v in prof.items():
             if k == "grades":
                 for g, lim in v.items():
@@ -190,7 +201,6 @@ class Settings:
                     setattr(getattr(s, k), g, val)
             else:
                 setattr(s, k, v if not isinstance(v, (dict, list)) else json.loads(json.dumps(v)))
-        return s
 
     @property
     def coffee(self) -> bool:
@@ -202,11 +212,18 @@ class Settings:
     @classmethod
     def load(cls, path: Path, profile: str = "coffee-tl") -> "Settings":
         """Settings from path; a new market (no file yet) starts from `profile`."""
-        s = cls.for_profile(profile)
+        s = cls.for_profile(profile if profile in PROFILES else DEFAULT_PROFILE)
+        s.migrated_from = ""
         if path.exists():
             raw = json.loads(path.read_text(encoding="utf-8"))
             if raw.get("profile") in PROFILES:
                 s = cls.for_profile(raw["profile"])
+                s.migrated_from = ""
+            else:
+                # a profile Dure no longer ships (the soybean/kwacha pilot): start from coffee in US dollars and keep
+                # only what is not about the crop (phone pairing, security, AI choice, network switch)
+                s.migrated_from = str(raw.get("profile") or "unknown")
+                raw = {k: raw[k] for k in ("phones", "testphone", "security", "ai") if k in raw}
             for section, klass in (("schedule", Schedule), ("grades", Grades),
                                    ("guardrails", Guardrails), ("ai", AIConfig),
                                    ("security", Security), ("billing", Billing), ("network", Network),

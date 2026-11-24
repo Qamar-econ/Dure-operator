@@ -239,7 +239,8 @@ class DB:
                  ("lots", "photo_hash", "TEXT"),               # exact fingerprint: catches one photo reused for many lots
                  ("lots", "photo_probs", "TEXT"),              # the grader's evidence (json): grade probabilities and checks
                  ("messages", "media", "TEXT"),                # a photo a farmer sent: file name in the photos folder
-                 ("approvals", "evidence", "TEXT"),            # what a task rests on (json): rows the operator can open
+                 ("approvals", "evidence", "TEXT"),
+                 ("lots", "carried_from", "TEXT"),             # an unsold lot moved to the next pool (once)            # what a task rests on (json): rows the operator can open
                  ("auctions", "approved_by", "TEXT"),          # who approved the auction plan
                  ("auctions", "approved_at", "TEXT"),
                  ("weeks", "times", "TEXT"),                   # planned cycle: the time of every step (json)

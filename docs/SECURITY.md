@@ -32,7 +32,7 @@ place and what software alone cannot remove.
   127.0.0.1 (network security config) and asks for no SMS, contacts or storage permissions.
 - Network: off by default. When allowed, Dure may contact only the weather service and a
   configured mobile-money host over HTTPS; every other connection is blocked inside the program.
-- Model packs: Ed25519 signature, per-file SHA-256, self-test before use, rollback.
+- Model packs: open format (no signing key); per-file SHA-256 against the manifest, the pack's own SHA-256 published with each release, self-test before use, rollback.
 - Data: SQLite in the user's own profile folder (owner-only permissions where supported);
   encrypted backups (scrypt + AES-256-GCM); CSV exports neutralise spreadsheet formulas.
 - Build: pinned dependencies, `pip-audit` in CI, adb checksum-verified, `diskcache`

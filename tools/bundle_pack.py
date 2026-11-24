@@ -1,8 +1,8 @@
-"""Build step: verify a signed model pack and unpack it into the program's models folder.
+"""Build step: verify a model pack and unpack it into the program's models folder.
 
   python tools/bundle_pack.py dure-models-2026.11.1.durepack dist/Dure/models [--sha256 HEX] [--no-self-test]
 
-The pack's Ed25519 signature and every file's SHA-256 are checked (dure.ai.packs.unpack), then the models are run
+Every file's SHA-256 is checked against the manifest (dure.ai.packs.unpack), then the models are run
 on the pack's own checks. Any failure stops the build, so an installer never ships a model that was not verified.
 """
 import argparse, hashlib, sys

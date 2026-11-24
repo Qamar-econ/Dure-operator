@@ -68,6 +68,17 @@ def _deal_freight(m, auction_id: int) -> float:
     return round(total, 2)
 
 
+def _apportion(total: float, weights: dict) -> dict:
+    """Split an amount in cents by weight so that the parts add up exactly to the rounded total."""
+    w = sum(weights.values()) or 1.0
+    exact = {k: total * v / w * 100 for k, v in weights.items()}
+    cents = {k: int(v + 1e-9) for k, v in exact.items()}
+    short = round(total * 100) - sum(cents.values())
+    for k in sorted(exact, key=lambda k: exact[k] - cents[k], reverse=True)[:max(0, short)]:
+        cents[k] += 1
+    return {k: c / 100 for k, c in cents.items()}
+
+
 def invoices(m, auction_id: int) -> list[dict]:
     """One invoice per buyer for a deal: estimate until the intake check, final after it."""
     db = m.db
@@ -85,6 +96,7 @@ def invoices(m, auction_id: int) -> list[dict]:
     for a in allocs:
         by_book.setdefault(a["book"], []).append(a)
     out = {}
+    parts: dict = {}
     for book, rows in by_book.items():
         book_kg = sum(a["kg"] for a in rows) or 1.0
         book_lots = [l for l in lots if m.book_of(l) == book]
@@ -98,12 +110,32 @@ def invoices(m, auction_id: int) -> list[dict]:
             inv = out.setdefault(a["buyer_id"], {"buyer_id": a["buyer_id"], "buyer": a["name"], "kg": 0.0, "goods": 0.0,
                                                  "final": True, "deposit_paid": bool(a["deposit_received"])})
             inv["kg"] += a["kg"]
-            inv["goods"] += share * (final_val + est_rest) if (final_val or est_rest) else a["kg"] * a["price"]
+            v = share * (final_val + est_rest) if (final_val or est_rest) else a["kg"] * a["price"]
+            inv["goods"] += v
+            parts.setdefault(book, {})[a["buyer_id"]] = parts.get(book, {}).get(a["buyer_id"], 0.0) + v
             inv["final"] = inv["final"] and all_checked and bool(final_val)
+    # round each buyer's goods to the cent so that together they are exactly the deal's goods value (largest
+    # remainder): rounded one by one they could fall a cent short of what the farmers are paid out of escrow
+    # Done per product, so a product that is final keeps its cents when another product's estimate still moves.
+    if out:
+        total_c = {bid: 0 for bid in out}
+        for book, exact in parts.items():
+            target = round(sum(exact.values()) * 100)
+            cents = {bid: int(v * 100 + 1e-9) for bid, v in exact.items()}
+            short = target - sum(cents.values())
+            for bid in sorted(exact, key=lambda k: (exact[k] * 100 - cents[k], -k), reverse=True)[:max(0, short)]:
+                cents[bid] += 1
+            for bid, c in cents.items():
+                total_c[bid] += c
+        for bid, inv in out.items():
+            inv["goods_exact"] = total_c[bid] / 100
+        fr = _apportion(freight, {bid: inv["kg"] for bid, inv in out.items()})
+        for bid, inv in out.items():
+            inv["freight_exact"] = fr[bid]
     res = []
     for bid, inv in out.items():
-        inv["goods"] = round(inv["goods"], 2)
-        inv["freight"] = round(freight * inv["kg"] / total_kg, 2)
+        inv["goods"] = inv.pop("goods_exact", round(inv["goods"], 2))
+        inv["freight"] = inv.pop("freight_exact", round(freight * inv["kg"] / total_kg, 2))
         inv["fee"] = round(inv["goods"] * b.service_fee_rate, 2)
         inv["total"] = round(inv["goods"] + inv["freight"] + inv["fee"], 2)
         inv["deposit"] = round(inv["goods"] * m.s.guardrails.deposit_rate, 2)
@@ -176,7 +208,10 @@ def take_fees(m, auction_id: int, by_user: str = "") -> None:
         # the fee comes out of what the buyer actually paid in, once the invoice is final and paid
         if inv["final"] and inv["received"] >= inv["total"] - 0.01 and not m.db.val("SELECT 1 FROM ledger WHERE kind='fee' AND auction_id=? AND ref=?",
                                          (auction_id, f"buyer:{inv['buyer_id']}")):
-            post(m, "dure:fees", "escrow", inv["fee"], "fee", auction_id, f"buyer:{inv['buyer_id']}", by_user)
+            # a cent the buyer is short (the final invoice moved by rounding after the prepayment) comes out of
+            # Dure's fee, never out of the farmers' money
+            fee = round(inv["fee"] - max(0.0, inv["total"] - inv["received"]), 2)
+            post(m, "dure:fees", "escrow", fee, "fee", auction_id, f"buyer:{inv['buyer_id']}", by_user)
 
 
 def forfeit_deposit(m, auction_id: int, buyer_id: int, dropped_farmers: list[int]) -> float:
@@ -226,3 +261,52 @@ def economics(m) -> dict:
                       "sms": sms, "sms_cost": round(sms * b.sms_cost, 2), "farmer_income": round(goods, 2),
                       "net": round(max(fees, due) + subs - sms * b.sms_cost, 2)})
     return {"weeks": weeks, "fee_rate": b.service_fee_rate, "monthly_fee": b.buyer_monthly_fee, "sms_cost": b.sms_cost}
+
+
+def live(m, weeks: int = 4) -> dict:
+    """What the operator needs to act on in money right now, and whose money escrow is holding.
+
+    Escrow belongs to someone: farmers whose lots are checked but not yet paid, drivers whose trucks delivered,
+    buyers who paid more than their final invoice (refund due), and Dure's fee not yet taken. Whatever is left is
+    money for coffee not yet checked (buyers' prepayments). Buyers who still owe are listed with what they owe."""
+    db = m.db
+    aus = db.q("SELECT a.id, w.label wk FROM auctions a JOIN weeks w ON w.id=a.week_id ORDER BY a.id DESC LIMIT ?", (weeks * 2,))
+    deals, todo = [], []
+    tot = {"farmers": 0.0, "drivers": 0.0, "refunds": 0.0, "fees": 0.0, "held": 0.0, "buyers_owe": 0.0}
+    for a in aus:
+        aid, label = a["id"], f"{a['wk']}-{a['id']}"
+        held = escrow(m, aid)
+        inv = invoices(m, aid)
+        if not inv and abs(held) < 0.01:
+            continue
+        rows = db.q("SELECT kind, SUM(amount) amt FROM ledger WHERE auction_id=? GROUP BY kind", (aid,))
+        got = {r["kind"]: r["amt"] for r in rows}
+        far = db.q("SELECT s.amount, s.status FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE l.auction_id=? AND s.status NOT IN ('paid','disputed')", (aid,))
+        owed_f = round(sum(x["amount"] for x in far), 2)
+        codes = {r["code"] for r in db.q("SELECT code FROM lots WHERE auction_id=?", (aid,))}
+        from .web.views import _jobs_for
+        owed_d = round(sum(j["price"] or 0 for j in _jobs_for(db, codes) if j["status"] == "delivered"
+                           and not db.val("SELECT 1 FROM ledger WHERE kind='payout_driver' AND ref=?", (j["code"],))), 2)
+        refunds = round(sum(-i["balance"] for i in inv if i["balance"] < -0.01 and i["final"]), 2)
+        owe = [(i["buyer"], round(i["balance"], 2)) for i in inv if i["balance"] > 0.01]
+        fees_due = round(max(0.0, sum(i["fee"] for i in inv) - (got.get("fee") or 0)), 2)
+        d = {"id": aid, "label": label, "invoiced": round(sum(i["total"] for i in inv), 2), "received": round(got.get("prepay") or 0, 2),
+             "paid_farmers": round(got.get("payout_farmer") or 0, 2), "paid_drivers": round(got.get("payout_driver") or 0, 2),
+             "held": held, "owed_farmers": owed_f, "farmers_waiting": len(far), "owed_drivers": owed_d, "refunds_due": refunds,
+             "fees_due": fees_due, "buyers_owe": round(sum(x[1] for x in owe), 2)}
+        deals.append(d)
+        for k, v in (("farmers", owed_f), ("drivers", owed_d), ("refunds", refunds), ("fees", fees_due), ("held", held), ("buyers_owe", d["buyers_owe"])):
+            tot[k] += v
+        if owed_f > 0.01:
+            todo.append({"kind": "farmers", "deal": aid, "label": label, "amount": owed_f, "text": f"Pay {len(far)} farmer{'s' if len(far) != 1 else ''}"})
+        if owed_d > 0.01:
+            todo.append({"kind": "drivers", "deal": aid, "label": label, "amount": owed_d, "text": "Pay the driver"})
+        for name, bal in owe:
+            todo.append({"kind": "buyer_owes", "deal": aid, "label": label, "amount": bal, "text": f"{name} still owes"})
+        for i in inv:
+            if i["balance"] < -0.01 and i["final"]:
+                todo.append({"kind": "refund", "deal": aid, "label": label, "amount": round(-i["balance"], 2), "text": f"Refund {i['buyer']}"})
+    tot = {k: round(v, 2) for k, v in tot.items()}
+    # what escrow holds that is nobody's yet: prepayments for coffee still to be checked
+    tot["prepaid"] = round(max(0.0, tot["held"] - tot["farmers"] - tot["drivers"] - tot["refunds"] - tot["fees"]), 2)
+    return {"deals": deals, "todo": todo, "totals": tot}

@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import re
 from datetime import timedelta
 from pathlib import Path
@@ -20,7 +21,7 @@ from ..security import csv_safe, encrypt_file, hash_secret, new_token, token_has
 STATIC = Path(__file__).parent / "static"
 COOKIE = "dure_session"
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
-       "font-src 'self'; frame-src https://embed.windy.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+       "font-src 'self'; frame-src 'self' https://embed.windy.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 NAME_RE = r"^[\w .,'()\-]{1,60}$"
 REAUTH_MIN = 5          # sensitive functions need the password confirmed within this many minutes
 
@@ -158,6 +159,11 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
     db, m, op = rt.db, rt.market, rt.operator
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     allowed_origins = {f"http://{h}" for h in allowed_hosts}
+    # Testing in GitHub Codespaces: the forwarded address is this codespace's own, and only its owner can open it.
+    if os.environ.get("CODESPACE_NAME") and os.environ.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN"):
+        allowed_origins.add(f"https://{os.environ['CODESPACE_NAME']}-{port}.{os.environ['GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN']}")
+        # The Codespaces proxy rewrites the browser's Origin to its own local address on the way in.
+        allowed_origins |= {f"https://localhost:{port}", f"https://127.0.0.1:{port}"}
 
     # -------------------------------------------------------------- middleware
     @app.middleware("http")
@@ -175,9 +181,11 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
         if int(request.headers.get("content-length") or 0) > limit:
             return PlainTextResponse("request too large", status_code=413)
         resp = await call_next(request)
-        resp.headers["Content-Security-Policy"] = CSP
+        # the cycle brief PDF is the one thing shown inside Dure's own page (Data > Brief); nothing may frame anything else
+        framed = request.url.path.startswith("/api/briefs/") and request.url.path.endswith("/pdf") and request.query_params.get("inline") == "1"
+        resp.headers["Content-Security-Policy"] = CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'") if framed else CSP
         resp.headers["X-Content-Type-Options"] = "nosniff"
-        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["X-Frame-Options"] = "SAMEORIGIN" if framed else "DENY"
         resp.headers["Referrer-Policy"] = "no-referrer"
         resp.headers["Cross-Origin-Opener-Policy"] = "same-origin"
         resp.headers["Cross-Origin-Resource-Policy"] = "same-origin"
@@ -433,6 +441,16 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
     @app.get("/api/prices")
     def prices(s=Depends(session)):
         return db.q("SELECT * FROM market_prices ORDER BY date DESC, id DESC LIMIT 50")
+
+    @app.get("/api/integrity")
+    def integrity(s=Depends(session)):
+        """Read-only end-to-end check of the market's records (dure/integrity.py)."""
+        from ..integrity import check
+        with rt.lock:
+            problems = check(rt.market)
+        return {"problems": problems, "lots": db.val("SELECT COUNT(*) FROM lots"),
+                "settlements": db.val("SELECT COUNT(*) FROM settlements"),
+                "ledger": db.val("SELECT COUNT(*) FROM ledger")}
 
     @app.get("/api/audit")
     def audit_log(s=Depends(session)):

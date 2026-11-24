@@ -58,7 +58,7 @@ as a person from their page in the dashboard (**Reply as … (test)**).
 from pathlib import Path
 from dure.config import Settings
 from dure.sim import Simulator
-coffee = Settings.load(Path("scratch/settings.json"), "coffee-tl")   # Settings() alone is the soybean profile
+coffee = Settings.load(Path("scratch/settings.json"), "coffee-tl")   # same as Settings(): coffee in US dollars
 s = Simulator(seed=7, settings=coffee)   # in memory; the app adds history_weeks=5, plan_first=True
 s.run_week()                              # operator=True: a simulated operator approves tasks
 ```

@@ -3,6 +3,43 @@
 Release pages carry the operator-facing notes (`packaging/RELEASE_NOTES.md`). This file keeps the
 history for developers.
 
+## v3.2.1 (2026-11-25)
+
+Small AI v5.1
+- New Small AI model, `dure-reader-v51-3b-q4_k_m.gguf` (Llama 3.2 3B, Q4_K_M), shipped as pack `dure-small-ai-2026.11.3`.
+  It is trained on the v5 reading and phrasing rows plus 2,400 reading rows rewritten in farmers' own
+  words by a teacher model (numbers and labels kept and checked by rules). Scores are in
+  [docs/AI.md](docs/AI.md#how-they-were-measured).
+- The app prefers v5.1, then v4, then the released instruct model. The prompt gets one start token,
+  as in training; fine-tuned models of any version use the short prompt.
+- The Small AI words every answer (checked by Dure before it is sent), and reads questions that belong
+  to the Dure officer and minimum-price changes.
+
+Model packs
+- Packs carry no signature and need no key: a zip with a manifest, the model files and SHA-256s.
+  Dure checks every fingerprint and the pack's self-test before switching. Anyone can download a pack,
+  read it and build their own (`tools/make_pack.py`); the release page lists each pack's SHA-256.
+  Older signed packs still install (the signature is ignored).
+
+Dashboard
+- Inbox panel: Alerts and Live messages open from the bell (or key `i`) on every page, float or
+  snap to the left or right edge, resize, and remember where they were. Alerts have an icon per kind.
+- Any tab can be dragged out (or right-click, Open in new window) into its own window for a second
+  monitor. The tab leaves the dashboard and comes back when its window closes; time and speed
+  controls stay in the main dashboard.
+- Overview: pool against demand as one square per sack, taller Alerts, in-place refresh without
+  scroll jumps, speeds 120 to 1440.
+- Deals: plan review as one flow (grades into auction products, sliders move coffee between pools,
+  fixed buyers can be adjusted), sortable Bids and Intake tables, Pool tab on the Overview squares.
+- Price: each grade as a chart with Dure's forecast band and the price paid. Cycle brief: one A4 page
+  per finished cycle (PDF).
+
+Market and SMS
+- Weekends are closed: plans skip Saturday and Sunday, weekend SMS wait and are answered Monday 06:00.
+- Last call is a top-up at each bidder's own sealed bid (higher first, bidders only).
+- Clock times and "at 9" are no longer read as weights; pickup days are said as days.
+- A driver with an older job waiting on its delivery text no longer skips the new pickup (simulation).
+
 ## v3.2.0 (2026-11-16)
 
 Simulation and time

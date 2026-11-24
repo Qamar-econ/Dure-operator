@@ -3,7 +3,7 @@
 The prototype leaves out some things on purpose, so development stays fast. Each is written down
 here with the method to use when it is picked up.
 
-## Release integrity: checksums and signing
+## Release integrity: checksums and code signing
 
 **Status: deferred for the prototype.** The build already writes `SHA256SUMS.txt` next to each
 release, but nothing asks the user to check it, the installer is not code-signed and the phone apps
@@ -15,22 +15,15 @@ pilot or any real operation.
    operator's paper logbook). The operator checks the installer before installing:
    `Get-FileHash Dure-Setup-<v>.exe -Algorithm SHA256` in PowerShell, compared with the list.
    Add the check to the operator manual's installation chapter.
-2. **Signed checksums.** Sign `SHA256SUMS.txt` with a release key kept offline (minisign or
-   `ssh-keygen -Y sign`, Ed25519), publish the public key in this repository and on the project page,
-   and attach `SHA256SUMS.txt.sig` to each release. CI never holds this key: the maintainer signs
-   the list on their own machine after the build and uploads the signature.
-3. **Windows code signing.** Buy an OV or EV code-signing certificate (or use Azure Trusted
+2. **Windows code signing.** Buy an OV or EV code-signing certificate (or use Azure Trusted
    Signing). Sign `Dure.exe` and `Dure-Setup-*.exe` with `signtool sign /fd SHA256 /tr <timestamp
    server> /td SHA256` in `build-windows.yml`, using the certificate from a repository secret or a
    cloud HSM. This removes the "unknown publisher" warning.
-4. **Android signing.** Create the release keystore once (`keytool -genkeypair -alg RSA -keysize 4096
+3. **Android signing.** Create the release keystore once (`keytool -genkeypair -alg RSA -keysize 4096
    -validity 10000`), keep two offline copies, and set the repository secrets `DURE_KEYSTORE_B64`
    (base64 of the keystore) and `DURE_KEYSTORE_PASS`. `build-android.yml` then signs both APKs with
    it, so updates install over the previous version. Losing the key means users must uninstall
    before every update.
-5. **Inside Dure.** The model packs are already Ed25519-signed and verified before use
-   ([AI.md](AI.md#model-packs)); the same public-key check can verify an update before Dure
-   offers to install it.
 
 ## Intake checker app
 
@@ -55,6 +48,7 @@ re-test of the sealed sample.
 
 ## Later
 
-- Other crops (cocoa, vanilla, candlenut, cloves, rice, maize, soybean are shown as "coming later"
-  on the Plan tab).
+- Other crops. Dure runs coffee in US dollars only; a crop is added as a profile in `dure/config.py`
+  (`PROFILES`) and in `dure/planning.py` (`CROPS`). The earlier Zambian soybean pilot is kept only as a
+  git history (removed in 3.2.1).
 - An operator brain with more authority, one action type at a time, after shadow-mode scoring.

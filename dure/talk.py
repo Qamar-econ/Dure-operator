@@ -39,7 +39,8 @@ def when(m, t: datetime) -> str:
     """'today 18:00', 'tomorrow 08:00', 'Thursday 12:00'."""
     d = (t.date() - m.now.date()).days
     day = "today" if d == 0 else "tomorrow" if d == 1 else "yesterday" if d == -1 else DAYS[t.weekday()]
-    return f"{day} {t:%H:%M}"
+    # a day with no hour (the pickup day is a date): say the day only, never "today 00:00"
+    return day if (t.hour, t.minute) == (0, 0) else f"{day} {t:%H:%M}"
 
 
 def pick(seed: str, options: list[str]) -> str:
@@ -322,14 +323,14 @@ class Talk:
         rd = self.rain_days()
         if rd:
             why.append(f"rain is likely {', '.join(rd[:2])}, which can slow trucks")
-        parts.append("Behind it: " + "; ".join(why) + ".")
+        parts.append("Why: " + why[-1 if rd else 0] + ".")
         if "who" in low and ("set" in low or "decide" in low):
             parts.append("Dure doesn't set the price: buyers bid in the auction and the best bids win. "
                          "Dure's estimate is a guide for you and for the opening price.")
         elif any(w in low for w in ("neighbour", "neighbor", "middleman", "trader", "town", "gleno", "dili")):
             parts.append("Prices differ by grade and by week; the grade is checked by hand at pickup. "
                          "A trader's cash price may not include the grade premium Dure's buyers pay for A.")
-        return " ".join(parts)
+        return "\n\n".join(parts)
 
     def a_forecast(self, p, text, seed):
         hist = [r for r in self._recent_results() if r["grade"] in GRADES or r["grade"] == "mixed"][-6:]
@@ -344,10 +345,9 @@ class Talk:
             out.append(f"This week grade {g} looks like {money(e['low'])}-{money(e['high'])}/kg.")
         rd = self.rain_days()
         if rd:
-            out.append(f"Rain is likely {', '.join(rd[:2])}: beans stored wet can lose a grade (A to B is about 11% less), "
-                       f"which matters more than small price moves.")
-        out.append("Your call.")
-        return " ".join(out)
+            out.append("Rain is coming: wet beans can drop a grade (A to B is about 11% less). That matters more than small price moves.")
+        out.append("It's your call.")
+        return "\n\n".join(out)
 
     def a_sell_or_wait(self, p, text, seed):
         g = self.grade_of(p)
@@ -370,26 +370,26 @@ class Talk:
                 con.append(f"this week's estimate is below your recent average of {money(avg)}")
         rd = self.rain_days()
         if rd:
-            pro.append(f"rain is likely {', '.join(rd[:2])}; beans kept in wet weather risk mould and a lower grade")
+            pro.append(f"rain is coming, and wet beans can lose a grade")
         else:
-            con.append("the weather looks dry, so well-dried beans keep safely for a while")
+            con.append("the weather is dry, so well-dried beans keep fine")
         ask = self._my_ask(p)
         if e and ask and ask > e["high"]:
             con.append(f"your minimum {money(ask)} is above this week's likely range, so it may not sell anyway")
         sc = len(pro) - len(con)
-        lean = ("On this week's numbers, selling now looks a little stronger than waiting." if sc > 0 else
-                "On this week's numbers, waiting a week is reasonable." if sc < 0 else
-                "It's close; neither choice is clearly better.")
+        lean = ("This week, selling now looks a little better." if sc > 0 else
+                "This week, waiting is reasonable." if sc < 0 else
+                "It's close: neither choice is clearly better.")
         t = self.schedule()
         ph = self.m.week()["phase"]
-        cost = (f"If you wait, you miss this week's pool (offers close {when(self.m, t['intake_close'])}); the next one opens Monday."
-                if ph in ("pre", "intake") else "This week's pool has closed; any offer now goes into next week's auction.")
+        cost = (f"Offers close {when(self.m, t['intake_close'])}. Miss it and the next pool opens Monday."
+                if ph in ("pre", "intake") else "This week's pool has closed. A new offer goes into next week's auction.")
         body = []
         if pro:
-            body.append("For selling now: " + "; ".join(pro) + ".")
+            body.append("Sell now: " + pro[0] + ".")
         if con:
-            body.append("For waiting: " + "; ".join(con) + ".")
-        return " ".join([lean] + body + [cost, "Your call."])
+            body.append("Wait: " + con[0] + ".")
+        return "\n\n".join([lean, "\n".join(body), cost + "\nIt's your call."] if body else [lean, cost + "\nIt's your call."])
 
     def a_buyers(self, p, text, seed):
         b = self.buyers_this_week()
@@ -418,24 +418,24 @@ class Talk:
         days = w["days"][:4]
         lines = []
         if now.get("text"):
-            lines.append(f"Now: {now['text']}" + (f", {now['temp']:.0f} degrees" if now.get("temp") is not None else "") + ".")
+            lines.append(f"Now: {now['text']}" + (f", {now['temp']:.0f}C" if now.get("temp") is not None else "") + ".")
         fc = []
         for i, d in enumerate(days[:3]):
             dt = datetime.strptime(d["date"], "%Y-%m-%d")
             nm = "Today" if i == 0 else "Tomorrow" if i == 1 else DAYS[dt.weekday()]
             fc.append(f"{nm} {'rain likely' if d['rain_prob'] >= 60 else 'some rain possible' if d['rain_prob'] >= 35 else 'mostly dry'}"
                       + (f" ({d['rain_mm']:.0f} mm)" if d.get("rain_mm", 0) >= 3 else ""))
-        lines.append("; ".join(fc) + ".")
+        lines += [x[0].upper() + x[1:] for x in fc]
         rd = self.rain_days()
         low = text.lower()
         if any(x in low for x in ("road", "truck", "bridge", "drive", "landslide")):
             lines.append("I don't get road reports; the driver texts me if a road is blocked, and I'll tell you if pickup moves."
                          if not rd else "Heavy rain can slow the trucks; if pickup has to move I'll text you.")
         if rd:
-            lines.append("Keep drying beans under cover and don't bag them damp.")
+            lines.append("\nKeep drying beans under cover. Don't bag them damp.")
         elif any(x in low for x in ("dry", "drying", "sun")):
-            lines.append("Good days for drying: spread the beans thin and turn them often.")
-        return " ".join(lines) + f" (Forecast: {w.get('source', 'weather service')}.)"
+            lines.append("\nGood days for drying: spread the beans thin and turn them often.")
+        return "\n".join(lines)
 
     def a_quality(self, p, text, seed):
         low = text.lower()
@@ -509,12 +509,13 @@ class Talk:
 
     def a_how_it_works(self, p, text, seed):
         t = self.schedule()
-        return ("Dure sells your coffee together with your neighbours' so buyers compete for it. "
-                "1) Tell me how much you have, e.g. '60 kg' (a photo helps). "
-                f"2) Offers close {when(self.m, t['intake_close'])}; buyers bid after that. "
-                "3) I text you the price: every farmer with the same grade gets the same price per kg. "
-                "Reply YES to sell or NO to keep it. "
-                "4) A truck collects it; you're paid after the check. Farmers pay no fee.")
+        return ("Dure sells your coffee together with your neighbours', so buyers compete for it.\n\n"
+                "1. Tell me how much you have, e.g. '60 kg'.\n"
+                f"2. Offers close {when(self.m, t['intake_close'])}. Then buyers bid.\n"
+                "3. I text you the price. Same grade, same price. Reply YES to sell or NO to keep it.\n"
+                "If buyers take less than the pool, everyone sells one sack in turn.\n"
+                "4. A truck collects it. You're paid after the check.\n\n"
+                "Farmers pay no fee.")
 
     def a_fees(self, p, text, seed):
         return ("Farmers pay nothing to use Dure, not even the truck. Buyers pay Dure a small service fee and the transport. "
@@ -542,23 +543,17 @@ class Talk:
         e = (self.prices().get("grades") or {}).get(g)
         if not e:
             return ""
-        bits = [f"with the offers and buyers' answers so far, grade {g} looks like {money(e['low'])}-{money(e['high'])}/kg"]
-        ps = self.past(p, 6)
-        if len(ps) == 1:
-            bits.append(f"your last sale got {money(ps[0]['price'])}")
-        elif ps:
-            bits.append(f"your last {len(ps)} sales averaged {money(sum(x['price'] for x in ps) / len(ps))}")
+        lines = [f"Grade {g} this week: about {money(e['low'])}-{money(e['high'])}/kg."]
         ask = offer.get("price")
         if ask:
-            bits.append("your minimum is below that range, so it would very likely sell" if ask < e["low"] else
-                        "your minimum is inside that range, so it would likely sell" if ask <= e["high"] else
-                        "your minimum is above that range, so it may not sell this week")
+            lines.append(f"Your minimum {money(ask)} is " + ("below that, so it should sell." if ask < e["low"] else
+                         "inside that, so it will likely sell." if ask <= e["high"] else
+                         "above that, so it may not sell this week."))
         else:
-            bits.append(f"a minimum around {money(e['low'])} would likely sell")
-        rd = self.rain_days()
-        if rd:
-            bits.append(f"rain is likely {', '.join(rd[:2])}: keep the sacks dry")
-        return "Dure's suggestion: " + " ".join(b[0].upper() + b[1:] + "." for b in bits)
+            lines.append(f"A minimum around {money(e['low'])} would likely sell.")
+        if self.rain_days():
+            lines.append("Rain is coming: keep the sacks dry.")
+        return "\n".join(lines)
 
     def complaint_ack(self, p, topic: str | None) -> str:
         what = {"payment": "your payment", "grade": "your grade", "pickup": "the pickup", "price": "the price",
@@ -567,12 +562,8 @@ class Talk:
                 "You don't need to send it again.")
 
     def off_topic(self, p, text, seed) -> str:
-        return pick(seed, [
-            "Sorry, I can only help with selling your coffee through Dure: prices, your offer, pickup, payment, "
-            "weather for drying and coffee care.",
-            "That's outside what I can help with. I can answer about coffee prices, your offer, buyers, pickup, payment, "
-            "the weather and caring for your beans.",
-        ])
+        return ("Sorry, I can only help with selling your coffee through Dure.\n\n"
+                "Reply HELP to see what I can do.")
 
     def greeting(self, p, text, seed) -> str:
         first = (p.get("name") or "").split(" ")[0]

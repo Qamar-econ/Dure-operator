@@ -11,6 +11,7 @@ Accounts are shared: the live database holds them and the simulation gets a copy
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from datetime import datetime, timedelta
@@ -28,6 +29,9 @@ class Hub:
         self.port = port
         self.hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
         self.origins = {f"http://{h}" for h in self.hosts}
+        # Testing in GitHub Codespaces: the proxy rewrites Origin to its own local https address.
+        if os.environ.get("CODESPACE_NAME"):
+            self.origins |= {f"https://localhost:{port}", f"https://127.0.0.1:{port}"}
         self.apps = {"live": live_app, "sim": None}
         self.rts = {"live": live_rt, "sim": None}
         self.sim = None
@@ -55,6 +59,10 @@ class Hub:
         def run():
             try:
                 sim = self._make_sim(report)
+                if getattr(sim.rt.market, "small_ai", None) is None:
+                    # a model pack installed while the simulation was being prepared (it takes minutes) is picked up here
+                    from .app import load_small_ai
+                    sim.rt.market.small_ai = load_small_ai(sim.rt.settings)
                 app = self._make_sim_app(sim)
                 app.state.hub = self
                 self.sim, self.rts["sim"], self.apps["sim"] = sim, sim.rt, app
@@ -97,7 +105,10 @@ class Hub:
                  (th, u["id"], s["csrf"], s["expires_at"]))
         return True
 
-    def switch(self, to: str, token: str | None, csrf: str | None) -> dict:
+    def switch(self, to: str, token: str | None, csrf: str | None, after_signin: bool = False) -> dict:
+        """Choose the market on screen. The live market and the simulation are separate sessions: moving between them
+        signs the operator out and goes back to the sign-in screen, so practice actions never reach the live market by
+        mistake. The one exception is the hop straight after signing in (the sign-in screen said where to go)."""
         if to not in ("live", "sim"):
             return {"error": "unknown mode"}
         if to == self.mode:
@@ -107,21 +118,27 @@ class Hub:
             self.want = "sim"
             self.warm()
             return {"mode": self.mode, "preparing": self.progress}
+        signed_out = False
         if token:
             src = self.rts[self.mode]
-            s = src.db.one("SELECT csrf FROM sessions WHERE token_hash=?", (token_hash(token),))
+            s = src.db.one("SELECT csrf, reauth_until FROM sessions WHERE token_hash=?", (token_hash(token),))
             import hmac
             if s and (not csrf or not hmac.compare_digest(csrf, s["csrf"])):
                 return {"error": "bad CSRF token"}
             if s:
-                self.carry_session(token, to)
+                just_signed_in = after_signin and s.get("reauth_until") and parse(s["reauth_until"]) > datetime.now()
+                if just_signed_in:
+                    self.carry_session(token, to)
+                else:
+                    src.db.x("DELETE FROM sessions WHERE token_hash=?", (token_hash(token),))
+                    signed_out = True
         self.mode = self.want = to
         if self.mode_file:
             try:
                 self.mode_file.write_text(to)
             except OSError:
                 pass
-        return {"mode": self.mode}
+        return {"mode": self.mode, "signed_out": signed_out}
 
     def status(self) -> dict:
         return {"mode": self.mode, "want": self.want, "sim": dict(self.progress, started=None)}
@@ -151,16 +168,17 @@ class Hub:
                     if not msg.get("more_body"):
                         break
                 try:
-                    want = json.loads(body or b"{}").get("mode")
-                except ValueError:
-                    want = None
+                    req = json.loads(body or b"{}")
+                    want, after = req.get("mode"), bool(req.get("after_signin"))
+                except (ValueError, AttributeError):
+                    want, after = None, False
                 want = {"demo": "sim", "simulation": "sim"}.get(want, want)
                 tok = None
                 for part in headers.get("cookie", "").split(";"):
                     k, _, v = part.strip().partition("=")
                     if k == "dure_session" and len(v) <= 100:
                         tok = v
-                res = self.switch(want, tok, headers.get("x-csrf"))
+                res = self.switch(want, tok, headers.get("x-csrf"), after)
                 return await self._json(send, res, 400 if "error" in res else 200)
         app = self.apps.get(self.mode)
         if app is None:                                  # simulation still being prepared

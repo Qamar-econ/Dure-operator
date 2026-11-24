@@ -26,8 +26,8 @@ season, registered farmers and buyers, rain, Sunday pickups.
 - A farmer texts an offer in plain words ("coffee 50 kg A, minimum 2.80"). Dure reads it back and
   saves it after YES. A photo is asked for, with one reminder; the photo grader gives a first-look
   grade. The intake check at pickup decides the pay.
-- Coffee that went to auction and did not sell is **not** carried over. It is the farmer's again;
-  to have buyers bid on it, the farmer offers it again in a later pool. (Offers made before a cycle
+- Coffee that went to auction and did not sell is the farmer's again. With one SMS (NEXT) it moves
+  to the next pool, once (see below). (Offers made before a cycle
   opens, or in a postponed cycle, were never auctioned and do join the next pool.)
 
 ## Products and the auction
@@ -36,26 +36,57 @@ season, registered farmers and buyers, rain, Sunday pickups.
   200 kg (`min_book_kg`) goes into one mixed lot instead.
 - **Fixed orders.** A buyer with reputation 70+ can take the same grade every cycle at the fair
   price plus a premium (0–15%). The operator approves each one. Farmers with reputation 70+ fill
-  them first; 20% is kept for farmers new to Dure (fewer than 3 sales, no strikes).
+  them first, by the sack (a lot bigger than what is left sells the sacks that fit); 20% is kept for farmers new to Dure (fewer than 3 sales, no strikes).
 - **Sealed bids, pay as bid.** Buyers bid in 25 kg units. Coffee goes to the highest prices first;
   in the first pass no buyer takes more than half a pool (when two or more bid), then the rest goes
   back to capped buyers. Each buyer pays their own bid.
-- **Last call.** Whatever is left is offered at one fixed price (the higher of the average winning
-  bid, the start price and the reserve), first come, first served (`take 100 B`).
+- **Last call (top-up at your own bid).** If coffee is left after the sealed bids, the buyers who bid
+  for that product may buy more of it at their own sealed bid (`take 100 B`), until the results; the
+  higher bids are served first. No new price is set, so waiting never beats bidding, and buyers who
+  did not bid cannot take part. What is still left goes back to the farmers (they can move it to the
+  next pool with NEXT). Top-up kilograms come at the end of the line and count in the pool price.
 - **Pool price.** Every farmer in a pool gets the kg-weighted average: same grade, same pay.
 
-## Which lots sell when buyers take less than the pool
+## Which coffee sells when buyers take less than the pool (turns)
 
-Lots are filled in this order until the sold kilograms (plus the buyers' 10% tolerance) are used:
+Every sack (50 kg) of every farmer whose minimum the pool price meets stands in one line, and the
+line is filled until the sold kilograms (plus the buyers' 10% tolerance) are used:
 
-1. lots whose minimum the pool price meets, then lots with no minimum, then the rest;
-2. within each, farmers with reputation 70+ first;
-3. then the lots most at risk of losing quality; then by lot number.
+1. **turn** - everyone's first share comes before anyone's second, so a small farmer with one or two
+   sacks sells before a large farmer's later sacks. A share is the day's sold kg divided by the farmers
+   who can sell, in 25 kg steps between 25 kg and one 50 kg sack (`turn_unit = "auto"`): on a small
+   day more farmers sell something instead of a few selling whole sacks;
+2. **record** - within a turn, farmers new to Dure (fewer than 3 sales, `newcomer_sales`, and no strikes) go
+   first, because their record does not say much yet; after that a farmer with a poor record (below 60,
+   `poor_reputation`) goes last;
+3. **minimum** - then the lower minimum first; "any price" counts as the pool's floor price;
+4. **record again** - then the better record, then a weekly draw.
 
-Sacks are not split, so a large lot can stay unsold while a smaller one behind it fits. Each unsold
-lot records why (`lots.unsold_reason`): no bids for that grade, the pool filled first, or too
-little left for the lot. The farmer's SMS says why, and the dashboard shows it next to the lot.
-When farmers say NO, the kilograms are offered again to unsold lots in the same auction (backfill).
+A lot that is only partly reached is split: the sacks reached are sold, the rest becomes its own
+unsold lot and the farmer gets one SMS saying how much sold. Each unsold lot records why
+(`lots.unsold_reason`); the farmer's SMS and the dashboard show it.
+
+**Second chance.** When farmers say NO, the freed kilograms go to the unsold coffee in the same order
+(minimum met first, then the lower minimum, then the better record); a lot bigger than the gap sells
+the part that fits, in 25 kg steps. Up to two rounds of 90 minutes; a farmer who lets an offer pass is
+not asked again.
+
+**Changing your mind.** A price that meets the farmer's minimum is a YES without another text. It
+can be turned into NO for two hours (`change_mind_hours`), at a small cost to the farmer's record
+(-3, `change_mind_penalty`): otherwise a low minimum would buy an early place in the line for free.
+The sale SMS says so before, and the NO is answered with what it cost. After two hours the buyer is
+counting on the coffee, and the farmer is pointed to the Dure officer if something is really wrong.
+
+**Next pool.** Unsold coffee can move to the next pool with one SMS (NEXT), once, with the same kg,
+minimum and grade. There it stands one turn ahead, because it already waited a cycle. The intake check
+at pickup confirms the grade.
+
+**Buyers who do not compete.** When three or more buyers bid and nearly all sealed bids sit on the
+opening price, the product waits for a person (accept, or keep the coffee for the next auction).
+`python tools/stress_cartel.py` runs this case. **A day before offers close**, a farmer whose minimum is above the week's likely
+range gets one SMS saying so; they can lower it or keep it.
+
+The older whole-lot rule (`allocation = "lots"`) can still be chosen in the settings.
 
 ## Votes, pickup and money
 
@@ -84,3 +115,12 @@ rose or held, or the farmer is comparing another grade, Dure answers with the nu
 fell, Dure says by how much and what happened in that auction (pool size, kilograms sold, number of
 bidders), and the complaint also goes to the operator as a call-back task. Dure never changes a
 price in reply to an SMS.
+
+## Weekends
+
+Dure is closed on Saturdays and Sundays. A planned cycle never puts a step (offers, bids, votes, truck,
+pickup) on a weekend: preset day offsets count working days, and Dure Mind's plan check refuses a weekend step.
+Late trucks collect on the next working day and payments fall on the working day after pickup. An SMS at the
+weekend gets one reply ("Dure is closed on Saturdays and Sundays... Monday from 06:00"). Farmers' messages are
+kept and answered on Monday from 06:00, oldest first; buyers and drivers are asked to send again on Monday,
+because their PIN is never stored.

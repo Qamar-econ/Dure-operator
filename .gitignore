@@ -25,3 +25,4 @@ android-testphone/local.properties
 
 # photos written by tests or a local run (farmers' pictures never go into the repo)
 /photos/
+dure/web/static/photos/

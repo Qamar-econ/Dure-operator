@@ -1,14 +1,14 @@
 # AI in Dure
 
 Dure uses several small, purpose-built models that run offline on the market laptop's CPU. The
-rule behind all of them: **AI reads what people mean; the answer is built from the market's own
-data by ordinary code.** No model writes a reply on its own, sets a price or moves money.
+rule behind all of them: **AI reads what people mean and says it in plain words; every fact and number
+comes from the market's own data by ordinary code.** No model invents a fact, sets a price or moves money.
 
 ## The models
 
 | Job | Model | Where | Notes |
 | --- | --- | --- | --- |
-| Meaning of an SMS (offer, change, question, complaint …) | **Small AI**: Llama 3.2 3B Instruct with Dure's fine-tune (`dure-reader-v4-3b-q4_k_m.gguf`) | separate model pack `dure-small-ai-*.durepack` (about 2 GB) | optional; without it the intent model decides |
+| Meaning of an SMS (offer, change, question, complaint …) | **Small AI**: Llama 3.2 3B Instruct with Dure's fine-tune v5.1 (`dure-reader-v51-3b-q4_k_m.gguf`; v4 still works) | separate model pack `dure-small-ai-*.durepack` (about 2 GB) | optional; without it the intent model decides |
 | Meaning, fast | **Intent model** (`ai/intent_model.json`) | built in | a small classifier; also the Small AI's second opinion |
 | Numbers and exact replies | **Rules engine** (`ai/coffee_rules.py`, `ai/reader.py`) | built in | kg, sacks, prices, YES/NO; "1,200 kg" is 1200 |
 | Numbers the rules miss, buyers' demand answers | **Number reader**: Qwen2.5-0.5B + Dure LoRA v3, Q8_0 | built-in pack | every value it returns must appear in the SMS |
@@ -24,9 +24,37 @@ How a message is read (`ai/understand.py`):
    model is unsure about (`unsure`, below 0.75). The simulation uses `unsure` at ×480 and faster.
 4. Cues: a few checks that combine the three (for example "why …?" with an amount is a question).
 
-The answer is then written by `talk.py` or `market.py` from the database.
+5. Scope: a question about coffee or Dure that fits none of Dure's topics (topic `other`, or an
+   unsure guess) is not answered with a guess: it goes to the Dure officer word for word, and the
+   farmer is told so. Anything unrelated gets a polite refusal and a pointer to **HELP**, a numbered
+   menu of what Dure answers by itself (1 sell, 2 price, 3 my offer, 4 pickup, 5 payment, 6 weather,
+   7 coffee care, 8 the officer).
+
+The facts of an answer come from `talk.py` and the database. With a model that learned the phrase
+task (v5), the Small AI then rewrites them to answer what the farmer actually asked
+(`ai/phrase.py`). Its text is sent only if every number in it is in Dure's facts, it fits the plain
+SMS alphabet and 320 characters; otherwise Dure's own text goes out. The message log shows which.
+Offers, prices, YES/NO and payments keep their fixed texts.
 
 ## How they were measured
+
+Small AI versions on the five hand-written English test sets, same computer, same code as the app
+(every field must be right; 329 messages in all):
+
+| Set | Intent model + rules | v4 | v5 | **v5.1** |
+| --- | --- | --- | --- | --- |
+| A `test_reader_v4` (151) | 89% | 93% | 93% | **144 (95%)** |
+| B `test_reader_v4b` (40) | 95% | 92% | 92% | **36 (90%)** |
+| C `test_reader_v4c` (40) | 88% | 92% | 95% | **38 (95%)** |
+| v5 set (38: questions for the officer, minimum-price changes) | 92% | 68% | 92% | **35 (92%)** |
+| Coverage set `test_reader_cov` (60, written after training) | 78% | 90% | 92% | **57 (95%)** |
+| **All 329** | | 294 | 305 | **310** |
+
+v5.1 is better than v5 on A, C and the coverage set, equal on the v5 set and one message behind on B
+(one message is 2.5 points on a set of 40). The training notebook's own scorer, which runs the model
+on a GPU, gave 315 of 329 for v5.1 against 310 for v5. All sets are written by the team, so they say
+how well the model reads Dure's kind of message, not how farmers write. About 4 s a message on two
+CPU cores.
 
 | Test | Result | Honest note |
 | --- | --- | --- |
@@ -43,23 +71,38 @@ Before a pilot, every reader needs testing on real SMS from the market, in Engli
 
 ## Model packs
 
-Models ship as signed packs (`.durepack`): an Ed25519-signed manifest, a SHA-256 for every file
-and the pack's own self-test (sample texts and photos). On Settings, AI the operator chooses a
-pack; Dure checks the signature, the fingerprints and the self-test before switching and keeps the
-previous pack for rollback.
+Models ship as packs (`.durepack`): a plain zip with a manifest, the model files, a SHA-256 for every
+file and the pack's own self-test (sample texts and photos). Nothing is encrypted and there is no
+secret key, so anyone can download a pack, read the manifest, check it and build their own. On
+Settings, AI the operator chooses a pack; Dure checks the fingerprints and the self-test before
+switching and keeps the previous pack for rollback. To know a pack is the one Dure published, compare
+its SHA-256 with `SHA256SUMS.txt` on the release page.
 
-- Build a pack: `tools/make_pack.py` (needs the private signing key, kept off the repository).
+- Build a pack: `python tools/make_pack.py <name> OUT.durepack --small-ai model.gguf` (no key needed).
 - The Windows build bundles the built-in pack from the `models` branch (Git LFS) with
   `tools/bundle_pack.py`. The Small AI pack is attached to a release by `attach-pack.yml`, which
-  assembles it from the public signed manifest in `packaging/packs/` and the GGUF on the
-  `reader-v4-build` release. No key goes to CI.
+  assembles it from the public manifest in `packaging/packs/` and the GGUF on a model-build
+  release (`reader-v51-build`). There is no key or secret anywhere in the process.
 
 ## Training
 
-`tools/make_reader_data.py` and `tools/finetune_reader.py` build and train the reader data;
+`tools/train/` builds the training data and trains the readers;
 `.github/workflows/train-reader.yml`, `convert-reader.yml` and `eval-reader.yml` train, convert to
 GGUF and evaluate on GitHub runners or Kaggle. Fine-tuning the 3B needs a GPU (Kaggle T4); GitHub's
 free runners have too little memory.
+
+**v5 (one model, two tasks: read and phrase).** `tools/train/train_v5_gpu.py` lists the steps:
+`gen_phrase_v5.py` takes real situations from the simulation and has a larger teacher model write the
+SMS, keeping only those that pass the same check as at run time; `gen_reader_v5.py` adds the turns
+market's messages (minimum changes, lot-coded answers, partly sold) and topic `other`;
+`test_reader_v5.json` is a new hand-written test set. The baseline without the Small AI on it:
+act 84%, all fields 76%. A v5 model replaces v4 only if it scores better on every test set.
+
+**Learning from the field.** `tools/train/field_labels.py export dure.db` lists the real messages Dure
+was least sure about (hand-offs, refusals, complaints, low confidence), text only. A person labels
+them in a spreadsheet; `field_labels.py rows` turns them into training rows and a held-out test of
+real messages. The model never changes itself: it improves through labelled data and a test it must
+pass.
 
 ## Measured on a laptop
 

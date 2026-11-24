@@ -1,20 +1,19 @@
 Dure Market Operator for Windows, with its AI built in (offline). SMS in and out are English only for now.
 
-**What's new in v3.2.0**
-- Faster simulation. The speed shows as ×1 to ×1440; at ×1440 a 3-day cycle runs in about three and a half minutes. Time now moves at a steady rate and the clock never jumps back.
-- The simulation waits for you. Running fast, it stops when a decision only you can make comes up (payments, refunds, a buyer who has not prepaid, a low price, a truck over budget, a penalty, a dispute, a collusion check) and goes on by itself once you have dealt with it. Farmers' payouts come as one task per batch.
-- Coffee that did not sell is no longer carried into the next pool (before, it showed as "offered" with no SMS about it). It goes back to the farmer, who offers it again so buyers bid on it afresh.
-- Every unsold lot says why: no bids for that grade, the pool filled first, or too little left for a whole lot. Farmers get the reason by SMS.
-- "Why only this price? Last week was more" gets the facts: Dure compares this price with the farmer's last one and the grade, answers with the numbers, and passes a real fall to you as a call-back.
-- New phone app icons: the Dure D in a message bubble. Dure Relay is cherry; Dure Test Phone is navy with an amber dot.
-- The GitHub page and documents are reorganised for developers (`docs/`).
+**What's new in v3.2.1**
+- **Better Small AI (v5.1).** It reads farmers' messages in more of their own words, hands questions that belong to the Dure officer over word for word, and words every answer, which Dure checks before sending. On the team's 329 test messages it gets 310 fully right (v4: 294). They are written by the team, not real farmers.
+- **Inbox panel.** Alerts and Live messages open from the bell (or key `i`) on every page. Drag it, resize it or snap it to the left or right edge. Each kind of alert has its own icon.
+- **Tabs in their own windows.** Drag a tab out (or right-click it) to open it in a second window, for a second monitor. The tab leaves the dashboard and comes back when you close the window. Time and speed stay in the main dashboard.
+- **Deals.** Plan review as one flow: move coffee between grade pools with sliders, adjust fixed buyers. Bids and Intake check tables sort by any column.
+- **Market.** Weekends are closed. The last call tops up at each bidder's own bid. Clock times such as "at 9" are no longer read as kilograms.
+- **Model packs need no key.** A pack is an ordinary zip: anyone can open it, read its manifest and check the SHA-256 listed on this page.
 
 **Operator manual:** [Dure-Prototype-Operator-Manual.pdf](https://github.com/Qamar-econ/dure-operator/blob/main/docs/manual/Dure-Prototype-Operator-Manual.pdf).
 **How to install:** see [docs/INSTALL.md](https://github.com/Qamar-econ/dure-operator/blob/main/docs/INSTALL.md). Full history: [CHANGELOG.md](https://github.com/Qamar-econ/dure-operator/blob/main/CHANGELOG.md).
 
 **Files**
 - `Dure-Setup-*.exe`: the program for the market laptop (Windows 10 or 11, 64-bit; 16 GB of memory recommended, 8 GB minimum; about 6 GB of free disk with the Small AI). It includes the SMS readers, the photo grader and both phone apps.
-- `dure-small-ai-2026.11.2.durepack`: the Small AI model pack (about 2 GB, attached separately after the build). Bring it on a USB stick and choose it on Settings, AI.
+- `dure-small-ai-2026.11.3.durepack`: the Small AI model pack (about 2 GB, attached separately after the build). Bring it on a USB stick and choose it on Settings, AI. SHA-256: `777cb0d5bb65f91b50e52737ac0d49a1e2383cf11503af6a716dfc08fe3fe1dc`.
 - `DureRelay.apk`: for the two market phones with SIM cards (real SMS). Android 8 or later.
 - `DureTestPhone.apk`: for practice with the simulation. No SIM, no internet, USB cable only. Android 8 or later.
 

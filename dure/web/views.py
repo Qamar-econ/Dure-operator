@@ -156,7 +156,9 @@ def deal_detail(m, deal_id) -> dict | None:
                        "contract": book.startswith("contract-"),
                        "reserve": (result.get("_pricing", {}).get("books", {}).get(book, {}) or {}).get("reserve")
                        or (result.get(book) or {}).get("reserve"),
-                       "plan": (plan.get("books") or {}).get(book)}
+                       "plan": (plan.get("books") or {}).get(book),
+                       "line": (result.get("_pricing", {}).get("books", {}).get(book, {}) or {}).get("line"),
+                       "unit": (result.get("_pricing", {}).get("books", {}).get(book, {}) or {}).get("unit")}
     allocs = db.q("SELECT a.*, p.name buyer FROM allocations a JOIN participants p ON p.id=a.buyer_id WHERE a.auction_id=? "
                   "ORDER BY a.book, a.price DESC", (au["id"],))
     jobs = _jobs_for(db, codes)
@@ -190,8 +192,8 @@ def _blocks(m, w) -> list[dict]:
         {"label": "Truck tender", "kind": "truck", "start": t["vote_close"], "end": t["tender_close"]},
         {"label": "Pickup & intake check", "kind": "pickup", "start": t["pickup"] + timedelta(hours=8),
          "end": t["pickup"] + timedelta(hours=18)},
-        {"label": "Payments", "kind": "pay", "start": t["pickup"] + timedelta(days=1, hours=9),
-         "end": t["pickup"] + timedelta(days=1, hours=17)},
+        {"label": "Payments", "kind": "pay", "start": _pay_day(t["pickup"]) + timedelta(hours=9),
+         "end": _pay_day(t["pickup"]) + timedelta(hours=17)},
     ]
     for au in m.db.q("SELECT * FROM auctions WHERE week_id=? AND kind='express'", (w["id"],)):
         blocks.append({"label": f"Quick sale {m.auction_label(au)}", "kind": "express",
@@ -200,14 +202,20 @@ def _blocks(m, w) -> list[dict]:
     return blocks
 
 
+def _pay_day(pickup):
+    """The working day after pickup (Dure does not pay at weekends)."""
+    from ..planning import next_workday
+    return next_workday(pickup.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1))
+
+
 def calendar(m, rolling: bool = False, days: int = 14) -> dict:
     """The current Monday-to-Sunday strip with the steps of every cycle that falls in it, plus where 'now' is.
     With planning on, the strip is the calendar week of now (cycles can be longer or start any day).
-    rolling: a strip that moves with time instead, starting yesterday (so today is the second column) and running
-    `days` days ahead, for the Overview, where the next steps must always be in view."""
+    rolling: two Monday-to-Sunday weeks from this week's Monday, for the Overview, so the next steps are in view."""
     w = m.week()
     if rolling:
-        a = m.now.replace(hour=0, minute=0) - timedelta(days=1)
+        from ..clock import week_anchor
+        a = week_anchor(m.now)
         end = a + timedelta(days=days)
         blocks = []
         rows = m.db.q("SELECT * FROM weeks WHERE phase NOT IN ('cancelled','draft','idle') ORDER BY anchor")
