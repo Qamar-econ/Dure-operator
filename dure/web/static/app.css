@@ -56,6 +56,9 @@ button.danger { background: var(--cherry); color: #fff; border-color: var(--cher
 button.ghost { background: transparent; border-color: transparent; color: var(--ink2); }
 button.ghost:hover, .btn:hover { background: var(--line2); }
 button:disabled { opacity: .5; cursor: default; }
+/* a plain button is the secondary button (component rules below override it where they style their own) */
+:where(button:not([class])) { border: 1px solid var(--line); background: var(--paper); border-radius: 999px; padding: 7px 16px; cursor: pointer; font-weight: 500; color: var(--ink); }
+:where(button:not([class])):hover { background: var(--line2); }
 .error { color: var(--cherry); min-height: 1.2em; margin: 0; }
 
 /* ---------------------------------------------------------------- top bar */

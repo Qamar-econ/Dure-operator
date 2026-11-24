@@ -986,7 +986,7 @@ async function PAGES_plan(args) {
   const auto = !P.planning ? el("section", { class: "card plan-auto" }, el("b", {}, "Dure runs a one-week cycle every week by itself."),
     el("span", { class: "muted" }, " Lock in a plan below to take over the calendar: from then on only planned cycles run.")) : null;
   const intro = ST && ST.needs_plan ? el("section", { class: "card plan-intro" }, el("h2", {}, "Start by planning this week's auction"),
-    el("p", {}, "Nothing is scheduled yet. Choose the crop and how long offers stay open; Dure suggests dates from the harvest season, the last cycles and the weather, and checks your plan before you lock it in.")) : null;
+    el("p", {}, "Nothing is scheduled. Pick the crop and how long offers stay open; Dure suggests the dates and checks the plan.")) : null;
   return el("div", { class: "page plan" }, intro, auto, el("div", { class: "plan-grid" }, el("div", { class: "stack" },
     el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, editing ? `${editing.label} by day and hour` : "The cycle you are planning, by day and hour"), spanLine), holder), list), form));
 }
