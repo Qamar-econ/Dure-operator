@@ -1058,66 +1058,74 @@ async function planEditor(aid) {
     try { v = await api(`/api/deals/${aid}/plan`, { targets, starts, reset: !!reset }); draw(); window.scrollTo(0, y); } catch (e) { toast(e.message, true); }
   };
   function draw() {
-    // a grade with spot coffee always has a place here, also when it sits in the mixed lot: one tap gives it its pool back
-    const names = new Set(Object.keys(v.books));
-    for (const g of Object.keys(v.grades || {})) names.add("grade-" + g);
-    const books = [...names].sort((a, b) => a === "blended" ? 1 : b === "blended" ? -1 : a < b ? -1 : 1);
-    const mixedKg = () => (v.books.blended ? v.books.blended.kg : 0);
-    const demOf = (b) => (v.start[b] && v.start[b].demand_kg) || (v.plan[b] && v.plan[b].demand_kg) || 0;
-    const unit = sackUnit(Math.max(1, ...books.map(b => Math.max((v.books[b] || {}).kg || 0, demOf(b)))));
-    function sackBlock(b, bk, dem, unit, cap) {
-      if (b.startsWith("contract-")) return null;
-      const g = b.startsWith("grade-") ? b.slice(-1) : null, kgv = bk.kg;
-      // a grade is one colour; the mixed lot shows its grade mix (the only place colours differ)
-      const off = (g ? sackRun(GC[g], "off", kgv, unit)
-        : ["A", "B", "C"].flatMap(x => sackRun(GC[x], "off", bk.mix[x] || 0, unit))).filter(Boolean);
-      const ac = g ? GC[g] : GC.any;
-      const capAt = cap ? Math.round(kgv * cap / unit) : 0;               // first round: one buyer takes at most this much
-      if (capAt > 0 && capAt < off.length) off[capAt - 1].classList.add("cap");
-      return el("div", { class: "sqblock" },
-        sackLine("off", `${BOOKNAME(b)} offered\n${kg(kgv)}` + (cap ? `\nFirst round: one buyer takes at most ${kg(kgv * cap)}` : ""), off),
-        sackLine("ask", `Asked for by buyers\n${kg(dem)}` + (kgv > dem ? `\n${kg(kgv - dem)} nobody asked for` : ""),
-          [...sackRun(ac, "ask", dem, unit), ...(kgv > dem ? sackRun(ac, "none", kgv - dem, unit) : [])]),
-        el("div", { class: "small muted" }, `${kg(kgv)} offered · ${kg(dem)} asked · one square ${kg(unit)}` + (cap ? " · line: most one buyer takes in round 1" : "")));
-    }
-    const cards = books.map(b => {
-      if (!v.books[b] && b.startsWith("grade-")) {
-        const g = b.slice(-1), mv = (v.grades[g] || {}).movable || 0;
-        return el("section", { class: "pcard folded" },
-          el("div", { class: "phead" }, gdot(g), el("div", {}, el("h4", {}, BOOKNAME(b)), el("div", { class: "small muted" }, `${kg(mv)} sold in the mixed lot`))),
-          el("div", { class: "small muted band" }, mv < v.min_book_kg ? `Too little for its own pool (at least ${kg(v.min_book_kg)}).` : "Farmers of this grade are paid by grade weight inside the mixed lot."),
-          mv >= v.min_book_kg ? el("button", { class: "primary small", onclick: () => save({ [b]: mv }, {}) }, `Give it its own pool (${kg(mv)})`) : null);
+    // every product keeps its ring, also at 0 kg: an emptied ring stays so it can be filled again
+    const GR = ["A", "B", "C"], mv = v.movable, minK = v.min_book_kg;
+    const spotKg = GR.reduce((t, g) => t + (mv[g] || 0), 0);
+    const ownNow = () => Object.fromEntries(GR.map(g => [g, (v.grades[g] || {}).own || 0]));
+    const names = [...Object.keys(v.books).filter(b => b.startsWith("contract-")).sort(),
+      ...GR.filter(g => mv[g] > 0 || v.books["grade-" + g]).map(g => "grade-" + g), "blended"];
+    const rings = {};
+    // what the rings would show if this slider were let go: a grade pool gives its coffee to the mixed lot and takes it
+    // back; the mixed lot gives coffee back to each grade by its share (the same sums the server does on release)
+    const after = (change) => {
+      const own = ownNow(), o = { ...own };
+      if (change.grade) o[change.grade] = change.kg >= minK ? Math.min(change.kg, mv[change.grade]) : 0;
+      else {
+        const inb = Object.fromEntries(GR.map(g => [g, (mv[g] || 0) - own[g]])), cur = GR.reduce((t, g) => t + inb[g], 0);
+        const want = Math.max(0, Math.min(spotKg, change.blended)), d = cur - want, ownT = GR.reduce((t, g) => t + own[g], 0);
+        if (d > 0 && cur > 0) {
+          const give = Object.fromEntries(GR.map(g => [g, d * inb[g] / cur]));
+          let ok = GR.filter(g => own[g] + give[g] >= minK);
+          if (!ok.length) { const top = GR.reduce((a, g) => inb[g] > inb[a] ? g : a, "A"), amt = Math.min(d, inb[top]); GR.forEach(g => { give[g] = g === top ? amt : 0; }); ok = own[top] + amt >= minK ? [top] : []; }
+          else if (ok.length < GR.length) { const lost = GR.filter(g => !ok.includes(g)).reduce((t, g) => t + give[g], 0), room = Object.fromEntries(ok.map(g => [g, Math.max(0, inb[g] - give[g])])), rt = ok.reduce((t, g) => t + room[g], 0) || 1; ok.forEach(g => { give[g] += Math.min(room[g], lost * room[g] / rt); }); }
+          GR.forEach(g => { o[g] = own[g] + (ok.includes(g) ? give[g] : 0); });
+        }
+        else if (d < 0 && ownT > 0) GR.forEach(g => { o[g] = own[g] * (1 + d / ownT); });
+        GR.forEach(g => { if (o[g] < minK) o[g] = 0; });
       }
-      const bk = v.books[b], st = v.start[b] || {}, pl = v.plan[b] || {};
+      return o;
+    };
+    const showRings = (o) => {
+      GR.forEach(g => { const h = rings["grade-" + g]; if (h) h.replaceChildren(planRing("grade-" + g, o[g] ? { [g]: o[g] } : {}, o[g])); });
+      const inb = Object.fromEntries(GR.map(g => [g, Math.max(0, (mv[g] || 0) - o[g])]));
+      if (rings.blended) rings.blended.replaceChildren(planRing("blended", inb, GR.reduce((t, g) => t + inb[g], 0)));
+    };
+    const cards = names.map(b => {
+      const bk = v.books[b] || { kg: 0, mix: {}, lots: 0 }, st = v.start[b] || {}, pl = v.plan[b] || {};
       st.aiPrice = ai[b];
-      const dem = st.demand_kg || pl.demand_kg || 0, ratio = dem ? bk.kg / dem : null;
-      const fit = dem ? (ratio > 1.3 ? ["more than asked for", "warn"] : ratio < 0.7 ? ["less than asked for", "warn"] : ["about what buyers asked for", "good"]) : ["no buyer asked for it", "warn"];
+      const dem = st.demand_kg || pl.demand_kg || 0, ratio = dem && bk.kg ? bk.kg / dem : null;
+      const fit = !bk.kg ? ["no coffee in it", "warn"] : dem ? (ratio > 1.3 ? ["more than asked for", "warn"] : ratio < 0.7 ? ["less than asked for", "warn"] : ["about what buyers asked for", "good"]) : ["no buyer asked for it", "warn"];
       const g = b.startsWith("grade-") ? b.slice(-1) : null;
       const kgCtl = b.startsWith("contract-") ? el("div", { class: "small muted band" }, "Set aside for fixed orders: farmers with a good record first, a fifth for farmers new to Dure. Not auctioned; paid the agreed price.")
-      : g ? (() => {
-        const max = v.movable[g] || bk.kg, r = el("input", { type: "range", min: 0, max, step: 10, value: bk.kg, "aria-label": `kg in ${BOOKNAME(b)}` });
-        const o = el("b", {}, kg(bk.kg));
-        const eff = el("div", { class: "small muted" });
-        const note = () => { const own = +r.value < v.min_book_kg ? 0 : +r.value; eff.textContent = `Mixed lot would be ${kg(mixedKg() + bk.kg - own)}. Prices you set stay as they are.`; };
-        r.oninput = () => { o.textContent = kg(+r.value) + (+r.value < v.min_book_kg ? " (joins the mixed lot)" : ""); note(); };
-        note();
+      : (() => {
+        const max = g ? (mv[g] || 0) : spotKg, cur = g ? ownNow()[g] : bk.kg;
+        const r = el("input", { type: "range", min: 0, max, step: 10, value: Math.min(cur, max), "aria-label": `kg in ${BOOKNAME(b)}` });
+        const o = el("b", {}, kg(cur));
+        const hint = el("div", { class: "small muted" }, g ? "Less here goes to the mixed lot, more takes it back." : "Less here goes back to each grade's own pool, by its share.");
+        r.oninput = () => {
+          const x = +r.value;
+          o.textContent = kg(x) + (g && x > 0 && x < minK ? " (too small: joins the mixed lot)" : "");
+          showRings(after(g ? { grade: g, kg: x } : { blended: x }));
+        };
         r.onchange = () => save({ [b]: +r.value }, {});
-        return el("div", { class: "band" }, el("div", { class: "bandrow" }, el("span", { class: "muted small" }, `Grade ${g} in its own pool (of ${kg(max)})`), o), r,
-          eff);
-      })() : el("div", { class: "small muted band" }, "Grades too small for their own pool, sold together and paid by grade weight.");
+        return el("div", { class: "band" }, el("div", { class: "bandrow" },
+          el("span", { class: "muted small" }, g ? `Grade ${g} in its own pool (up to ${kg(max)})` : `Mixed lot (of ${kg(spotKg)} without a fixed order)`), o), r, hint);
+      })();
+      const rh = el("div", { class: "ringw" }, planRing(b, bk.mix, bk.kg));
+      rings[b] = rh;
       return el("section", { class: "pcard" },
-        el("div", { class: "phead" }, g ? gdot(g) : el("span", { class: "gdot gany", title: "mixed lot" }, "M"), el("div", {},
+        el("div", { class: "phead" }, rh, el("div", {},
           el("h4", {}, BOOKNAME(b)), el("div", { class: "small muted" }, `${bk.lots} lots`),
           b.startsWith("contract-") ? el("div", { class: "chips" }, tag(`${pl.orders || 1} fixed order${pl.orders === 1 ? "" : "s"} for ${kg(dem)}`, "good"),
             pl.newcomer_kg ? tag(`${kg(pl.newcomer_kg)} from farmers new to Dure`, "") : null) :
-          el("div", { class: "chips" }, tag(fit[0], fit[1]), tag(`${st.buyers || 0} buyer${st.buyers === 1 ? "" : "s"}, ${st.competition || "no"} competition`, st.competition === "weak" ? "warn" : ""),
+          el("div", { class: "chips" }, tag(fit[0], fit[1]), bk.kg ? tag(`${st.buyers || 0} buyer${st.buyers === 1 ? "" : "s"}, ${st.competition || "no"} competition`, st.competition === "weak" ? "warn" : "") : null,
             st.accept_share !== null && st.accept_share !== undefined ? tag(`${Math.round(st.accept_share * 100)}% of kg asked at or under fair`, st.accept_share >= 0.7 ? "good" : "warn") : null))),
-        sackBlock(b, bk, dem, unit, v.buyer_cap),
         b.startsWith("contract-") ? null : st.ai ? el("div", { class: "aifc small" }, el("b", {}, "AI forecast: "),
           `farmers would get about ${money(st.ai.p50)} (likely ${money(st.ai.p10)}-${money(st.ai.p90)}), ${st.ai.bidders} bidders, ${Math.round(st.ai.p_fair * 100)}% chance of reaching fair, about ${kg(st.ai.sold_kg)} sold.`,
-          null) : el("div", { class: "aifc small muted" }, "Opening price from the rules: Dure Mind forecasts after 2 deals of history."),
-        kgCtl, b.startsWith("contract-") ? null : st.fair ? bandSlider(st, (p) => save({}, { [b]: p })) : el("p", { class: "small muted" }, "No price estimate yet for this product."),
-        el("div", { class: "why small" }, el("b", {}, "Why: "), [...new Set([pl.reason, st.why].filter(Boolean).join("; ").split("; "))].join("; ")));
+          null) : bk.kg ? el("div", { class: "aifc small muted" }, "Opening price from the rules: Dure Mind forecasts after 2 deals of history.") : null,
+        kgCtl, b.startsWith("contract-") ? null : !bk.kg ? el("p", { class: "small muted" }, "Nothing in this pool, so no opening price to set yet. Add coffee with the slider.")
+          : st.fair ? bandSlider(st, (p) => save({}, { [b]: p })) : el("p", { class: "small muted" }, "No price estimate yet for this product."),
+        bk.kg ? el("div", { class: "why small" }, el("b", {}, "Why: "), [...new Set([pl.reason, st.why].filter(Boolean).join("; ").split("; "))].join("; ")) : null);
     });
     const reqs = table([{ h: "Buyer", f: r => r.buyer }, { h: "Grade", f: r => gdot(r.grade || "any") }, { h: "Kg", num: 1, f: r => n0(r.kg) },
       { h: "Up to", num: 1, f: r => r.price ? money(r.price) : "open" }, { h: "Their words", wrap: 1, f: r => r.text || "" }], v.requests, { empty: "No buyer answered the survey." });

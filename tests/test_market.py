@@ -680,6 +680,13 @@ def test_auction_plan_review_edit_approve_and_deadline():
     v4 = s.m.edit_plan(au["id"], {}, {}, "maria", reset=True)            # back to Dure's first proposal
     assert abs(v4["total_kg"] - total) < 0.01 and not v4["edited"] and set(v4["books"]) == set(v["books"])
     s.m.edit_plan(au["id"], {"grade-B": 0}, {}, "maria")
+    # the mixed lot can be set directly: coffee leaving it goes back to the grade pools, the total never changes
+    v5 = s.m.plan_view(au["id"])
+    mixed = v5["books"]["blended"]["kg"]
+    v6 = s.m.edit_plan(au["id"], {"blended": mixed / 2}, {}, "maria")
+    assert abs(v6["total_kg"] - total) < 0.01 and v6["books"].get("blended", {"kg": 0})["kg"] <= mixed
+    v7 = s.m.edit_plan(au["id"], {"blended": 0}, {}, "maria")               # an empty mixed lot is allowed
+    assert abs(v7["total_kg"] - total) < 0.01 and v7["books"].get("blended", {"kg": 0})["kg"] < mixed
     import pytest as _pt
     with _pt.raises(ValueError):
         s.m.edit_plan(au["id"], {}, {"blended": 0.01}, "maria")          # outside the allowed band

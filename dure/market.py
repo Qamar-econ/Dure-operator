@@ -2029,6 +2029,29 @@ class Market:
         else:
             prev_start = plan.get("start") or {}
         g_min = self.s.guardrails.min_book_kg
+        if "blended" in targets and not reset:
+            # the mixed lot is set directly: coffee leaving it goes back to each grade's own pool by that grade's share of
+            # the mixed lot, and coffee joining it comes out of the grade pools by their share
+            spot = self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='in_auction' AND COALESCE(pool,'')<>'contract'", (aid,))
+            own = {g: sum(l["kg"] for l in spot if l["prelim_grade"] == g and l["pool"] == "grade") for g in GRADES}
+            inb = {g: sum(l["kg"] for l in spot if l["prelim_grade"] == g and l["pool"] != "grade") for g in GRADES}
+            cur, total = sum(inb.values()), sum(own.values()) + sum(inb.values())
+            d = cur - max(0.0, min(total, float(targets["blended"])))
+            if d > 0 and cur > 0:
+                give = {g: d * inb[g] / cur for g in GRADES}
+                ok = [g for g in GRADES if own[g] + give[g] >= g_min]
+                if not ok:                      # no grade gets enough on its share: all of it goes to the biggest one if that is enough
+                    top = max(GRADES, key=lambda g: inb[g]); amt = min(d, inb[top])
+                    give = {g: (amt if g == top else 0.0) for g in GRADES}
+                    ok = [top] if own[top] + amt >= g_min else []
+                elif len(ok) < len(GRADES):     # a share too small for its own pool moves to the grades that can use it
+                    lost = sum(give[g] for g in GRADES if g not in ok)
+                    room = {g: max(0.0, inb[g] - give[g]) for g in ok}
+                    for g in ok:
+                        give[g] += min(room[g], lost * room[g] / (sum(room.values()) or 1))
+                targets = {**targets, **{f"grade-{g}": own[g] + (give[g] if g in ok else 0.0) for g in GRADES}}
+            elif d < 0 and sum(own.values()) > 0:
+                targets = {**targets, **{f"grade-{g}": own[g] * (1 + d / sum(own.values())) for g in GRADES}}
         for g in GRADES:
             if f"grade-{g}" not in targets:
                 continue
