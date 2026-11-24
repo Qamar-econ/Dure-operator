@@ -10,6 +10,8 @@ OUT=/kaggle/working
 cd "$REPO"
 pip install -q fastapi uvicorn pydantic cryptography tzdata 2>/dev/null || true
 pip install -q "transformers>=4.46" peft accelerate bitsandbytes sentencepiece
+# Kaggle ships an old torchao that peft refuses at merge time; Dure does not use it
+pip uninstall -y -q torchao 2>/dev/null || true
 cd tools/train
 echo "== 1/5 Dure's facts from the simulation"
 python gen_phrase_v5.py prompts "$N_PROMPTS" 2>&1 | tee "$OUT/1-prompts.log"
