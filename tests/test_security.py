@@ -57,7 +57,7 @@ def test_foreign_host_is_refused(tmp_path):
 def test_everything_needs_login(tmp_path):
     rt, c, _ = make(tmp_path)
     for path in ["/api/overview", "/api/lots", "/api/messages", "/api/participants", "/api/audit", "/api/integrity",
-                 "/api/export/registry.csv", "/api/settlements"]:
+                 "/api/export/registry.csv", "/api/settlements", "/api/inbox"]:
         assert c.get(path).status_code == 401, path
     assert c.post("/api/approvals/1", json={"approve": True}).status_code == 401
 
@@ -175,6 +175,8 @@ def test_dashboard_never_renders_html_from_data():
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "innerHTML" not in js and "outerHTML" not in js and "insertAdjacentHTML" not in js
     assert "eval(" not in js and "new Function" not in js and "document.write" not in js
+    dock = (STATIC / "dock.js").read_text(encoding="utf-8")          # the floating panel and pop-out windows follow the same rules
+    assert "innerHTML" not in dock and "outerHTML" not in dock and "insertAdjacentHTML" not in dock and "eval(" not in dock
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     assert "<script>" not in html and "onclick=" not in html     # no inline code: CSP forbids it
 
@@ -661,3 +663,13 @@ def test_integrity_check_endpoint(tmp_path):
     s.run_until(s.clock.now() + __import__("datetime").timedelta(days=3), operator=False)
     r = c.get("/api/integrity").json()
     assert r["problems"] == [] and r["lots"] > 0
+
+
+def test_inbox_is_the_light_version_of_alerts_and_messages(tmp_path):
+    rt, c, _ = make(tmp_path)
+    login(c)
+    r = c.get("/api/inbox")
+    assert r.status_code == 200
+    d = r.json()
+    assert set(d) >= {"tasks", "n_tasks", "feed", "problems", "now"}
+    assert isinstance(d["tasks"], list) and isinstance(d["feed"], list) and d["n_tasks"] >= len(d["tasks"])

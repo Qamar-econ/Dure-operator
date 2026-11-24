@@ -243,11 +243,18 @@ function gcPop(e, b, cal) {
 // the newest message the operator has seen at the top of Live messages; newer ones while scrolled down show a red dot
 const FEED = { seen: 0 };
 function feedDot() {
-  const list = document.querySelector(".feed-list"), dot = document.querySelector(".newdot");
-  if (!list || !dot) return;
-  const top = +list.dataset.top || 0;
-  if (list.scrollTop < 4) { FEED.seen = Math.max(FEED.seen, top); dot.hidden = true; }
-  else dot.hidden = !(top > FEED.seen);
+  document.querySelectorAll(".card.feed").forEach(card => {
+    const list = card.querySelector(".feed-list"), dot = card.querySelector(".newdot");
+    if (!list || !dot || !card.offsetParent) return;
+    const top = +list.dataset.top || 0;
+    if (list.scrollTop < 4) { FEED.seen = Math.max(FEED.seen, top); dot.hidden = true; }
+    else dot.hidden = !(top > FEED.seen);
+  });
+}
+function floatIcon() {
+  const g = svg("svg", { viewBox: "0 0 20 20", width: 16, height: 16, "aria-hidden": "true", fill: "none", stroke: "currentColor", "stroke-width": 1.7, "stroke-linecap": "round", "stroke-linejoin": "round" });
+  ["M8 4.5H4.5v11h11V12", "M11.5 3.5h5v5", "M16.5 3.5l-7 7"].forEach(d => g.append(svg("path", { d })));
+  return g;
 }
 function feedRow(m) {
   const who = m.name || fmtPhone(m.phone);
@@ -559,6 +566,35 @@ function nowLine(o) {
   if (o.n_tasks) parts.push(`${o.n_tasks} decision${o.n_tasks > 1 ? "s" : ""} waiting`);
   return parts.join(" · ");
 }
+// The Alerts and Live messages cards: one builder for the Overview rail, the floating panel and the pop-out window.
+// o needs tasks, n_tasks, problems and feed (what /api/inbox and /api/glance both return).
+async function railCards(o, opt = {}) {
+  const rank = { crit: 0, bad: 0, warn: 1 };
+  const probs = [...o.problems].sort((a, b) => (rank[a.level] ?? 2) - (rank[b.level] ?? 2));
+  const urgent = probs.filter(a => (rank[a.level] ?? 2) < 2), notes = probs.filter(a => (rank[a.level] ?? 2) === 2);
+  const noteBox = notes.length ? el("details", { class: "notes" }, el("summary", { class: "small muted" }, `${notes.length} notice${notes.length > 1 ? "s" : ""}`),
+    notes.map(a => alertRow(a))) : null;
+  const alerts = el("section", { class: "card alerts", id: "alerts" },
+    el("div", { class: "ch" }, el("h3", {}, "Alerts", o.n_tasks ? el("span", { class: "count" }, o.n_tasks) : null),
+      el("div", { class: "row" },
+        o.n_tasks > o.tasks.length ? el("a", { href: "#", class: "small", onclick: (e) => { e.preventDefault(); openTasks(); } }, `All ${o.n_tasks}`) : null,
+        opt.rail ? el("button", { class: "ghost iconbtn small float-btn", title: "Float Alerts and Live messages over every page, or open them in their own window", "aria-label": "Float these panels",
+          onclick: () => window.dockOpen && dockOpen() }, floatIcon()) : null)),
+    o.tasks.length ? el("div", { class: "stack decide" }, el("div", { class: "lbl" }, "Needs your approval"), (await api("/api/tasks")).open.slice(0, 3).map(t => taskCard(t, true))) : null,
+    urgent.length || notes.length ? el("div", { class: "stack probs" }, urgent.map(a => alertRow(a)),
+      noteBox, el("button", { class: "ghost small", onclick: () => act(() => api("/api/alerts/seen", {}), "Marked as seen") }, "Mark as seen")) : null,
+    !o.tasks.length && !o.problems.length ? el("div", { class: "empty-rail" }, "Nothing waits for you. Dure puts decisions that need a person here.") : null);
+  const top = o.feed.length ? o.feed[0].id : 0;
+  const list = el("div", { class: "feed-list", "data-top": top }, o.feed.length ? o.feed.map(feedRow)
+    : el("p", { class: "muted small", style: "padding:8px 2px" }, ST.mode === "live" ? "No SMS yet. Texts from farmers, buyers and drivers appear here as they arrive." : "No SMS yet."));
+  const dot = el("button", { class: "newdot", hidden: true, title: "New messages above", "aria-label": "New messages: go to the newest",
+    onclick: () => list.scrollTo({ top: 0, behavior: "smooth" }) }, "New");
+  list.addEventListener("scroll", feedDot, { passive: true });
+  const feed = el("section", { class: "card feed" },
+    el("div", { class: "ch" }, el("h3", {}, "Live messages", dot), el("span", { class: "muted small", title: "Tap a message to open the conversation" }, "newest first")),
+    list);
+  return { alerts, feed };
+}
 const PAGES_overview = async function () {
   const o = await api("/api/glance");
   const k = o.kpi;
@@ -588,27 +624,7 @@ const PAGES_overview = async function () {
     el("div", { class: "ch" }, el("h3", {}, "This week"),
       el("div", { class: "row" }, el("a", { class: "btn small", href: "/api/calendar.ics", download: `dure-${o.week}.ics` }, "Export .ics"))),
     gcal(o.calendar, { compact: true, h0: 6, h1: 21, hpx: 13, fit: true }));
-  const rank = { crit: 0, bad: 0, warn: 1 };
-  const probs = [...o.problems].sort((a, b) => (rank[a.level] ?? 2) - (rank[b.level] ?? 2));
-  const urgent = probs.filter(a => (rank[a.level] ?? 2) < 2), notes = probs.filter(a => (rank[a.level] ?? 2) === 2);
-  const noteBox = notes.length ? el("details", { class: "notes" }, el("summary", { class: "small muted" }, `${notes.length} notice${notes.length > 1 ? "s" : ""}`),
-    notes.map(a => alertRow(a))) : null;
-  const alerts = el("section", { class: "card alerts", id: "alerts" },
-    el("div", { class: "ch" }, el("h3", {}, "Alerts", o.n_tasks ? el("span", { class: "count" }, o.n_tasks) : null),
-      o.n_tasks > o.tasks.length ? el("a", { href: "#", class: "small", onclick: (e) => { e.preventDefault(); openTasks(); } }, `All ${o.n_tasks}`) : null),
-    o.tasks.length ? el("div", { class: "stack decide" }, el("div", { class: "lbl" }, "Needs your approval"), (await api("/api/tasks")).open.slice(0, 3).map(t => taskCard(t, true))) : null,
-    urgent.length || notes.length ? el("div", { class: "stack probs" }, urgent.map(a => alertRow(a)),
-      noteBox, el("button", { class: "ghost small", onclick: () => act(() => api("/api/alerts/seen", {}), "Marked as seen") }, "Mark as seen")) : null,
-    !o.tasks.length && !o.problems.length ? el("div", { class: "empty-rail" }, "Nothing waits for you. Dure puts decisions that need a person here.") : null);
-  const top = o.feed.length ? o.feed[0].id : 0;
-  const list = el("div", { class: "feed-list", "data-top": top }, o.feed.length ? o.feed.map(feedRow)
-    : el("p", { class: "muted small", style: "padding:8px 2px" }, ST.mode === "live" ? "No SMS yet. Texts from farmers, buyers and drivers appear here as they arrive." : "No SMS yet."));
-  const dot = el("button", { class: "newdot", hidden: true, title: "New messages above", "aria-label": "New messages: go to the newest",
-    onclick: () => list.scrollTo({ top: 0, behavior: "smooth" }) }, "New");
-  list.addEventListener("scroll", feedDot, { passive: true });
-  const feed = el("section", { class: "card feed" },
-    el("div", { class: "ch" }, el("h3", {}, "Live messages", dot), el("span", { class: "muted small", title: "Tap a message to open the conversation" }, "newest first")),
-    list);
+  const { alerts, feed } = await railCards(o, { rail: true });
   // the latest auction once it has a result: who sold, in what order, to whom
   let turns = null;
   const au0 = (o.stage || {}).auction;

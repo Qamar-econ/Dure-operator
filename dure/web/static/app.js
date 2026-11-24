@@ -375,25 +375,9 @@ function swapIfChanged(box, kids) {
 
 // Overview refresh without rebuilding the right-hand column: Alerts and Live messages keep their scroll position and
 // momentum; new messages are added at the top of the list in place instead of the whole list being replaced.
-function patchOverview(nOv) {
-  const main = $("main"), oOv = main.querySelector(".ov");
-  if (!oOv || !nOv || !nOv.classList || !nOv.classList.contains("ov")) return false;
-  const oR = oOv.querySelector(".ov-r"), nR = nOv.querySelector(".ov-r");
-  if (!oR || !nR || oR.children.length !== nR.children.length) return false;
-  const ser = new XMLSerializer(), key = (n) => ser.serializeToString(n);
-  // everything except the right column: replace only the parts that changed
-  const same = (a, b) => key(a) === key(b);
-  const oKids = [...oOv.children], nKids = [...nOv.children];
-  if (oKids.length !== nKids.length) return false;
-  oKids.forEach((o, i) => {
-    const n = nKids[i];
-    if (o.classList.contains("ov-main") && n.classList.contains("ov-main")) {
-      const oc = [...o.children], nc = [...n.children];
-      if (oc.length !== nc.length) { o.replaceWith(n); return; }
-      oc.forEach((x, j) => { if (x.classList.contains("ov-r")) return; if (!same(x, nc[j])) { const kept = innerScroll(); x.replaceWith(nc[j]); innerScroll(kept); } });
-    } else if (!same(o, n)) o.replaceWith(n);
-  });
-  // right column: alerts as a block (only when changed, keeping its scroll), messages in place
+// Alerts and Live messages: replace a card only when it changed, keep its scroll, and add new messages in place
+function patchRailKids(oR, nR) {
+  const ser = new XMLSerializer(), key = (n) => ser.serializeToString(n), same = (a, b) => key(a) === key(b);
   const nRk = [...nR.children];            // a snapshot: replacing a node moves it out of the new column
   [...oR.children].forEach((o, i) => {
     const n = nRk[i];
@@ -412,6 +396,26 @@ function patchOverview(nOv) {
       const st = o.scrollTop; o.replaceWith(n); n.scrollTop = st;
     }
   });
+}
+function patchOverview(nOv) {
+  const main = $("main"), oOv = main.querySelector(".ov");
+  if (!oOv || !nOv || !nOv.classList || !nOv.classList.contains("ov")) return false;
+  const oR = oOv.querySelector(".ov-r"), nR = nOv.querySelector(".ov-r");
+  if (!oR || !nR || oR.children.length !== nR.children.length) return false;
+  const ser = new XMLSerializer(), key = (n) => ser.serializeToString(n);
+  // everything except the right column: replace only the parts that changed
+  const same = (a, b) => key(a) === key(b);
+  const oKids = [...oOv.children], nKids = [...nOv.children];
+  if (oKids.length !== nKids.length) return false;
+  oKids.forEach((o, i) => {
+    const n = nKids[i];
+    if (o.classList.contains("ov-main") && n.classList.contains("ov-main")) {
+      const oc = [...o.children], nc = [...n.children];
+      if (oc.length !== nc.length) { o.replaceWith(n); return; }
+      oc.forEach((x, j) => { if (x.classList.contains("ov-r")) return; if (!same(x, nc[j])) { const kept = innerScroll(); x.replaceWith(nc[j]); innerScroll(kept); } });
+    } else if (!same(o, n)) o.replaceWith(n);
+  });
+  patchRailKids(oR, nR);
   return true;
 }
 let rendering = false;

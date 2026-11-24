@@ -210,6 +210,20 @@ def register(app, ctx: dict) -> None:
             h += timedelta(hours=1)
         return out
 
+    def inbox_rows():
+        """What a person has to look at: decisions waiting, problems, and the latest texts (the Alerts and Live messages panels)."""
+        return {"tasks": db.q("SELECT id, action, reason, created_at FROM approvals WHERE status='pending' "
+                              "ORDER BY action<>'approve_auction_plan', id LIMIT 6"),
+                "n_tasks": db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'"),
+                "feed": db.q("SELECT m.id, m.direction, m.phone, m.text, m.parser, m.created_at, m.media, p.id pid, p.name, p.role FROM messages m "
+                             "LEFT JOIN participants p ON p.phone=m.phone ORDER BY m.id DESC LIMIT 14"),
+                "problems": db.q("SELECT id, level, text, created_at FROM alerts WHERE seen=0 AND level IN ('critical','warn') "
+                                 "ORDER BY CASE level WHEN 'critical' THEN 0 ELSE 1 END, created_at DESC, id DESC LIMIT 4")}
+
+    @app.get("/api/inbox")
+    def inbox(s=Depends(session)):
+        return {**inbox_rows(), "now": m.nows()}
+
     @app.get("/api/glance")
     def overview(s=Depends(session)):
         from ..pricing import estimate
@@ -241,11 +255,8 @@ def register(app, ctx: dict) -> None:
         held = db.val("SELECT COALESCE(SUM(CASE WHEN debit='escrow' THEN amount ELSE -amount END),0) FROM ledger "
                       "WHERE debit='escrow' OR credit='escrow'")
         paid_week = db.val("SELECT COALESCE(SUM(amount),0) FROM settlements WHERE status='paid' AND week_id=?", (w["id"],))
-        tasks = db.q("SELECT id, action, reason, created_at FROM approvals WHERE status='pending' "
-                     "ORDER BY action<>'approve_auction_plan', id LIMIT 6")
-        n_tasks = db.val("SELECT COUNT(*) FROM approvals WHERE status='pending'")
-        feed = db.q("SELECT m.id, m.direction, m.phone, m.text, m.parser, m.created_at, m.media, p.id pid, p.name, p.role FROM messages m "
-                    "LEFT JOIN participants p ON p.phone=m.phone ORDER BY m.id DESC LIMIT 14")
+        ib = inbox_rows()
+        tasks, n_tasks, feed = ib["tasks"], ib["n_tasks"], ib["feed"]
         # what is happening now, and what is next
         cal = views.calendar(m, rolling=True)
         nxt = sorted([(parse(b["end"]), "ends", b["label"]) for b in cal["blocks"] if parse(b["end"]) > now] +
@@ -339,8 +350,7 @@ def register(app, ctx: dict) -> None:
                 "series": {"this": cur_series, "last": last_series, "carried": round(carried)},
                 "grades": by_grade, "price": {g: e for g, e in (est.get("grades") or {}).items()},
                 "tasks": tasks, "n_tasks": n_tasks, "feed": feed, "weather": db.flag("weather"),
-                "problems": db.q("SELECT id, level, text, created_at FROM alerts WHERE seen=0 AND level IN ('critical','warn') "
-                                 "ORDER BY CASE level WHEN 'critical' THEN 0 ELSE 1 END, created_at DESC, id DESC LIMIT 4"),
+                "problems": ib["problems"],
                 "rain": bool(db.flag("rain_forecast")), "stage": sv}
 
     def views_when(m_, t_):
