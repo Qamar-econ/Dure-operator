@@ -1196,10 +1196,10 @@ async function planEditor(aid) {
         const max = g ? (mv[g] || 0) : spotKg, min = g ? 0 : stuck;
         if (g ? max < minK : max - min <= 0) return null;
         const cur = g ? ownNow()[g] : bk.kg, r = el("input", { type: "range", min, max, step: 10, value: cur, "aria-label": `kg in ${BOOKNAME(b)}`, "data-k": "vol-" + b }), out = el("b", {}, kg(cur));
-        r.oninput = () => { const x = +r.value; out.textContent = kg(x) + (g && x > 0 && x < minK ? " (too small: joins the mixed lot)" : ""); paint(g ? { grade: g, kg: x } : { blended: x }); };
+        r.oninput = () => { const x = +r.value; out.textContent = kg(x) + (g && x > 0 && x < minK ? " (joins mixed)" : ""); paint(g ? { grade: g, kg: x } : { blended: x }); };
         r.onchange = () => { focusKey = "vol-" + b; save({ [b]: +r.value }, {}); };
         refs[b].vol = { r, out };
-        return el("div", { class: "band" }, el("div", { class: "bandrow" }, el("span", { class: "muted small" }, "Amount in this pool"), out), r);
+        return el("div", { class: "band" }, el("div", { class: "bandrow" }, el("span", { class: "muted small" }, "In this pool"), out), r);
       };
       const why = bk.kg ? [...new Set([pl.reason, st.why].filter(Boolean).join("; ").split("; "))].join("; ") : "";
       const fc = st.ai ? `Likely sold: about ${kg(Math.min(st.ai.sold_kg, bk.kg))}, farmers get ${money(st.ai.p10)}-${money(st.ai.p90)} per kg (${st.ai.bidders} bidders).` : "";
