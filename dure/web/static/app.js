@@ -1101,7 +1101,10 @@ async function planEditor(aid) {
         const max = g ? (mv[g] || 0) : spotKg, cur = g ? ownNow()[g] : bk.kg;
         const r = el("input", { type: "range", min: 0, max, step: 10, value: Math.min(cur, max), "aria-label": `kg in ${BOOKNAME(b)}` });
         const o = el("b", {}, kg(cur));
-        const hint = el("div", { class: "small muted" }, g ? "Less here goes to the mixed lot, more takes it back." : "Less here goes back to each grade's own pool, by its share.");
+        const stuck = g ? 0 : GR.reduce((t, x) => t + (mv[x] > 0 && mv[x] < minK ? mv[x] : 0), 0);     // grades too small to ever have a pool
+        if (!g && stuck) r.min = stuck;
+        const hint = el("div", { class: "small muted" }, g ? "Less here goes to the mixed lot, more takes it back."
+          : "Less here goes back to each grade's own pool, by its share." + (stuck ? ` ${kg(stuck)} is too little for its own pool (from ${kg(minK)}), so it stays here.` : ""));
         r.oninput = () => {
           const x = +r.value;
           o.textContent = kg(x) + (g && x > 0 && x < minK ? " (too small: joins the mixed lot)" : "");
