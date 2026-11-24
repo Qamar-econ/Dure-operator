@@ -851,6 +851,16 @@ def test_standing_orders_fill_from_good_records_and_keep_a_share_for_newcomers()
     a = rt.db.one("SELECT * FROM allocations WHERE book='contract-B'")
     assert a["buyer_id"] == b and a["confirmed"] == 1 and a["kg"] == 200
     assert "contract-B" not in m.open_supply(aid)                      # nobody bids for standing-order coffee
+    # the operator may fill the order with less than it asks for (the plan review slider); the rest goes to the open pool
+    rt.db.x("UPDATE auctions SET status='planned' WHERE id=?", (aid,))
+    v = m.edit_plan(aid, {"contract-B": 100}, {}, "op")
+    assert v["orders"]["B"]["n"] == 1
+    assert 0 < v["books"]["contract-B"]["kg"] <= 100 * 1.05
+    assert rt.db.val("SELECT SUM(kg) FROM allocations WHERE book='contract-B'") == v["books"]["contract-B"]["kg"]
+    v = m.edit_plan(aid, {"contract-B": 0}, {}, "op")
+    assert "contract-B" not in v["books"] and rt.db.val("SELECT COUNT(*) FROM allocations WHERE book='contract-B'") == 0
+    v = m.edit_plan(aid, {"contract-B": 9999}, {}, "op")             # never more than the orders ask for
+    assert v["books"]["contract-B"]["kg"] <= 200 * 1.05
 
 
 def test_last_call_sells_what_sealed_bids_left_at_a_fixed_price():

@@ -95,7 +95,7 @@ class Mode(BaseModel):
 
 
 class PlanEdit(BaseModel):
-    targets: dict[Literal["grade-A", "grade-B", "grade-C", "blended"], float] = Field(default_factory=dict)
+    targets: dict[Literal["grade-A", "grade-B", "grade-C", "blended", "contract-A", "contract-B", "contract-C"], float] = Field(default_factory=dict)
     starts: dict[Literal["grade-A", "grade-B", "grade-C", "blended"], float | None] = Field(default_factory=dict)
     reset: bool = False
 

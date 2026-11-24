@@ -1711,7 +1711,7 @@ class Market:
         n = self.db.val("SELECT COUNT(*) FROM settlements WHERE farmer_id=?", (farmer_id,)) or 0
         return n < self.s.guardrails.newcomer_sales
 
-    def fill_contracts(self, aid: int) -> dict:
+    def fill_contracts(self, aid: int, only: dict | None = None) -> dict:
         """Fill the active standing orders from this deal's lots before the auction opens.
 
         The farmers with a reputation at or above the threshold come first (highest first), so a good record leads
@@ -1733,6 +1733,10 @@ class Market:
             if not ords or not fair:
                 continue
             want = sum(o["kg"] for o in ords)
+            if only is not None and gr in only:                     # the operator fills less than the orders ask for
+                want = max(0.0, min(want, float(only[gr])))
+                if want <= 0:
+                    continue
             mine = [l for l in lots if l["prelim_grade"] == gr]
             new = sorted([l for l in mine if self.newcomer(l["farmer_id"]) and not (l["strikes"] or 0)], key=lambda l: l["id"])
             good = sorted([l for l in mine if l["rep"] >= g.premium_reputation and l not in new], key=lambda l: (-l["rep"], l["id"]))
@@ -2003,7 +2007,10 @@ class Market:
                   for g in GRADES if movable[g] > 0}
         dem = self.db.q("SELECT p.name buyer, d.grade, d.kg, d.price, d.text FROM demand d JOIN participants p ON p.id=d.buyer_id "
                         "WHERE d.week_id=? AND d.kg>0 ORDER BY p.name", (au["week_id"],))
-        return {"id": aid, "label": self.auction_label(au), "status": au["status"], "opens_at": au["opens_at"],
+        fixed = {}
+        for o in self.db.q("SELECT grade, kg FROM standing_orders WHERE status='active'"):
+            e = fixed.setdefault(o["grade"], {"kg": 0.0, "n": 0}); e["kg"] += o["kg"]; e["n"] += 1
+        return {"id": aid, "label": self.auction_label(au), "status": au["status"], "opens_at": au["opens_at"], "orders": fixed,
                 "approved_by": au["approved_by"], "approved_at": au["approved_at"], "books": books, "plan": plan.get("books", {}),
                 "start": plan.get("start", {}), "brain": plan.get("brain"), "movable": movable, "grades": grades, "requests": dem,
                 "spot_lots": [{"g": l["prelim_grade"], "kg": l["kg"], "farmer": l["farmer_id"], "name": l["fname"], "pool": l["pool"]}
@@ -2031,6 +2038,21 @@ class Market:
         else:
             prev_start = plan.get("start") or {}
         g_min = self.s.guardrails.min_book_kg
+        cts = {k[-1]: max(0.0, float(v)) for k, v in targets.items() if k.startswith("contract-") and k[-1] in GRADES}
+        if cts and not reset:
+            # fixed orders: the operator fills each order grade with less than it asks for (never more). The released
+            # coffee goes back to that grade's auction pool; the orders are filled again, earliest order first.
+            for gr in cts:
+                self.db.x("UPDATE lots SET pool='grade' WHERE auction_id=? AND status='in_auction' AND prelim_grade=? AND pool='contract'", (aid, gr))
+                self.db.x("DELETE FROM allocations WHERE auction_id=? AND book=?", (aid, f"contract-{gr}"))
+                plan.get("books", {}).pop(f"contract-{gr}", None)
+            filled = self.fill_contracts(aid, only=cts)
+            plan.setdefault("books", {}).update(filled)
+            for gr in cts:                                          # a released grade too small for its own pool joins the mixed lot
+                own = self.db.val("SELECT COALESCE(SUM(kg),0) FROM lots WHERE auction_id=? AND status='in_auction' AND prelim_grade=? AND pool='grade'", (aid, gr)) or 0
+                if 0 < own < g_min:
+                    self.db.x("UPDATE lots SET pool='blended' WHERE auction_id=? AND status='in_auction' AND prelim_grade=? AND pool='grade'", (aid, gr))
+            targets = {k: v for k, v in targets.items() if not k.startswith("contract-")}
         if "blended" in targets and not reset:
             # the mixed lot is set directly: coffee leaving it goes back to each grade's own pool by that grade's share of
             # the mixed lot, and coffee joining it comes out of the grade pools by their share

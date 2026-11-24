@@ -1040,7 +1040,10 @@ ol.ready li .ok { color: var(--leaf, #4e8b5c); font-weight: 700; }
 .tv-ringbar > div { display: flex; gap: 8px; }
 .tv-zb { all: unset; cursor: pointer; min-width: 44px; height: 44px; padding: 0 10px; box-sizing: border-box; border-radius: 22px; border: 1px solid #e3e8ef; display: grid; place-items: center; font-weight: 600; font-size: 15px; }
 .tv-zb:hover { background: #f3f5f9; }
-.tv-ringbox { border: 1px solid #e3e8ef; border-radius: 20px; height: 680px; overflow: auto; }
+.tv-ringbox { border: 1px solid #e3e8ef; border-radius: 20px; height: 540px; overflow: auto; }
+.tv-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; } .tv-left, .tv-right { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.tv-right .tv-buyers .row { padding-top: 5px; padding-bottom: 5px; } .tv-right .tv-farmers { max-height: 320px; overflow: auto; } .tv-right .tv-farmers .row { padding: 5px 10px; }
+@media (max-width: 1000px) { .tv-main { grid-template-columns: minmax(0, 1fr); } }
 .tv-zoomed { margin: 0 auto; padding: 20px 0; box-sizing: content-box; } .tv-zoomed svg { width: 100%; height: 100%; display: block; }
 .tv-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 20px; align-items: start; }
 @media (max-width: 1000px) { .tv-two, .tv-kpis { grid-template-columns: minmax(0, 1fr); } }
@@ -1174,10 +1177,13 @@ svg.flow { width: 100%; height: auto; display: block; user-select: none; touch-a
 .flow .hnd .grip { stroke: #6a7488; stroke-width: 1.6; stroke-linecap: round; fill: none; }
 .flow .hnd:hover .pill, .flow .hnd:focus-visible .pill, .flow .hnd.on .pill { stroke: var(--ink); stroke-width: 2; }
 .flow .dragtip { paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; pointer-events: none; }
-.pboard { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; align-items: start; }
-.pc { background: var(--paper); border: 1px solid var(--line); border-top: 4px solid var(--c); border-radius: 12px; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow); }
+.pboard { display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 12px; align-items: start; }
+.pc.fx .pch { grid-template-columns: 64px 1fr; }
+.preq { grid-column: span 2; min-width: 0; } .preq > section { margin: 0; max-height: 232px; overflow: auto; padding-top: 10px; } .preq table { font-size: 12.5px; } .preq td, .preq th { padding: 4px 8px; }
+@media (max-width: 1000px) { .preq { grid-column: 1 / -1; } }
+.pc { background: var(--paper); border: 1px solid var(--line); border-top: 4px solid var(--c); border-radius: 12px; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; box-shadow: var(--shadow); }
 .pc.empty { border-style: dashed; border-top-style: solid; box-shadow: none; background: transparent; }
-.pch { display: grid; grid-template-columns: 88px 1fr; gap: 12px; align-items: center; }
+.pch { display: grid; grid-template-columns: 76px 1fr; gap: 10px; align-items: center; }
 .pch h4 { margin: 0; font-size: 16px; }
 .pc .pcn { margin: 0; }
 .dbars { display: flex; flex-direction: column; gap: 5px; }
@@ -1250,3 +1256,8 @@ button.chip[aria-pressed="true"] { background: var(--ink); color: #fff; border-c
 details.pgd > summary { cursor: pointer; color: var(--ink2); margin: 6px 0 2px; }
 .rleg { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 2px; } .rleg span { display: inline-flex; align-items: center; gap: 5px; }
 .rleg i { display: inline-block; width: 14px; } .rleg .l-paid { height: 2px; background: var(--ink); } .rleg .l-base { height: 0; border-top: 1.5px dashed; } .rleg .l-band { height: 9px; opacity: .25; border-radius: 2px; }
+
+.mtop { align-items: start; } .mcol { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.mecon .mtiles { grid-template-columns: 1fr 1fr; } .mecon .ch { flex-wrap: wrap; }
+.mtodo > button.ghost { align-self: flex-start; }
+.fxbar { display: flex; flex-direction: column; gap: 4px; }
