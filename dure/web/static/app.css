@@ -1199,3 +1199,7 @@ svg.flow { width: 100%; height: auto; display: block; user-select: none; touch-a
 .whyd div { margin-top: 6px; color: var(--ink2); line-height: 1.5; }
 .pc .band { gap: 0; } .pc .track { padding: 2px 0; } .pc .bandrow.small { margin-top: -2px; }
 .pc .band input[type=range] { margin: 2px 0 4px; }
+
+.flow .rib { opacity: .42; transition: opacity .15s; }
+.flow .rib:hover { opacity: .7; }
+.flow.hl .rib { opacity: .12; } .flow.hl .rib.on { opacity: .75; }
