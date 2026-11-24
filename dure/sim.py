@@ -450,7 +450,16 @@ class Simulator:
             if t["accepts"]:
                 self.say(p, r.choice(["yes", "Yes, I take the job", "ok", "accept"]), r.randint(1, 20))
             return
-        job = m.db.one("SELECT * FROM truck_jobs WHERE driver_id=? AND status IN ('accepted','picking')", (p.pid,))
+        open_jobs = m.db.q("SELECT * FROM truck_jobs WHERE driver_id=? AND status IN ('accepted','picking') ORDER BY id", (p.pid,))
+        # a job whose lots are all collected but whose 'delivered' text was sent on a weekend (Dure is closed) is sent again
+        for oj in open_jobs:
+            if ("run", oj["id"]) in done and now.weekday() < 5 and 8 <= now.hour < 17 and ("redeliver", oj["id"], now.date()) not in done \
+                    and not any(m.lot(c) and m.lot(c)["status"] == "yes" for s_ in json.loads(oj["stops"]) for c in s_["lots"]):
+                done.add(("redeliver", oj["id"], now.date()))
+                self.say(p, r.choice(["delivered", "all delivered", "arrived, unloaded"]), r.randint(1, 20))
+                return
+        # the next job still to be collected (an older job waiting on its delivery text must not hide a newer one)
+        job = next((x for x in open_jobs if ("run", x["id"]) not in done), None)
         if job and ("run", job["id"]) not in done:
             from .dispatch import pickup_day
             days = t.setdefault("days", {})
