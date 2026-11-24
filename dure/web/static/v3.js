@@ -260,26 +260,29 @@ function feedRow(m) {
     m.direction === "in" && m.parser ? el("div", { class: "fr" }, "read by " + m.parser) : null);
 }
 function gradeRows(gr, price) {
+  // one square is one sack; offered coffee is solid, what buyers asked for is the same square hatched,
+  // and a dashed square is coffee nobody asked for. Every grade shares one scale, so the rows compare.
   const any = (gr.any && gr.any.asked) || 0;
-  const mx = niceMax(Math.max(1, any, ...["A", "B", "C"].flatMap(g => [gr[g].offered, gr[g].asked])));
-  // demand: a dashed outline filled with hatching in the grade's colour; supply: the solid bar above it
-  const ask = (c, w, t) => el("div", { class: "gb ask", style: `width:${w}%;border-color:${c};background:repeating-linear-gradient(135deg, ${c}66 0 2px, transparent 2px 6px)`, "data-tip": t });
+  const top = Math.max(1, any, ...["A", "B", "C"].flatMap(g => [gr[g].offered, gr[g].asked]));
+  const unit = [50, 100, 200, 500, 1000].find(u => top / u <= 40) || 2000;
+  const sq = (c, kind, f) => el("i", { class: "sq " + kind, style: `--c:${c}` + (f < 1 ? `;width:${Math.max(3, Math.round(f * 13))}px` : "") });
+  const run = (c, kind, kgv) => { const n = kgv / unit, w = Math.floor(n + 1e-9), f = n - w;
+    return [...Array.from({ length: w }, () => sq(c, kind, 1)), f > 0.08 ? sq(c, kind, f) : null]; };
+  const line = (cls, tip, kids) => el("div", { class: "sqs " + cls, "data-tip": tip }, kids);
   const rows = ["A", "B", "C"].map(g => {
-    const p = price[g];
-    return el("div", { class: "grow" },
-      el("div", { class: "gl" }, gdot(g), el("b", {}, "Grade " + g)),
-      el("div", { class: "gbars" },
-        el("div", { class: "gb off", style: `width:${gr[g].offered / mx * 100}%;background:${GC[g]}`, "data-tip": `Grade ${g} offered\n${kg(gr[g].offered)}` }),
-        ask(GC[g], gr[g].asked / mx * 100, `Grade ${g} asked for by buyers\n${kg(gr[g].asked)}`)),
-      el("div", { class: "gv" }, el("span", {}, kg(gr[g].offered)), el("span", { class: "muted small" }, `asked ${kg(gr[g].asked)}`)),
-      el("div", { class: "gp", "data-tip": p ? `Dure's baseline for grade ${g}\n80% range ${money(p.low)} to ${money(p.high)}\nThe auction sets the price.` : "" },
-        p ? [el("b", {}, money(p.price)), el("span", { class: "muted small" }, `${money(p.low)}–${money(p.high)}`)] : el("span", { class: "muted" }, "-")));
+    const p = price[g], o = gr[g].offered, k = gr[g].asked, c = GC[g];
+    return el("div", { class: "pgrade" },
+      el("div", { class: "pgh" }, gdot(g), el("b", {}, "Grade " + g), el("span", { class: "muted small" }, `${kg(o)} offered · asked ${kg(k)}`),
+        el("div", { class: "gp", "data-tip": p ? `Dure's baseline for grade ${g}\n80% range ${money(p.low)} to ${money(p.high)}\nThe auction sets the price.` : "" },
+          p ? [el("b", {}, money(p.price)), el("span", { class: "muted small" }, "baseline")] : el("span", { class: "muted" }, "-"))),
+      line("off", `Grade ${g} offered\n${kg(o)}`, run(c, "off", o)),
+      line("ask", `Grade ${g} asked for by buyers\n${kg(k)}` + (o > k ? `\n${kg(o - k)} nobody asked for` : ""),
+        [...run(c, "ask", k), ...(o > k ? run(c, "none", o - k) : [])]));
   });
-  if (any) rows.push(el("div", { class: "grow anyg" },
-    el("div", { class: "gl" }, gdot("any"), el("b", {}, "Any grade")),
-    el("div", { class: "gbars" }, ask(GC.any, any / mx * 100, `Asked for by buyers who take any grade\n${kg(any)}\nFilled from whichever grade is left over`)),
-    el("div", { class: "gv" }, el("span", { class: "muted small" }, "asked"), el("span", {}, kg(any))),
-    el("div", { class: "gp" }, el("span", { class: "muted small" }, "any grade left over"))));
+  if (any) rows.push(el("div", { class: "pgrade anyg" },
+    el("div", { class: "pgh" }, gdot("any"), el("b", {}, "Any grade"), el("span", { class: "muted small" }, `asked ${kg(any)} · filled from what is left over`)),
+    line("ask", `Asked for by buyers who take any grade\n${kg(any)}\nFilled from whichever grade is left over`, run(GC.any, "ask", any))));
+  rows.push(el("div", { class: "muted small sqkey" }, `One square = ${unit} kg`));
   return el("div", { class: "grows" }, rows);
 }
 

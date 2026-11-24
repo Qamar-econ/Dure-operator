@@ -1146,3 +1146,17 @@ details.notes .alert { margin-top: 6px; }
 .feed-list { overscroll-behavior: contain; scroll-behavior: auto; overflow-anchor: auto; }
 .ov-r .card.alerts { padding-bottom: 20px; }
 .ov-r .card.alerts .stack.probs { padding-bottom: 4px; }
+
+/* pool against demand: one square per sack */
+.grows { gap: 14px; }
+.pgrade { display: flex; flex-direction: column; gap: 5px; }
+.pgrade.anyg { padding-top: 10px; border-top: 1px dashed var(--line); }
+.pgrade .pgh { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.pgrade .pgh .gdot { align-self: center; }
+.pgrade .gp { margin-left: auto; display: flex; align-items: baseline; gap: 6px; text-align: right; }
+.pgrade .gp b { font-size: 15px; }
+.sqs { display: flex; flex-wrap: wrap; gap: 3px; min-height: 13px; }
+.sq { display: block; box-sizing: border-box; width: 13px; height: 13px; border-radius: 3px; background: var(--c); }
+.sq.ask { background: repeating-linear-gradient(135deg, var(--c) 0 2px, transparent 2px 4px); border: 1.5px solid var(--c); }
+.sq.none { background: transparent; border: 1.5px dashed var(--c); }
+.sqkey { margin-top: -4px; }
