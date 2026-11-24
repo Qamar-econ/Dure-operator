@@ -1989,7 +1989,7 @@ class Market:
         """Everything the plan review needs: products, their grade mix and kg, starting prices, demand, requests."""
         au = self.db.one("SELECT * FROM auctions WHERE id=?", (aid,))
         plan = json.loads(au["plan"] or "{}")
-        lots = self.db.q("SELECT l.*, p.reputation rep FROM lots l JOIN participants p ON p.id=l.farmer_id "
+        lots = self.db.q("SELECT l.*, p.reputation rep, p.name fname FROM lots l JOIN participants p ON p.id=l.farmer_id "
                          "WHERE l.auction_id=? AND l.status='in_auction'", (aid,))
         books = {}
         for l in lots:
@@ -2005,7 +2005,9 @@ class Market:
                         "WHERE d.week_id=? AND d.kg>0 ORDER BY p.name", (au["week_id"],))
         return {"id": aid, "label": self.auction_label(au), "status": au["status"], "opens_at": au["opens_at"],
                 "approved_by": au["approved_by"], "approved_at": au["approved_at"], "books": books, "plan": plan.get("books", {}),
-                "start": plan.get("start", {}), "brain": plan.get("brain"), "movable": movable, "grades": grades, "requests": dem, "total_kg": sum(l["kg"] for l in lots),
+                "start": plan.get("start", {}), "brain": plan.get("brain"), "movable": movable, "grades": grades, "requests": dem,
+                "spot_lots": [{"g": l["prelim_grade"], "kg": l["kg"], "farmer": l["farmer_id"], "name": l["fname"], "pool": l["pool"]}
+                              for l in sorted((x for x in lots if x["pool"] != "contract"), key=lambda x: (-(x["rep"] or 0), x["id"]))], "total_kg": sum(l["kg"] for l in lots),
                 "min_book_kg": self.s.guardrails.min_book_kg, "buyer_cap": self.s.guardrails.buyer_cap, "edited": plan.get("edited")}
 
     def edit_plan(self, aid: int, targets: dict, starts: dict, by: str, reset: bool = False) -> dict:

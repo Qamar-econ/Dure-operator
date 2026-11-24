@@ -1016,19 +1016,29 @@ function sackRun(c, kind, kgv, unit) {
 }
 function sackLine(cls, tip, kids) { return el("div", { class: "sqs " + cls, "data-tip": tip }, kids); }
 
-function planRing(book, mix, kgv, size = 132) {
+function planRing(book, mix, kgv, size = 132, slices = null) {
   const sm = size < 100, c = size / 2, R = size / 2 - (sm ? 3 : 6), r = R - (sm ? 10 : 18), tot = Object.values(mix).reduce((a, v) => a + v, 0) || 1;
   const g = svg("svg", { viewBox: `0 0 ${size} ${size}`, width: size, height: size, class: "ring" });
   g.append(svg("circle", { cx: c, cy: c, r: (R + r) / 2, fill: "none", stroke: GRID, "stroke-width": R - r }));
   let a0 = -Math.PI / 2;
-  for (const k of ["A", "B", "C"]) {
-    const v = mix[k] || 0; if (!v) continue;
-    const sw = v / tot * Math.PI * 2, a = a0, b = a0 + sw - (sw < Math.PI * 2 - 0.01 ? 0.03 : 0), large = b - a > Math.PI ? 1 : 0;
-    const P = (t, rad) => `${c + rad * Math.cos(t)} ${c + rad * Math.sin(t)}`;
-    const tl = svg("title", {}, `Grade ${k}: ${kg(v)} (${Math.round(v / tot * 100)}%)`);
-    g.append(sw >= Math.PI * 2 - 0.01 ? svg("circle", { cx: c, cy: c, r: (R + r) / 2, fill: "none", stroke: GC[k], "stroke-width": R - r }, tl)
-      : svg("path", { d: `M${P(a, R)}A${R} ${R} 0 ${large} 1 ${P(b, R)}L${P(b, r)}A${r} ${r} 0 ${large} 0 ${P(a, r)}Z`, fill: GC[k] }, tl));
-    a0 += sw;
+  const P = (t, rad) => `${c + rad * Math.cos(t)} ${c + rad * Math.sin(t)}`;
+  const arc = (a, b, fill, op, tl) => svg("path", { d: `M${P(a, R)}A${R} ${R} 0 ${b - a > Math.PI ? 1 : 0} 1 ${P(b, R)}L${P(b, r)}A${r} ${r} 0 ${b - a > Math.PI ? 1 : 0} 0 ${P(a, r)}Z`, fill, opacity: op }, tl);
+  const full = (stroke, tl) => svg("circle", { cx: c, cy: c, r: (R + r) / 2, fill: "none", stroke, "stroke-width": R - r }, tl);
+  if (slices && slices.length) {
+    // one slice per seller (farmer), its arc by kg; neighbours of one colour are told apart by a gap and a lighter shade
+    const st = slices.reduce((t, x) => t + x.kg, 0) || 1, gap = slices.length > 1 ? Math.min(0.045, 0.5 / slices.length) : 0;
+    slices.forEach((x, i) => {
+      const sw = x.kg / st * Math.PI * 2, tl = svg("title", {}, x.t);
+      g.append(slices.length === 1 ? full(x.c, tl) : arc(a0, a0 + sw - Math.min(gap, sw * 0.6), x.c, i % 2 ? .72 : 1, tl));
+      a0 += sw;
+    });
+  } else {
+    for (const k of ["A", "B", "C"]) {
+      const v = mix[k] || 0; if (!v) continue;
+      const sw = v / tot * Math.PI * 2, tl = svg("title", {}, `Grade ${k}: ${kg(v)} (${Math.round(v / tot * 100)}%)`);
+      g.append(sw >= Math.PI * 2 - 0.01 ? full(GC[k], tl) : arc(a0, a0 + sw - 0.03, GC[k], 1, tl));
+      a0 += sw;
+    }
   }
   g.append(svg("text", { x: c, y: c + (sm ? 5 : 4), "text-anchor": "middle", "font-size": sm ? 14 : 21, "font-weight": 700, fill: INK }, compact(kgv)),
     sm ? null : svg("text", { x: c, y: c + 21, "text-anchor": "middle", "font-size": 12.5, fill: MUTED }, "kg"));
@@ -1098,86 +1108,90 @@ async function planEditor(aid) {
       return !dem ? ["no buyer asked for it", "warn"] : ratio > 1.3 ? ["more than buyers asked", "warn"] : ratio < 0.7 ? ["buyers want more", "good"] : ["matches what buyers asked", "good"];
     };
 
-    // ---- the flow ----
-    const W = 1240, H = 360, TOP = 34, GAP = 12, XS = 190, BW = 22, XD = 840, DW = 22;
-    const n = names.length, s = (H - (n - 1) * GAP) / total;
-    const srcs = GR.filter(g => srcTot[g] > 0), offY = ((n - 1) - (srcs.length - 1)) * GAP / 2;
-    const fl = svg("svg", { viewBox: `0 0 ${W} ${TOP + H + 24}`, class: "flow", role: "group", "aria-label": "Where each grade's coffee goes" });
-    const refs = {}; let drag = null, hl = null, curBottom = TOP + total * s + (n - 1) * GAP;
+    // ---- the split bars: one row per grade (fixed orders | its own pool | mixed lot), and the mixed lot by grade ----
+    const W = 1240, TOP = 40, ROW = 46, BH = 28, XB = 190, BARW = 1000, XR = XB + BARW;
+    const srcs = GR.filter(g => srcTot[g] > 0);
+    const sx = BARW / Math.max(1, ...srcs.map(g => srcTot[g]));
+    const fl = svg("svg", { viewBox: `0 0 ${W} ${TOP + (srcs.length + 1) * ROW + 4}`, class: "flow", role: "group", "aria-label": "Where each grade's coffee goes" });
+    const refs = {}; let drag = null, hl = null;
     const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
     const text = (x, y, t, o = {}) => svg("text", { x, y, "text-anchor": o.a || "start", "font-size": o.s || 14, "font-weight": o.w || 400, fill: o.c || INK, class: o.k }, t);
-    // labels pushed apart so two small blocks never print over each other
-    const spread = (items) => { let last = -1e9; return items.map(it => { const y = Math.max(it.y, last + 38); last = y; return { ...it, y }; }); };
-
-    const build = (o) => {
-      const inb = Object.fromEntries(GR.map(g => [g, Math.max(0, (mv[g] || 0) - o[g])]));
-      const dk = (b) => b.startsWith("contract-") ? (v.books[b].kg || 0) : b === "blended" ? GR.reduce((t, g) => t + inb[g], 0) : o[b.slice(-1)];
-      const live = names.filter(b => dk(b) > 0);      // a pool with no coffee leaves the picture; its card below keeps the slider
-      const dY = {}; let y = TOP; live.forEach(b => { dY[b] = y; y += Math.max(dk(b) * s, 2) + GAP; }); curBottom = y - GAP;
-      const sY = {}; y = TOP + offY; srcs.forEach(g => { sY[g] = y; y += srcTot[g] * s + GAP; });
-      const edges = [];
+    const spot = v.spot_lots || [];
+    // which farmers' lots sit in each pool, by the rule the server uses (best reputation first); null = as saved
+    const place = (o) => {
+      const own = {}, rest = [];
       GR.forEach(g => {
-        contracts.forEach(b => { const a = (v.books[b].mix || {})[g] || 0; if (a > 0) edges.push({ g, b, kg: a }); });
-        if (o[g] > 0) edges.push({ g, b: "grade-" + g, kg: o[g] });
-        if (inb[g] > 0) edges.push({ g, b: "blended", kg: inb[g] });
+        const ls = spot.filter(l => l.g === g); let cum = 0;
+        ls.forEach(l => {
+          const take = o === null ? l.pool === "grade" : (o[g] >= minK && (cum + l.kg <= o[g] * 1.05 || cum === 0));
+          if (take) { (own[g] = own[g] || []).push(l); cum += l.kg; } else rest.push(l);
+        });
       });
-      const sc = { ...sY }, dc = { ...dY }, out = [];
-      const ribs = edges.map(e => {
-        const y0 = sc[e.g], y1 = dc[e.b], h = e.kg * s; sc[e.g] += h; dc[e.b] += h;
-        const xa = XS + BW, xb = XD, xm = (xa + xb) / 2;
-        return svg("path", { d: `M${xa} ${y0}C${xm} ${y0} ${xm} ${y1} ${xb} ${y1}L${xb} ${y1 + h}C${xm} ${y1 + h} ${xm} ${y0 + h} ${xa} ${y0 + h}Z`, fill: GC[e.g], class: "rib" + (hl === e.b ? " on" : ""), "data-to": e.b },
-          svg("title", {}, `Grade ${e.g} to ${BOOKNAME(e.b)}: ${kg(e.kg)}`));
-      });
-      out.push(text(XS + BW, 16, "Coffee on offer", { a: "end", s: 12.5, c: MUTED, w: 600 }), text(XD, 16, "Auction products", { s: 12.5, c: MUTED, w: 600 }), ...ribs);
-      // sources
-      spread(srcs.map(g => ({ g, y: sY[g] + srcTot[g] * s / 2 - 17 }))).forEach(({ g, y: ly }) => {
-        out.push(svg("rect", { x: XS, y: sY[g], width: BW, height: Math.max(2, srcTot[g] * s), rx: 4, fill: GC[g] }),
-          text(XS - 12, ly + 14, "Grade " + g, { a: "end", s: 15, w: 700 }), text(XS - 12, ly + 32, kg(srcTot[g]), { a: "end", s: 13, c: MUTED }));
-        // white seams between fixed orders / own pool / mixed lot on the bar
-        [cOf(g), cOf(g) + o[g]].forEach((c, i) => { if (c > 0 && c < srcTot[g] && (i === 0 ? (o[g] > 0 || inb[g] > 0) : inb[g] > 0 && o[g] > 0)) out.push(svg("rect", { x: XS, y: sY[g] + c * s - 1, width: BW, height: 2, fill: "#fff" })); });
-      });
-      // destinations
-      spread(live.map(b => ({ b, y: dY[b] + Math.max(dk(b) * s, 18) / 2 - 17 }))).forEach(({ b, y: ly }) => {
-        const k = dk(b), g = b.startsWith("grade-") || b.startsWith("contract-") ? b.slice(-1) : null, fit = fitOf(b);
-        out.push(svg("rect", { x: XD, y: dY[b], width: DW, height: Math.max(2, k * s), rx: 4, fill: g ? GC[g] : MIXC, opacity: b.startsWith("contract-") ? .55 : 1, class: "dnode", "data-b": b }));
-        const sub = b.startsWith("contract-") ? "fixed orders, not auctioned" : b === "blended" && stuck ? `incl. ${kg(stuck)} too small for its own pool` : fit ? fit[0] : "";
-        out.push(svg("text", { x: XD + DW + 14, y: ly + 14, "font-size": 15, "font-weight": 700, fill: INK }, BOOKNAME(b), svg("tspan", { dx: 8, "font-weight": 400, fill: MUTED }, kg(k))),
-          text(XD + DW + 14, ly + 32, sub, { s: 13, c: fit && fit[1] === "warn" ? "#a8611a" : fit ? "#2f7a43" : MUTED }));
-      });
-      // handles: the boundary between a grade's own pool and the mixed lot, and the mixed lot's top edge
+      return { own, rest };
+    };
+    const segsOf = (ls) => {        // one slice per farmer and grade
+      const m = new Map();
+      ls.forEach(l => { const k = l.farmer + l.g; const e = m.get(k) || { kg: 0, g: l.g, name: l.name }; e.kg += l.kg; m.set(k, e); });
+      return [...m.values()].map(e => ({ kg: e.kg, c: GC[e.g], t: `${e.name || "Farmer"}, grade ${e.g}: ${kg(e.kg)}` }));
+    };
+    const sum = (ls) => ls.reduce((t, l) => t + l.kg, 0);
+
+    const build = (pl) => {
+      const o = Object.fromEntries(GR.map(g => [g, sum(pl.own[g] || [])]));
+      const inb = Object.fromEntries(GR.map(g => [g, Math.max(0, (mv[g] || 0) - o[g])]));
+      const out = [];
+      // legend + column header
+      const lg = [["fixed orders, not auctioned", "#9aa6a2", .5], ["own pool", "#6a7488", 1], ["mixed lot", MIXC, 1]];
+      let lx = XB; lg.forEach(([t, c, op]) => { out.push(svg("rect", { x: lx, y: 8, width: 12, height: 12, rx: 3, fill: c, opacity: op }), text(lx + 18, 19, t, { s: 12.5, c: MUTED })); lx += 28 + t.length * 6.6; });
+      const seg = (x, y, w, c, op, b, label) => svg("g", { class: "seg" + (hl === b ? " on" : ""), "data-to": b },
+        svg("rect", { x, y, width: Math.max(w, 1), height: BH, rx: 5, fill: c, opacity: op }),
+        w > 54 ? text(x + w / 2, y + BH / 2 + 5, label, { a: "middle", s: 13, c: "#fff", w: 600 }) : null);
       const hs = [];
-      GR.forEach(g => { if (mv[g] >= minK) hs.push({ k: "grade-" + g, x: XS + BW / 2, y: sY[g] + (cOf(g) + o[g]) * s, label: `Grade ${g} own pool`, val: o[g], min: 0, max: mv[g],
-        pos: (yy) => clamp(Math.round((yy - (sY[g] + cOf(g) * s)) / s / 10) * 10, 0, mv[g]), change: (r) => ({ grade: g, kg: r }), key: "grade-" + g, tip: (r) => r > 0 && r < minK ? `under ${kg(minK)}: joins the mixed lot` : `own pool ${kg(after({ grade: g, kg: r })[g])}` }); });
-      if (spotKg - stuck > 0 && dY.blended !== undefined) hs.push({ k: "blended", x: XD + DW / 2, y: dY.blended, label: "Mixed lot", val: dk("blended"), min: stuck, max: spotKg,
-        pos: (yy) => clamp(Math.round((curBottom - yy) / s / 10) * 10, stuck, spotKg), change: (r) => ({ blended: r }), key: "blended", tip: (r) => `mixed lot ${kg(Math.max(r, stuck))}` });
+      srcs.forEach((g, i) => {
+        const y = TOP + i * ROW, c = cOf(g), x0 = XB, xo = x0 + c * sx, xm = xo + o[g] * sx;
+        out.push(text(XB - 14, y + BH / 2 - 2, "Grade " + g, { a: "end", s: 15, w: 700 }), text(XB - 14, y + BH / 2 + 14, kg(srcTot[g]), { a: "end", s: 12.5, c: MUTED }));
+        if (c > 0) out.push(seg(x0, y, c * sx, GC[g], .5, "contract-" + g, kg(c)));
+        if (o[g] > 0) out.push(seg(xo, y, o[g] * sx, GC[g], 1, "grade-" + g, kg(o[g])));
+        if (inb[g] > 0) out.push(seg(xm, y, inb[g] * sx, MIXC, 1, "blended", kg(inb[g])));
+        if (mv[g] >= minK) hs.push({ k: "grade-" + g, x: xm, y: y + BH / 2, label: `Grade ${g} own pool`, val: o[g], min: 0, max: mv[g],
+          pos: (xx) => clamp(Math.round((xx - xo) / sx / 10) * 10, 0, mv[g]), change: (r) => ({ grade: g, kg: r }), key: "grade-" + g,
+          tip: (r) => r > 0 && r < minK ? `under ${kg(minK)}: joins the mixed lot` : `own pool ${kg(o[g])}` });
+        else if (mv[g] > 0) out.push(text(XB + srcTot[g] * sx + 12, y + BH / 2 + 5, `${kg(mv[g])} is under ${kg(minK)}, too little for its own pool`, { s: 12.5, c: MUTED }));
+      });
+      // the mixed lot by grade: what the grades hand over
+      const yM = TOP + srcs.length * ROW, tM = GR.reduce((t, g) => t + inb[g], 0);
+      out.push(text(XB - 14, yM + BH / 2 - 2, "Mixed lot", { a: "end", s: 15, w: 700 }), text(XB - 14, yM + BH / 2 + 14, kg(tM), { a: "end", s: 12.5, c: MUTED }));
+      let xx = XB; GR.forEach(g => { if (inb[g] > 0) { out.push(seg(xx, yM, inb[g] * sx, GC[g], 1, "blended", kg(inb[g]))); xx += inb[g] * sx; } });
+      if (!tM) out.push(text(XB, yM + BH / 2 + 5, "empty: every grade has its own pool", { s: 13, c: MUTED }));
+      out.push(svg("line", { x1: XB, x2: XB, y1: TOP - 6, y2: yM + BH + 6, stroke: GRID, "stroke-width": 1.5 }));
       hs.forEach(h => {
         const step = (d, big) => { const r = clamp(h.val + d * (big ? 50 : 10), h.min, h.max); drag = { h, raw: r }; paint(h.change(r)); clearTimeout(step.t); step.t = setTimeout(() => { drag = null; focusKey = h.k; save({ [h.key]: r }, {}); }, 450); };
-        const gEl = svg("g", { class: "hnd" + (drag && drag.h.k === h.k ? " on" : ""), transform: `translate(${h.x} ${h.y})`, tabindex: 0, role: "slider", "data-k": h.k, "aria-label": `kg in ${h.label}`, "aria-valuemin": h.min, "aria-valuemax": h.max, "aria-valuenow": Math.round(h.val),
-          onkeydown: (e) => { const d = { ArrowUp: h.k === "blended" ? 1 : -1, ArrowDown: h.k === "blended" ? -1 : 1, ArrowLeft: h.k === "blended" ? -1 : -1, ArrowRight: h.k === "blended" ? 1 : 1 }[e.key]; if (d) { e.preventDefault(); step(d, e.shiftKey); } },
+        out.push(svg("g", { class: "hnd" + (drag && drag.h.k === h.k ? " on" : ""), transform: `translate(${h.x} ${h.y})`, tabindex: 0, role: "slider", "data-k": h.k, "aria-label": `kg in ${h.label}`, "aria-valuemin": h.min, "aria-valuemax": h.max, "aria-valuenow": Math.round(h.val),
+          onkeydown: (e) => { const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (d) { e.preventDefault(); step(d, e.shiftKey); } },
           onpointerdown: (e) => {
-            e.preventDefault(); const r = fl.getBoundingClientRect(), kx = W / r.width, at = (ev) => h.pos((ev.clientY - r.top) * kx - 0);
+            e.preventDefault(); const r = fl.getBoundingClientRect(), kx = W / r.width, at = (ev) => h.pos((ev.clientX - r.left) * kx);
             const mvf = (ev) => { drag = { h, raw: at(ev) }; paint(h.change(drag.raw)); };
             const up = (ev) => { removeEventListener("pointermove", mvf); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); const raw = at(ev); drag = null; focusKey = h.k; save({ [h.key]: raw }, {}); };
             addEventListener("pointermove", mvf); addEventListener("pointerup", up); addEventListener("pointercancel", up); mvf(e);
           } },
-          svg("rect", { x: -26, y: -18, width: 52, height: 36, fill: "transparent" }), svg("rect", { class: "pill", x: -19, y: -9, width: 38, height: 18, rx: 9 }),
-          svg("path", { class: "grip", d: "M-7 -2.5H7M-7 2.5H7" }));
-        out.push(gEl);
-        if (drag && drag.h.k === h.k) { const tx = h.k === "blended" ? h.x - 14 : h.x + 30; out.push(text(tx, h.y + 5, h.tip(drag.raw), { a: h.k === "blended" ? "end" : "start", s: 13.5, w: 700, k: "dragtip" })); }
+          svg("rect", { x: -16, y: -24, width: 32, height: 48, fill: "transparent" }), svg("rect", { class: "pill", x: -9, y: -17, width: 18, height: 34, rx: 9 }),
+          svg("path", { class: "grip", d: "M-2.5 -6V6M2.5 -6V6" })));
+        if (drag && drag.h.k === h.k) out.push(text(h.x, h.y - 24, h.tip(drag.raw), { a: "middle", s: 13.5, w: 700, k: "dragtip" }));
       });
-      return out;
+      return { out, o, inb };
     };
-    // the product cards below only change their ring and kg while dragging
+    // the product cards below follow while dragging: rings split by farmer, kg, offered bar and slider
     const paint = (change) => {
-      const o = change ? after(change) : ownNow();
-      fl.replaceChildren(...build(o));
-      const inb = Object.fromEntries(GR.map(g => [g, Math.max(0, (mv[g] || 0) - o[g])]));
-      const upd = (b, mix, k) => { const r = refs[b]; if (!r) return; r.ring.replaceChildren(planRing(b, mix, k, 72)); if (r.vol && document.activeElement !== r.vol.r) { r.vol.r.value = k; r.vol.out.textContent = kg(k); }
+      const o0 = change ? after(change) : null, pl = place(o0), b = build(pl), o = b.o, inb = b.inb;
+      fl.replaceChildren(...b.out);
+      const upd = (nm, ls, mix, k) => { const r = refs[nm]; if (!r) return; r.ring.replaceChildren(planRing(nm, mix, k, 88, segsOf(ls)));
+        if (r.meta) r.meta.textContent = new Set(ls.map(l => l.farmer)).size + " sellers" + (r.metaExtra || "");
+        if (r.vol && document.activeElement !== r.vol.r) { r.vol.r.value = k; r.vol.out.textContent = kg(k); }
         if (r.bar) { r.bar.fill.style.width = Math.max(k ? 2 : 0, k / maxKg * 100) + "%"; r.bar.num.textContent = kg(k); } };
-      GR.forEach(g => upd("grade-" + g, o[g] ? { [g]: o[g] } : {}, o[g]));
-      upd("blended", inb, GR.reduce((t, g) => t + inb[g], 0));
+      GR.forEach(g => upd("grade-" + g, pl.own[g] || [], o[g] ? { [g]: o[g] } : {}, o[g]));
+      upd("blended", pl.rest, inb, GR.reduce((t, g) => t + inb[g], 0));
     };
-    const setHl = (b) => { hl = b; fl.querySelectorAll(".rib").forEach(r => r.classList.toggle("on", !!b && r.dataset.to === b)); fl.classList.toggle("hl", !!b); };
+    const setHl = (b) => { hl = b; fl.querySelectorAll(".seg").forEach(r => r.classList.toggle("on", !!b && r.dataset.to === b)); fl.classList.toggle("hl", !!b); };
 
     // ---- price board: one small card per auctioned product ----
     const pools = names.filter(b => !b.startsWith("contract-"));
@@ -1186,7 +1200,8 @@ async function planEditor(aid) {
       const bk = v.books[b] || { kg: 0, mix: {}, lots: 0 }, st = v.start[b] || {}, pl = v.plan[b] || {};
       st.aiPrice = ai[b];
       const g = b.startsWith("grade-") ? b.slice(-1) : null, col = g ? GC[g] : MIXC, dem = st.demand_kg || pl.demand_kg || 0, fit = fitOf(b);
-      const rw = el("div", { class: "ringw" }, planRing(b, bk.mix, bk.kg, 72)); refs[b] = { ring: rw };
+      const pl0 = place(null), ls0 = g ? (pl0.own[g] || []) : pl0.rest;
+      const rw = el("div", { class: "ringw" }, planRing(b, bk.mix, bk.kg, 88, segsOf(ls0))); refs[b] = { ring: rw };
       const bar = (cls, label, k) => {
         const fill = el("i", { class: cls, style: `width:${Math.max(k ? 2 : 0, k / maxKg * 100)}%;--c:${col}` }), num = el("b", { class: "small" }, kg(k));
         if (cls === "off") refs[b].bar = { fill, num };
@@ -1204,7 +1219,8 @@ async function planEditor(aid) {
       const why = bk.kg ? [...new Set([pl.reason, st.why].filter(Boolean).join("; ").split("; "))].join("; ") : "";
       const fc = st.ai ? `Likely sold: about ${kg(Math.min(st.ai.sold_kg, bk.kg))}, farmers get ${money(st.ai.p10)}-${money(st.ai.p90)} per kg (${st.ai.bidders} bidders).` : "";
       return el("section", { class: "pc" + (bk.kg ? "" : " empty"), style: `--c:${col}`, onmouseenter: () => { if (!drag) setHl(b); }, onmouseleave: () => setHl(null) },
-        el("div", { class: "pch" }, rw, el("div", {}, el("h4", {}, BOOKNAME(b)), el("div", { class: "small muted" }, bk.kg ? `${bk.lots} lots` + (st.buyers ? `, ${st.buyers} buyer${st.buyers === 1 ? "" : "s"} asked` : "") : "empty"))),
+        el("div", { class: "pch" }, rw, el("div", {}, el("h4", {}, BOOKNAME(b)), (() => { refs[b].metaExtra = bk.kg && st.buyers ? `, ${st.buyers} buyer${st.buyers === 1 ? "" : "s"} asked` : "";
+          const m = el("div", { class: "small muted" }, bk.kg ? new Set(ls0.map(l => l.farmer)).size + " sellers" + refs[b].metaExtra : "empty"); refs[b].meta = m; return m; })())),
         !bk.kg ? [el("p", { class: "small muted pcn" }, b === "blended" ? "Every grade has its own pool, so nothing is mixed."
           : (mv[g] || 0) < minK ? `Grade ${g} has only ${kg(mv[g] || 0)}. A pool needs ${kg(minK)}, so it stays in the mixed lot.` : "Empty. Add coffee with the slider."), volCtl()]
           : [el("div", { class: "dbars" }, bar("off", "offered", bk.kg), bar("ask", "asked", dem)),
@@ -1227,7 +1243,7 @@ async function planEditor(aid) {
           v.edited ? el("button", { class: "ghost", title: "Products and opening prices as Dure first proposed them", onclick: () => save({}, {}, true) }, "Back to Dure's proposal") : null,
           el("button", { class: "primary", onclick: () => act(() => api(`/api/deals/${aid}/plan/approve`, {}), "Plan approved", () => render(false)) }, "Approve plan")])),
       v.brain ? el("div", { class: "pconf " + v.brain.level }, el("b", {}, `Dure's confidence: ${v.brain.level}. `), v.brain.reasons.join("; ") + ".") : null,
-      el("section", { class: "pflow" }, el("div", { class: "pfh" }, el("h3", {}, "Where the coffee goes"), el("span", { class: "small muted" }, "Drag a handle: up sends coffee to the mixed lot, down gives it its own pool.")), fl),
+      el("section", { class: "pflow" }, el("div", { class: "pfh" }, el("h3", {}, "Where the coffee goes"), el("span", { class: "small muted" }, "Drag a handle: left sends coffee to the mixed lot, right gives it its own pool.")), fl),
       el("div", { class: "pboard" }, cards),
       panel("What buyers asked for", "this week's survey answers", reqs));
     if (focusKey) { const f = holder.querySelector(`[data-k="${focusKey}"]`); if (f) f.focus(); focusKey = null; }
