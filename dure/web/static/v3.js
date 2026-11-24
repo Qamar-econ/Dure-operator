@@ -623,10 +623,19 @@ const PAGES_overview = async function () {
     } catch (e) { turns = null; }
   }
   // Alerts and live messages always keep the right column, next to whatever the left column shows
+  requestAnimationFrame(() => requestAnimationFrame(fitRail));
   return el("div", { class: "ov" }, brief, el("div", { class: "ov-main" }, el("div", { class: "ov-l" }, turns, el("div", { class: "ov-row" }, ...stageCards(o, offered, pool)), week),
     el("div", { class: "ov-r" }, alerts, feed)));
 };
 
+// the right column always ends at the bottom of the window: its height follows the scroll (it grows while it sticks to the top)
+function fitRail() {
+  const r = document.querySelector(".ov-r");
+  if (!r) return;
+  const top = Math.max(r.parentElement.getBoundingClientRect().top, 64);
+  r.style.height = Math.max(380, window.innerHeight - top - 12) + "px";
+}
+if (!window.__ovFit) { window.__ovFit = true; window.addEventListener("scroll", fitRail, { passive: true }); window.addEventListener("resize", fitRail); }
 // ------------------------------------------------------------------ Price: the baseline, worked out in the open
 const PAGES_price = async function () {
   const p = await api("/api/price");

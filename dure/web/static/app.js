@@ -449,10 +449,47 @@ function sIcon(kind) {
   else g.append(svg("circle", { cx: 10, cy: 10, r: 9 }), svg("path", { d: "M10 9v5.4", stroke: "#fff", "stroke-width": 2.2, "stroke-linecap": "round" }), svg("circle", { cx: 10, cy: 5.9, r: 1.3, fill: "#fff" }));
   return g;
 }
+// line icons for what an alert is about (an auction plan, money to pay, a truck, a phone call ...), in a small tinted tile
+const AICON = {
+  gavel: ["M5.5 8.2l3.7-3.7 3.2 3.2-3.7 3.7z", "M11.2 10.3l5.6 5.6", "M3.5 17.5h8"],
+  banknote: ["M2.5 5.5h15v9h-15z", "M10 7.8a2.2 2.2 0 100 4.4 2.2 2.2 0 000-4.4z", "M5 8v4 M15 8v4"],
+  truck: ["M2.5 6h8.5v8H2.5z", "M11 9h3.5l2.5 2.7V14H11z", "M6 14.2a1.6 1.6 0 100 3.2 1.6 1.6 0 000-3.2z", "M14 14.2a1.6 1.6 0 100 3.2 1.6 1.6 0 000-3.2z"],
+  refund: ["M6 7.5h6.5a3.5 3.5 0 010 7H8", "M8.6 4.8L5.8 7.5l2.8 2.7"],
+  wallet: ["M3 6.5h12.5A1.5 1.5 0 0117 8v6.5a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 013 14.5z", "M3 6.5l10-3v3", "M13.4 11.2h.1"],
+  usercheck: ["M8 4a2.6 2.6 0 100 5.2A2.6 2.6 0 008 4z", "M3 16.5c0-3 2.3-4.8 5-4.8s5 1.8 5 4.8", "M13.5 8.5l1.8 1.8 3-3.3"],
+  userplus: ["M8 4a2.6 2.6 0 100 5.2A2.6 2.6 0 008 4z", "M3 16.5c0-3 2.3-4.8 5-4.8s5 1.8 5 4.8", "M15.5 7v5 M13 9.5h5"],
+  phone: ["M5 3.5h3l1.2 3.3-1.8 1.2a9 9 0 004.6 4.6l1.2-1.8 3.3 1.2v3a1.5 1.5 0 01-1.6 1.5A12.5 12.5 0 013.5 5.1 1.5 1.5 0 015 3.5z"],
+  scales: ["M10 3.5v13 M5 16.5h10 M4.5 6.5h11", "M4.5 6.5l-2 5a2.5 2.5 0 004 0z", "M15.5 6.5l-2 5a2.5 2.5 0 004 0z"],
+  flag: ["M5 17.5v-14", "M5 4.5h9l-2 3 2 3H5"],
+  camera: ["M3 7h3l1.2-2h5.6L14 7h3v9H3z", "M10 8.6a2.8 2.8 0 100 5.6 2.8 2.8 0 000-5.6z"],
+  eye: ["M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z", "M10 7.6a2.4 2.4 0 100 4.8 2.4 2.4 0 000-4.8z"],
+  tag: ["M3 3.5h6.5l7.5 7.5-6 6L3.5 9.5z", "M6.6 6.6h.1"],
+  calendar: ["M3.5 5h13v11.5h-13z", "M3.5 8.5h13 M7 3v3 M13 3v3"],
+  bolt: ["M11 2.5L5 11h4.5l-1 6.5L15 8.5h-4.5z"],
+  message: ["M3 4.5h14v9H9l-4 3v-3H3z"],
+  lock: ["M5 9h10v7.5H5z", "M7 9V6.5a3 3 0 016 0V9"],
+  card: ["M2.5 5.5h15v10h-15z", "M2.5 9h15"],
+  clipboard: ["M6 4.5h8v13H6z", "M8 3h4v3H8z", "M8 9.5h4 M8 12.5h4"],
+  warn: ["M10 3l7.5 13h-15z", "M10 8v4 M10 14.2h.1"],
+  info: ["M10 3a7 7 0 100 14 7 7 0 000-14z", "M10 9v4.5 M10 6.6h.1"],
+};
+const ACT_ICON = { approve_auction_plan: "gavel", early_auction: "gavel", express_auction: "bolt", postpone_week: "calendar", pay_farmers: "banknote", pay_drivers: "truck",
+  refund_buyer: "refund", buyer_not_prepaid: "wallet", award_truck_over_cap: "truck", verify_farmer: "usercheck", farmer_followup: "phone", resolve_dispute: "scales",
+  apply_quality_penalty: "flag", review_photo: "camera", review_competition: "eye", accept_below_reserve: "tag" };
+const TXT_ICON = [[/opened with Dure's plan|auction plan/i, "gavel"], [/PIN|locked/i, "lock"], [/phone|USB|SMS .*(send|sent)|carrier/i, "phone"], [/photo/i, "camera"],
+  [/registration|sign-ups?/i, "userplus"], [/cash|paid|pay |payment/i, "banknote"], [/subscription/i, "card"], [/inspector/i, "clipboard"], [/not picked up|truck|driver/i, "truck"],
+  [/too many messages|messages from/i, "message"]];
+// tone: "decide" (needs a person), "urgent", "warn", "info"
+function aIcon(name, tone = "decide") {
+  const g = svg("svg", { viewBox: "0 0 20 20", width: 18, height: 18, fill: "none", stroke: "currentColor", "stroke-width": 1.7, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
+  (AICON[name] || AICON.info).forEach(d => g.append(svg("path", { d })));
+  return el("span", { class: "aicn " + tone }, g);
+}
 const ALEVEL = (l) => ["critical", "crit", "bad"].includes(l) ? "crit" : l === "warn" ? "warn" : "info";
 function alertRow(a, when = true) {
   const k = ALEVEL(a.level);
-  return el("div", { class: "alert arow " + (k === "crit" ? "critical" : k) }, sIcon(k),
+  const kind = (TXT_ICON.find(([rx]) => rx.test(a.text || "")) || [])[1] || (k === "info" ? "info" : "warn");
+  return el("div", { class: "alert arow " + (k === "crit" ? "critical" : k) }, aIcon(kind, k),
     el("div", {}, when && a.created_at ? el("span", { class: "muted small" }, dayhm(a.created_at) + " ") : null, a.text));
 }
 function taskCard(t, compact) {
@@ -462,7 +499,7 @@ function taskCard(t, compact) {
     act(() => api(`/api/approvals/${t.id}`, { approve }), approve ? `${t.approve_label}: done` : "Noted");
   };
   return el("article", { class: `task${urgent ? " urgent" : ""}` },
-    el("div", { class: "t" }, el("span", { class: "tt" }, sIcon("decide"), t.title), el("span", { class: "muted small" }, ago(t.created_at))),
+    el("div", { class: "t" }, el("span", { class: "tt" }, aIcon(ACT_ICON[t.action] || "info", urgent ? "urgent" : "decide"), t.title), el("span", { class: "muted small" }, ago(t.created_at))),
     el("div", { class: "why", title: compact ? t.reason : null }, compact ? t.reason.split(/(?<=[.!?])\s+/).slice(0, 2).join(" ") : t.reason),
     el("div", { class: "acts" },
       el("button", { class: "primary", onclick: () => decide(true) }, t.approve_label),
@@ -2225,7 +2262,7 @@ async function PAGES_money(args) {
     if (g) { g.n++; g.amount += t.amount; g.names.push(t.text.replace(/^(Refund|Chase)\s+/i, "")); } else rows.push({ ...t, n: 1, names: [t.text.replace(/^(Refund|Chase)\s+/i, "")] });
   }
   const todoRow = (t) => el("button", { class: "mt", title: t.n > 1 ? t.names.join(", ") : "", onclick: () => go("deals", t.deal, "money") },
-    sIcon(TODO[t.kind][0]), el("span", {}, t.n > 1 ? (t.kind === "refund" ? `Refund ${t.n} buyers` : `${t.n} buyers owe money`) : t.text), el("span", { class: "muted small" }, t.label), el("b", {}, money(t.amount)));
+    aIcon({ farmers: "banknote", drivers: "truck", refund: "refund", buyer_owes: "wallet" }[t.kind] || "info", t.kind === "buyer_owes" ? "warn" : "decide"), el("span", {}, t.n > 1 ? (t.kind === "refund" ? `Refund ${t.n} buyers` : `${t.n} buyers owe money`) : t.text), el("span", { class: "muted small" }, t.label), el("b", {}, money(t.amount)));
   const todoBox = el("div", { class: "mtodo" });
   const drawTodo = (all) => todoBox.replaceChildren(...[...rows.slice(0, all ? rows.length : 6).map(todoRow),
     ...(rows.length > 6 && !all ? [el("button", { class: "ghost small", onclick: () => drawTodo(true) }, `Show ${rows.length - 6} more`)] : [])]);

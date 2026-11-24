@@ -1261,3 +1261,19 @@ details.pgd > summary { cursor: pointer; color: var(--ink2); margin: 6px 0 2px; 
 .mecon .mtiles { grid-template-columns: 1fr 1fr; } .mecon .ch { flex-wrap: wrap; }
 .mtodo > button.ghost { align-self: flex-start; }
 .fxbar { display: flex; flex-direction: column; gap: 4px; }
+
+/* alert icons: a line icon in a small tile, by what the alert is about */
+.aicn { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 9px; display: inline-grid; place-items: center; background: #e6ecf7; color: #1d3461; }
+.aicn.urgent, .aicn.crit { background: #fbe6df; color: #b3401f; } .aicn.warn { background: #fbf0d5; color: #8a5a07; } .aicn.info { background: #eceff4; color: #5b667a; }
+.aicn svg { width: 18px; height: 18px; }
+html[data-theme="dark"] .aicn { background: #263a60; color: #b9ceff; } html[data-theme="dark"] .aicn.urgent, html[data-theme="dark"] .aicn.crit { background: #4a1f15; color: #f6c3b4; }
+html[data-theme="dark"] .aicn.warn { background: #43350f; color: #f3dc9c; } html[data-theme="dark"] .aicn.info { background: #2a3140; color: #aab4c6; }
+.task .tt { display: inline-flex; gap: 10px; align-items: center; }
+.alert.arow { grid-template-columns: 28px 1fr; } .alert.arow .aicn { margin-top: 0; }
+.mt { grid-template-columns: 28px 1fr auto 96px; }
+/* the right column of the Overview: the full window height, Alerts sized by their content up to ~58%, Live messages take the rest */
+.ov-r { height: calc(100vh - 262px); max-height: none; min-height: 380px; }
+.ov-r .card.alerts { flex: 0 1 auto; min-height: 0; max-height: max(58%, 340px); padding-bottom: 14px; }
+.ov-r .card.feed { flex: 1 1 0; min-height: 150px; }
+.ov-r .card.feed .feed-list { flex: 1 1 0; }
+@media (max-width: 1000px) { .ov-r { height: auto; max-height: none; position: static; } .ov-r .card.alerts { max-height: none; } .ov-r .card.feed { min-height: 320px; flex: none; } }
