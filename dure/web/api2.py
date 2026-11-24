@@ -628,7 +628,7 @@ def register(app, ctx: dict) -> None:
                     out.write(chunk)
             if got != size:
                 raise HTTPException(400, "the upload was cut off; try again")
-            _packs.read_manifest(part)                    # refuse anything that is not signed by Dure before keeping it
+            _packs.read_manifest(part)                    # refuse anything that is not a well-formed pack before keeping it
             await retry(lambda: part.replace(dest))
         except _packs.PackError as e:
             await drop()

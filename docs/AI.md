@@ -8,7 +8,7 @@ comes from the market's own data by ordinary code.** No model invents a fact, se
 
 | Job | Model | Where | Notes |
 | --- | --- | --- | --- |
-| Meaning of an SMS (offer, change, question, complaint …) | **Small AI**: Llama 3.2 3B Instruct with Dure's fine-tune (`dure-reader-v4-3b-q4_k_m.gguf`) | separate model pack `dure-small-ai-*.durepack` (about 2 GB) | optional; without it the intent model decides |
+| Meaning of an SMS (offer, change, question, complaint …) | **Small AI**: Llama 3.2 3B Instruct with Dure's fine-tune v5.1 (`dure-reader-v51-3b-q4_k_m.gguf`; v4 still works) | separate model pack `dure-small-ai-*.durepack` (about 2 GB) | optional; without it the intent model decides |
 | Meaning, fast | **Intent model** (`ai/intent_model.json`) | built in | a small classifier; also the Small AI's second opinion |
 | Numbers and exact replies | **Rules engine** (`ai/coffee_rules.py`, `ai/reader.py`) | built in | kg, sacks, prices, YES/NO; "1,200 kg" is 1200 |
 | Numbers the rules miss, buyers' demand answers | **Number reader**: Qwen2.5-0.5B + Dure LoRA v3, Q8_0 | built-in pack | every value it returns must appear in the SMS |
@@ -38,6 +38,24 @@ Offers, prices, YES/NO and payments keep their fixed texts.
 
 ## How they were measured
 
+Small AI versions on the five hand-written English test sets, same computer, same code as the app
+(every field must be right; 329 messages in all):
+
+| Set | Intent model + rules | v4 | v5 | **v5.1** |
+| --- | --- | --- | --- | --- |
+| A `test_reader_v4` (151) | 89% | 93% | 93% | **144 (95%)** |
+| B `test_reader_v4b` (40) | 95% | 92% | 92% | **36 (90%)** |
+| C `test_reader_v4c` (40) | 88% | 92% | 95% | **38 (95%)** |
+| v5 set (38: questions for the officer, minimum-price changes) | 92% | 68% | 92% | **35 (92%)** |
+| Coverage set `test_reader_cov` (60, written after training) | 78% | 90% | 92% | **57 (95%)** |
+| **All 329** | | 294 | 305 | **310** |
+
+v5.1 is better than v5 on A, C and the coverage set, equal on the v5 set and one message behind on B
+(one message is 2.5 points on a set of 40). The training notebook's own scorer, which runs the model
+on a GPU, gave 315 of 329 for v5.1 against 310 for v5. All sets are written by the team, so they say
+how well the model reads Dure's kind of message, not how farmers write. About 4 s a message on two
+CPU cores.
+
 | Test | Result | Honest note |
 | --- | --- | --- |
 | Small AI on fresh hand-written English test messages (`test_reader_v4c`) | 38 of 40 fully right (95%) | written by the team, not real farmers' texts; about 3.5 s a message on 2 CPU cores |
@@ -53,16 +71,18 @@ Before a pilot, every reader needs testing on real SMS from the market, in Engli
 
 ## Model packs
 
-Models ship as signed packs (`.durepack`): an Ed25519-signed manifest, a SHA-256 for every file
-and the pack's own self-test (sample texts and photos). On Settings, AI the operator chooses a
-pack; Dure checks the signature, the fingerprints and the self-test before switching and keeps the
-previous pack for rollback.
+Models ship as packs (`.durepack`): a plain zip with a manifest, the model files, a SHA-256 for every
+file and the pack's own self-test (sample texts and photos). Nothing is encrypted and there is no
+secret key, so anyone can download a pack, read the manifest, check it and build their own. On
+Settings, AI the operator chooses a pack; Dure checks the fingerprints and the self-test before
+switching and keeps the previous pack for rollback. To know a pack is the one Dure published, compare
+its SHA-256 with `SHA256SUMS.txt` on the release page.
 
-- Build a pack: `tools/make_pack.py` (needs the private signing key, kept off the repository).
+- Build a pack: `python tools/make_pack.py <name> OUT.durepack --small-ai model.gguf` (no key needed).
 - The Windows build bundles the built-in pack from the `models` branch (Git LFS) with
   `tools/bundle_pack.py`. The Small AI pack is attached to a release by `attach-pack.yml`, which
-  assembles it from the public signed manifest in `packaging/packs/` and the GGUF on the
-  `reader-v4-build` release. No key goes to CI.
+  assembles it from the public manifest in `packaging/packs/` and the GGUF on a model-build
+  release (`reader-v51-build`). There is no key or secret anywhere in the process.
 
 ## Training
 

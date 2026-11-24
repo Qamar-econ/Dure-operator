@@ -138,7 +138,7 @@ def load_coffee_models(settings: Settings):
     return (_LOADED.get(key_r) if p["reader"]["path"] else None), (_LOADED.get(key_g) if p["photo"]["path"] else None)
 
 
-SMALL_AI_FILES = ("dure-reader-v4-3b-q4_k_m.gguf", "Llama-3.2-3B-Instruct-Q4_K_M.gguf")   # the 1B fine-tune scored below the intent model
+SMALL_AI_FILES = ("dure-reader-v51-3b-q4_k_m.gguf", "dure-reader-v4-3b-q4_k_m.gguf", "Llama-3.2-3B-Instruct-Q4_K_M.gguf")   # the 1B fine-tune scored below the intent model
 
 
 def small_ai_ctx(path: str) -> int:
@@ -154,7 +154,7 @@ def load_small_ai(settings: Settings):
         return None
     from .ai import packs
     path, sha, _ = packs.choose(packs.installed(*model_dirs()), "small_ai", settings.ai.pack)
-    if path:                                              # a signed model pack (the usual way to get the 3B)
+    if path:                                              # a model pack (the usual way to get the 3B)
         key = ("small_ai", path)
         if key not in _LOADED:
             _LOADED[key] = LocalLLM(path, n_ctx=small_ai_ctx(path), n_threads=settings.ai.n_threads, max_tokens=48, expected_sha256=sha)

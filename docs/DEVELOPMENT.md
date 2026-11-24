@@ -47,9 +47,9 @@ Reader evaluations are separate (`tools/eval_coffee_reader.py`, `tools/buyer/eva
 
 | Workflow | Runs on | Does |
 | --- | --- | --- |
-| `build-windows.yml` | tag `v*`, or by hand with a version | tests, `pip-audit`, PyInstaller, window check, model pack (signature, fingerprints, self-test), both APKs, Inno Setup, `SHA256SUMS.txt`, and the GitHub release with `packaging/RELEASE_NOTES.md` as its text |
+| `build-windows.yml` | tag `v*`, or by hand with a version | tests, `pip-audit`, PyInstaller, window check, model pack (fingerprints, self-test), both APKs, Inno Setup, `SHA256SUMS.txt`, and the GitHub release with `packaging/RELEASE_NOTES.md` as its text |
 | `build-android.yml` | called by the Windows build, or by hand | builds Dure Relay and Dure Test Phone; signs with `DURE_KEYSTORE_B64`/`DURE_KEYSTORE_PASS` if set, else a debug key |
-| `attach-pack.yml` | by hand | assembles the Small AI pack from the signed manifest and attaches it to a release |
+| `attach-pack.yml` | by hand | assembles the Small AI pack from its public manifest and attaches it to a release |
 | `train-reader.yml`, `convert-reader.yml`, `eval-reader.yml` | by hand | reader training, GGUF conversion, evaluation |
 
 ## Making a release
@@ -59,8 +59,8 @@ Reader evaluations are separate (`tools/eval_coffee_reader.py`, `tools/buyer/eva
 2. Commit to `main`, tag `vX.Y.Z` and push the tag. `build-windows.yml` builds and publishes.
 3. If the Small AI pack changed, run `attach-pack.yml` for the new tag.
 
-Keys never go into the repository or CI logs: the model-pack signing key and the Android keystore
-are kept offline by the maintainer.
+Secrets never go into the repository or CI logs: the Android keystore is kept offline by the
+maintainer. Model packs use no key at all.
 
 ## Conventions
 

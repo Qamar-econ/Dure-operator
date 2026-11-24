@@ -1,15 +1,14 @@
-"""Build a signed Dure model pack (.durepack).
+"""Build a Dure model pack (.durepack). No key is needed: a pack is a zip with a manifest and the model files.
 
-  DURE_PACK_KEY=<base64 Ed25519 private key> python tools/make_pack.py models-2026.11.2 OUT.durepack \
+  python tools/make_pack.py models-2026.11.2 OUT.durepack \
       --reader dure-coffee-reader-v3-q8_0.gguf --photo clip_vision_int8.onnx --notes "what changed"
 
 The pack carries its own checks: 16 held-out farmer texts and 4 buyer texts the reader must read correctly
 (at least reader_min), and the three sample photos with their grades. Dure runs them before switching.
 """
-import argparse, base64, hashlib, json, os, sys, zipfile
+import argparse, hashlib, json, os, sys, zipfile
 from datetime import datetime, timezone
 from pathlib import Path
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 ROOT = Path(__file__).resolve().parents[1]
 ap = argparse.ArgumentParser()
@@ -45,10 +44,8 @@ if a.photo:
 man = {"pack": a.pack, "created": datetime.now(timezone.utc).isoformat(timespec="seconds"), "min_app": a.min_app,
        "models": [{k: v for k, v in m.items() if k != "src"} for m in models], "checks": checks, "notes": a.notes}
 body = json.dumps(man, indent=1).encode()
-key = Ed25519PrivateKey.from_private_bytes(base64.b64decode(os.environ["DURE_PACK_KEY"]))
 with zipfile.ZipFile(a.out, "w", zipfile.ZIP_STORED) as z:
     z.writestr("manifest.json", body)
-    z.writestr("manifest.sig", base64.b64encode(key.sign(body)))
     for m in models:
         z.write(m["src"], m["file"])
     for c in checks.get("photo", []):

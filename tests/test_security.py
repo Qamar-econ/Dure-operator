@@ -542,18 +542,17 @@ def test_window_show_needs_the_instance_token(tmp_path):
     assert c.post("/api/window/show", json={}, headers={"x-dure-instance": "t" * 32}).status_code == 200 and called
 
 
-def test_model_pack_upload_keeps_only_signed_packs(tmp_path, monkeypatch):
+def test_model_pack_upload_keeps_only_well_formed_packs(tmp_path, monkeypatch):
     import io, zipfile
     monkeypatch.setenv("DURE_MODELS", str(tmp_path / "models"))
     rt, c, _ = make(tmp_path)
     csrf = login(c)
     h = {"x-csrf": csrf, "content-type": "application/octet-stream"}
     buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as z:                       # looks like a pack, but nobody signed it
+    with zipfile.ZipFile(buf, "w") as z:                       # looks like a pack, but lists no models
         z.writestr("manifest.json", json.dumps({"pack": "evil", "models": []}))
-        z.writestr("manifest.sig", "AAAA")
     r = c.post("/api/packs/upload", content=buf.getvalue(), headers=dict(h, **{"x-filename": "evil.durepack"}))
-    assert r.status_code == 400 and "signed" in r.json()["detail"]
+    assert r.status_code == 400 and "no models" in r.json()["detail"]
     r = c.post("/api/packs/upload", content=b"x" * 10, headers=dict(h, **{"x-filename": "../../x.durepack"}))
     assert r.status_code == 400
     r = c.post("/api/packs/upload", content=b"x" * 10, headers=dict(h, **{"x-filename": "a.exe"}))
@@ -562,6 +561,22 @@ def test_model_pack_upload_keeps_only_signed_packs(tmp_path, monkeypatch):
     assert not list(folder.glob("*.durepack")) and not list(folder.glob("*.upload"))
     r = c.post("/api/packs/upload", content=buf.getvalue(), headers={"content-type": "application/octet-stream", "x-filename": "a.durepack"})
     assert r.status_code == 403                                 # no CSRF token
+
+
+def test_model_pack_checks_every_file_against_the_manifest(tmp_path):
+    import hashlib, zipfile
+    from dure.ai import packs
+    data = b"model bytes"
+    man = {"pack": "demo-1", "created": "2026-11-25", "models": [{"role": "small_ai", "file": "m.gguf", "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}]}
+    good, bad = tmp_path / "good.durepack", tmp_path / "bad.durepack"
+    for path, body in ((good, data), (bad, b"tampered!!!")):
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("manifest.json", json.dumps(man)); z.writestr("m.gguf", body)
+    m, folder = packs.unpack(good, tmp_path / "models")
+    assert (folder / "m.gguf").read_bytes() == data and m["pack"] == "demo-1"
+    with pytest.raises(packs.PackError, match="fingerprint"):
+        packs.unpack(bad, tmp_path / "models2")
+    assert not list((tmp_path / "models2").glob("*.partial"))
 
 
 def test_every_json_endpoint_reads_its_body(tmp_path):

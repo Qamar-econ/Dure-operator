@@ -1,12 +1,12 @@
 {
- "pack": "dure-small-ai-2026.11.2",
- "created": "2026-11-12T03:54:28+00:00",
- "min_app": "3.0.0",
+ "pack": "dure-small-ai-2026.11.3",
+ "created": "2026-11-24T16:39:50+00:00",
+ "min_app": "0.2.0",
  "models": [
   {
    "role": "small_ai",
-   "file": "dure-reader-v4-3b-q4_k_m.gguf",
-   "sha256": "5f0ddd82640d24b8c7072e11286cd60c45eebc27562e2f3375b3d3813fec810a",
+   "file": "dure-reader-v51-3b-q4_k_m.gguf",
+   "sha256": "dc4f44469f6832db857ef0f9dcc59223ebffe93c18d80d3aa024b5fd5003537c",
    "bytes": 2019376832
   }
  ],
@@ -326,5 +326,5 @@
   ],
   "small_ai_min": 0.85
  },
- "notes": "Small AI: Dure's fine-tuned Llama 3.2 3B reader. Reads every farmer message; 95% fully right on fresh test messages (intent model alone 75%). Built with Llama."
+ "notes": "Small AI v5.1: Llama 3.2 3B fine-tuned on the v5 reading and phrasing rows plus 2,400 farmer-voice paraphrases (teacher-written, rule-checked). Reads offers, changes, questions and complaints; also words the answers (checked by Dure before sending)."
 }

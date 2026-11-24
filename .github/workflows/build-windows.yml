@@ -22,8 +22,8 @@ jobs:
     needs: android
     runs-on: windows-latest
     env:
-      # The model pack lives on the "models" branch (Git LFS). Its signature is checked by
-      # tools/bundle_pack.py with the public key inside Dure; the fingerprint below pins the exact file.
+      # The model pack lives on the "models" branch (Git LFS). Its fingerprints are checked by
+      # tools/bundle_pack.py against its manifest; the fingerprint below pins the exact file.
       MODEL_PACK_FILE: dure-models-2026.11.1.durepack
       MODEL_PACK_SHA256: 2d81ed0d30cee2aba5f8584611ad3a2e8c59a75f61e0b97ca1686739c588cac9
       DURE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version || '0.1.0-dev' }}
@@ -80,7 +80,7 @@ jobs:
           path: build/pack
           persist-credentials: false
 
-      - name: Bundle the AI models (signed pack, verified and self-tested before it ships)
+      - name: Bundle the AI models (pack verified and self-tested before it ships)
         shell: pwsh
         run: |
           # same inert diskcache stub as inside Dure.exe, so the self-test runs the models the way the program will

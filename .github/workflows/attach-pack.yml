@@ -1,8 +1,8 @@
 name: Attach a model pack to a release
 
-# Builds the signed .durepack from its public, already-signed manifest and the model file published on the
-# reader-v4-build release, checks the file against the fingerprint inside the signed manifest and the signature
-# against Dure's public key, and attaches it to a release. No signing key is needed or used here.
+# Builds the .durepack from its public manifest (packaging/packs/) and the model file published on a model-build
+# release, checks the file against the SHA-256 in the manifest, runs the pack through Dure's own reader
+# (dure.ai.packs.read_manifest) and attaches it to a release. There is no key or secret: anyone can repeat this.
 
 on:
   workflow_dispatch:
@@ -13,7 +13,11 @@ on:
       pack:
         description: "Pack name"
         required: true
-        default: "dure-small-ai-2026.11.2"
+        default: "dure-small-ai-2026.11.3"
+      source:
+        description: "Release that holds the model file named in the manifest"
+        required: true
+        default: "reader-v51-build"
 
 permissions:
   contents: write
@@ -25,6 +29,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       PACK: ${{ inputs.pack }}
       TAG: ${{ inputs.tag }}
+      SOURCE: ${{ inputs.source }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,12 +41,12 @@ jobs:
         run: |
           [[ "$PACK" =~ ^[a-z0-9.-]+$ ]] || { echo "bad pack name"; exit 1; }
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad tag"; exit 1; }
-          test -f "packaging/packs/$PACK.manifest.json" && test -f "packaging/packs/$PACK.manifest.sig"
-      - name: Fetch the model file named in the signed manifest
+          [[ "$SOURCE" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad source"; exit 1; }
+          test -f "packaging/packs/$PACK.manifest.json"
+      - name: Fetch the model file named in the manifest
         run: |
-          pip install --quiet cryptography==50.0.1
           FILE=$(python -c "import json,os; m=json.load(open(f'packaging/packs/{os.environ[\"PACK\"]}.manifest.json')); print(m['models'][0]['file'])")
-          gh release download reader-v4-build -R "$GITHUB_REPOSITORY" -p "$FILE" -D "$RUNNER_TEMP/m"
+          gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" -p "$FILE" -D "$RUNNER_TEMP/m"
           echo "FILE=$FILE" >> "$GITHUB_ENV"
       - name: Assemble, verify and attach
         run: |
@@ -52,7 +57,6 @@ jobs:
           from dure.ai import packs
           name, tmp = os.environ["PACK"], Path(os.environ["RUNNER_TEMP"])
           man = Path(f"packaging/packs/{name}.manifest.json").read_bytes()
-          sig = Path(f"packaging/packs/{name}.manifest.sig").read_bytes()
           m = json.loads(man)
           for f in m["models"]:
               src = tmp / "m" / f["file"]
@@ -60,14 +64,13 @@ jobs:
               with open(src, "rb") as fh:
                   for c in iter(lambda: fh.read(1 << 20), b""):
                       h.update(c)
-              assert h.hexdigest() == f["sha256"], f"{f['file']}: fingerprint does not match the signed manifest"
+              assert h.hexdigest() == f["sha256"], f"{f['file']}: fingerprint does not match the manifest"
           out = tmp / f"{name}.durepack"
           with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
               z.writestr("manifest.json", man)
-              z.writestr("manifest.sig", sig)
               for f in m["models"]:
                   z.write(tmp / "m" / f["file"], f["file"])
-          packs.read_manifest(out)          # signature against the public key built into Dure
+          packs.read_manifest(out)          # the same check Dure runs when a pack is chosen
           print("pack ok:", out, out.stat().st_size)
           PY
           sha256sum "$RUNNER_TEMP/$PACK.durepack"

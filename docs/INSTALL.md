@@ -38,7 +38,7 @@ From [Releases](../../releases) take the newest version:
 ## 3. Add the Small AI (recommended)
 
 Copy the `.durepack` file to the laptop (a USB stick is fine). Open **Settings, AI**, choose the file
-and press **Install**. Dure checks the signature, the fingerprints and a self-test before switching,
+and press **Install**. Dure checks the fingerprints and a self-test before switching,
 and keeps the previous pack so it can roll back. Without it, Dure reads messages with its fast intent
 model and rules.
 
