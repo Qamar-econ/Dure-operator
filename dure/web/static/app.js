@@ -1461,10 +1461,13 @@ function dealLots(d) { return lotsTable(d.lots, true); }
 function dealBids(d) {
   return el("div", { class: "page" }, Object.entries(d.books).map(([b, x]) => panel(BOOKNAME(b),
     x.contract ? `${kg(x.supply_kg)} for fixed orders` : `${kg(x.supply_kg)} offered${x.clearing ? `, farmers paid ${money(x.clearing)}/kg (each buyer pays its own bid)` : ""}`,
-    table([{ h: "Kind", f: r => r.round === 1 ? "sealed bid" : "last call" }, { h: "Buyer", f: r => r.buyer }, { h: "Price", num: 1, f: r => money(r.price) }, { h: "Kg", num: 1, f: r => n0(r.kg) },
-      { h: "Time", f: r => dayhm(r.created_at) }], x.bids, { empty: "No bids.", click: r => r.buyer_id && openPerson(r.buyer_id) }))),
-    panel("Awards", "", table([{ h: "Buyer", f: a => a.buyer }, { h: "Product", f: a => a.book }, { h: "Kg", num: 1, f: a => n0(a.kg) }, { h: "Price", num: 1, f: a => money(a.price) },
-      { h: "Confirmed", f: a => a.dropped ? tag("dropped", "bad") : a.confirmed ? tag("yes", "good") : tag("waiting", "warn") }], d.allocations, { click: a => openPerson(a.buyer_id) })),
+    sortTable([{ h: "Kind", k: r => r.round, f: r => r.round === 1 ? "sealed bid" : "last call" }, { h: "Buyer", k: r => r.buyer, f: r => r.buyer }, { h: "Price", num: 1, k: r => r.price, f: r => money(r.price) },
+      { h: "Kg", num: 1, k: r => r.kg, f: r => n0(r.kg) }, { h: "Time", k: r => r.created_at, f: r => dayhm(r.created_at) }], x.bids,
+      { id: "bids-" + b, sort: { h: "Price", dir: "desc" }, empty: "No bids.", click: r => r.buyer_id && openPerson(r.buyer_id) }))),
+    panel("Awards", "", sortTable([{ h: "Buyer", k: a => a.buyer, f: a => a.buyer }, { h: "Product", k: a => a.book, f: a => a.book }, { h: "Kg", num: 1, k: a => a.kg, f: a => n0(a.kg) },
+      { h: "Price", num: 1, k: a => a.price, f: a => money(a.price) },
+      { h: "Confirmed", k: a => a.dropped ? 0 : a.confirmed ? 2 : 1, f: a => a.dropped ? tag("dropped", "bad") : a.confirmed ? tag("yes", "good") : tag("waiting", "warn") }], d.allocations,
+      { id: "awards", click: a => openPerson(a.buyer_id) })),
     el("p", { class: "small muted" }, "Tap a bid or an award to open that buyer's messages."));
 }
 function dealMoney(d) {
@@ -1833,9 +1836,9 @@ function dealCheck(d) {
       act(() => api("/api/inspections", { lot: f.lot.value, kg: +f.kg.value, moisture: +f.m.value, foreign: +f.fo.value, splits: +f.s.value }), "Check recorded"); } },
       el("label", {}, "Lot", f.lot), el("label", {}, "Weight (kg)", f.kg), el("label", {}, M[0], f.m), el("label", {}, M[1], f.fo), el("label", {}, M[2], f.s),
       el("button", { class: "primary", type: "submit" }, "Save check"))) : null,
-    panel("Checked lots", "", table([{ h: "Lot", f: i => i.code }, { h: "Kg", num: 1, f: i => n0(i.weight_kg) }, { h: M[0], num: 1, f: i => i.moisture },
-      { h: M[1], num: 1, f: i => i.foreign_pct }, { h: M[2], num: 1, f: i => i.splits_pct }, { h: "Grade", f: i => gdot(i.grade) || tag("failed", "bad") },
-      { h: "Sample", f: i => i.sample_code }, { h: "When", f: i => dayhm(i.created_at) }], d.inspections, { empty: "No checks yet." })));
+    panel("Checked lots", "", sortTable([{ h: "Lot", k: i => i.code, f: i => i.code }, { h: "Kg", num: 1, k: i => i.weight_kg, f: i => n0(i.weight_kg) }, { h: M[0], num: 1, k: i => i.moisture, f: i => i.moisture },
+      { h: M[1], num: 1, k: i => i.foreign_pct, f: i => i.foreign_pct }, { h: M[2], num: 1, k: i => i.splits_pct, f: i => i.splits_pct }, { h: "Grade", k: i => i.grade || "z", f: i => gdot(i.grade) || tag("failed", "bad") },
+      { h: "Sample", k: i => i.sample_code, f: i => i.sample_code }, { h: "When", k: i => i.created_at, f: i => dayhm(i.created_at) }], d.inspections, { id: "checks", sort: { h: "When", dir: "desc" }, empty: "No checks yet." })));
 }
 function dealJournal(d) { return panel("Why Dure did what it did in this deal", "", journal(d.journal || [])); }
 
