@@ -32,7 +32,8 @@ function popWindow(kind, route, sx, sy, size) {
   const name = "dure-" + kind + "-" + route.split("/")[0];
   const old = POP[name];
   if (old && !old.closed) { try { old.focus(); return old; } catch (e) { } }
-  const w = size ? size[0] : Math.min(1280, Math.max(900, screen.availWidth - 160)), h = size ? size[1] : Math.min(880, Math.max(640, screen.availHeight - 120));
+  // a page opens at the size of the window it came from (so it looks the same), but never larger than the screen
+  const w = size ? size[0] : Math.max(900, Math.min(window.outerWidth || 1280, screen.availWidth - 40)), h = size ? size[1] : Math.max(640, Math.min(window.outerHeight || 860, screen.availHeight - 40));
   const left = Math.round(sx != null ? sx - w / 2 : (window.screenX || 0) + 70), top = Math.round(sy != null ? sy - 18 : (window.screenY || 0) + 50);
   const f = window.open(urlFor(kind, route), name, `popup=yes,width=${Math.round(w)},height=${Math.round(h)},left=${left},top=${top}`);
   if (!f) { toast("Your browser blocked the new window. Allow pop-ups for this site, then try again.", true); return null; }
