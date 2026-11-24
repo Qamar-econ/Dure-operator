@@ -238,6 +238,9 @@ def parse(text: str, expect: str | None = None) -> dict:
     t = money(words2num(t))
     t = re.sub(r"(\d+(?:\.\d+)?)([a-z가-힣]+)", r"\1 \2", t)
     t = re.sub(r"\$\s*", " $ ", t, flags=A)
+    # clock times and "at 9" are when/where, never a weight ("at the church at 9", "9am", "9:30")
+    t = re.sub(r"\b\d{1,2}[:.]\d{2}\s*(?:am|pm)\b|\b\d{1,2}\s*(?:am|pm|o\W?clock)\b|\b\d{1,2}[:]\d{2}\b", " ", t, flags=A)
+    t = re.sub(r"\b(?:at|by|around|before|after|until|till|tuku|oras|jam)\s+\d{1,2}(?![\d.,:])(?!\s*(?:kg|kgs|kilo|kilos|kilu|kilus|quilo|per|\$|dollars?|cents?|sacks?|bags?|saku))", " ", t, flags=A)
     toks = [re.sub(r"\.+$", "", x) for x in re.split(r"[^a-z0-9.$가-힣-]+", t)]
     toks = [x for x in toks if x]
     joined, i = [], 0

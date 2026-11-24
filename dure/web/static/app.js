@@ -1332,7 +1332,7 @@ function poolBuyers(d) {
       el("div", { class: "wk-askbar", style: `width:${e.kg / mx * 100}%` }, e.rows.map(r => el("i", { style: `flex:${r.kg};background:${GC[r.grade] || GC.any}`, "data-tip": `${r.grade && r.grade !== "any" ? "Grade " + r.grade : "Any grade"}\n${kg(r.kg)}${r.price ? ", up to " + money(r.price) : ", any price"}` + (r.text ? `\n"${r.text}"` : "") }))),
       el("div", { class: "small muted" }, e.rows.map(r => `${r.grade && r.grade !== "any" ? r.grade : "any"} ${compact(r.kg)} kg${r.price ? " ≤ " + money(r.price) : ""}`).join(" · "),
         e.rows.some(r => /same as last/i.test(r.text || "")) ? " · same as last week" : "")))) :
-      el("p", { class: "muted small" }, "No answers yet. Buyers get the survey on Monday and a reminder on Wednesday."));
+      el("p", { class: "muted small" }, "No answers yet. Buyers get the survey when intake opens, and a reminder partway through."));
 }
 function poolPreview(d) {
   const lots = d.lots || [], plan = d.plan && d.plan.books;
