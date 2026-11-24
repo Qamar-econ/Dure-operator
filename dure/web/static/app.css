@@ -1203,3 +1203,19 @@ svg.flow { width: 100%; height: auto; display: block; user-select: none; touch-a
 .flow .rib { opacity: .42; transition: opacity .15s; }
 .flow .rib:hover { opacity: .7; }
 .flow.hl .rib { opacity: .12; } .flow.hl .rib.on { opacity: .75; }
+
+/* the week's pool on Deals: Overview's squares plus the people behind the numbers */
+.plr { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 14px; align-items: center; }
+.plv { color: var(--ink2); white-space: nowrap; } .plv b { color: var(--ink); }
+.pgh .tag { margin-left: 8px; }
+.pneed { display: flex; align-items: center; gap: 12px; margin: 2px 0 10px; }
+.pnt { flex: 0 0 160px; height: 8px; border-radius: 4px; background: var(--line2); overflow: hidden; } .pnt i { display: block; height: 100%; background: #c98a2b; border-radius: 4px; }
+.pneed.ok .pnt i { background: var(--green); } .pneed span { color: var(--ink2); }
+.wk-asks { display: flex; flex-direction: column; gap: 10px; }
+.wk-ask { display: grid; gap: 3px; } .wk-askn { display: flex; justify-content: space-between; gap: 8px; }
+.wk-askbar { display: flex; gap: 2px; height: 10px; min-width: 24px; } .wk-askbar i { display: block; border-radius: 3px; }
+.ptiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.ptile { border: 1px solid var(--line); border-top: 4px solid var(--c); border-radius: 10px; padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 2px; background: var(--paper); }
+.ptile .wk-ptk { font: 600 22px/1.2 var(--head); }
+.wk-ptl { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; } .wk-pst { display: flex; flex-direction: column; } .wk-ptl .wk-arr { font-size: 24px; color: var(--muted); font-style: normal; }
+.pboard2 .legend { margin-top: 12px; }

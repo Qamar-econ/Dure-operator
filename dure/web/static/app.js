@@ -1261,14 +1261,77 @@ function dealView(d, tab) {
     el("div", { class: "tabs", role: "tablist" }, tabs.map(([k, l]) => el("button", { role: "tab", "aria-selected": String(k === tab), onclick: () => go("deals", s.id, k) }, l))),
     body(d));
 }
+// ---- the week's pool (before the auction): the Overview's sack squares, with who is behind the numbers ----
+const nOf = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+function poolBoard(d) {
+  const lots = d.lots || [], G = ["A", "B", "C"];
+  const farms = (g) => new Set(lots.filter(l => l.prelim_grade === g).map(l => l.farmer_id)).size;
+  const dm = (g) => d.demand[g] || {}, any = dm("any");
+  const askedAll = G.reduce((t, g) => t + (dm(g).kg || 0), 0) + (any.kg || 0);
+  const buyersAll = new Set((d.demand_rows || []).filter(r => r.kg > 0).map(r => r.buyer)).size;
+  const top = Math.max(1, any.kg || 0, ...G.flatMap(g => [d.supply[g] || 0, dm(g).kg || 0])), unit = sackUnit(top);
+  const need = d.min_auction_kg, have = d.kg;
+  const fit = (o, k) => !o ? null : !k ? ["nobody asked", "warn"] : o / k > 1.3 ? ["more than asked", "warn"] : o / k < 0.7 ? ["buyers want more", "good"] : ["matches what buyers asked", "good"];
+  const row = (cls, c, kind, kgv, label) => el("div", { class: "plr" }, sackLine(cls, label, sackRun(c, kind, kgv, unit)), el("div", { class: "plv small" }, label));
+  const grades = G.map(g => {
+    const o = d.supply[g] || 0, k = dm(g).kg || 0, f = fit(o, k), c = GC[g];
+    return el("div", { class: "pgrade" },
+      el("div", { class: "pgh" }, gdot(g), el("b", {}, "Grade " + g), f ? tag(f[0], f[1]) : null),
+      row("off", c, "off", o, o ? el("span", {}, el("b", {}, kg(o)), ` · ${nOf(farms(g), "farm")}`) : el("span", { class: "muted" }, "none offered")),
+      row("ask", c, "ask", k, k ? el("span", {}, el("b", {}, kg(k)), ` · ${nOf(dm(g).buyers || 0, "buyer")}`, dm(g).top_price ? el("span", { class: "muted" }, `, up to ${money(dm(g).top_price)}`) : null) : el("span", { class: "muted" }, "nobody asked")));
+  });
+  if (any.kg) grades.push(el("div", { class: "pgrade anyg" },
+    el("div", { class: "pgh" }, gdot("any"), el("b", {}, "Any grade"), el("span", { class: "muted small" }, "filled from what is left over")),
+    row("ask", GC.any, "ask", any.kg, el("span", {}, el("b", {}, kg(any.kg)), ` · ${nOf(any.buyers || 0, "buyer")}`, any.top_price ? el("span", { class: "muted" }, `, up to ${money(any.top_price)}`) : null))));
+  return el("section", { class: "card pboard2" },
+    el("div", { class: "ch" }, el("h3", {}, "Pool against demand"), el("span", { class: "muted small" }, `${kg(have)} from ${nOf(d.farmers, "farm")} · asked ${kg(askedAll)} by ${nOf(buyersAll, "buyer")}`)),
+    need ? el("div", { class: "pneed" + (have >= need ? " ok" : "") }, el("div", { class: "pnt" }, el("i", { style: `width:${Math.min(100, have / need * 100)}%` })),
+      el("span", { class: "small" }, have >= need ? `Enough to open the auction (needs ${kg(need)})` : `${kg(need - have)} more to open the auction (needs ${kg(need)})`)) : null,
+    el("div", { class: "grows" }, grades),
+    el("div", { class: "legend small" }, el("span", {}, el("i", { class: "sw off" }), "offered by farmers"), el("span", {}, el("i", { class: "sw ask" }), "asked for by buyers"),
+      el("span", { class: "muted" }, `One square = ${unit} kg`)));
+}
+function poolBuyers(d) {
+  const by = new Map();
+  (d.demand_rows || []).filter(r => r.kg > 0).forEach(r => { const e = by.get(r.buyer) || { buyer: r.buyer, rows: [], kg: 0 }; e.rows.push(r); e.kg += r.kg; by.set(r.buyer, e); });
+  const list = [...by.values()].sort((a, b) => b.kg - a.kg), tot = list.reduce((t, e) => t + e.kg, 0);
+  const mx = Math.max(1, ...list.map(e => e.kg));
+  return el("section", { class: "card" },
+    el("div", { class: "ch" }, el("h3", {}, "Who is asking"), el("span", { class: "muted small" }, list.length ? `${nOf(list.length, "buyer")}, ${kg(tot)}` : "")),
+    list.length ? el("div", { class: "wk-asks" }, list.map(e => el("div", { class: "wk-ask" },
+      el("div", { class: "wk-askn" }, el("b", {}, e.buyer), el("span", { class: "small muted" }, kg(e.kg))),
+      el("div", { class: "wk-askbar", style: `width:${e.kg / mx * 100}%` }, e.rows.map(r => el("i", { style: `flex:${r.kg};background:${GC[r.grade] || GC.any}`, "data-tip": `${r.grade && r.grade !== "any" ? "Grade " + r.grade : "Any grade"}\n${kg(r.kg)}${r.price ? ", up to " + money(r.price) : ", any price"}` + (r.text ? `\n"${r.text}"` : "") }))),
+      el("div", { class: "small muted" }, e.rows.map(r => `${r.grade && r.grade !== "any" ? r.grade : "any"} ${compact(r.kg)} kg${r.price ? " ≤ " + money(r.price) : ""}`).join(" · "),
+        e.rows.some(r => /same as last/i.test(r.text || "")) ? " · same as last week" : "")))) :
+      el("p", { class: "muted small" }, "No answers yet. Buyers get the survey on Monday and a reminder on Wednesday."));
+}
+function poolPreview(d) {
+  const lots = d.lots || [], plan = d.plan && d.plan.books;
+  if (!plan) return null;
+  const farmsOf = (gs) => new Set(lots.filter(l => gs.includes(l.prelim_grade)).map(l => l.farmer_id)).size;
+  const folded = Object.entries(plan).filter(([b, p]) => b.startsWith("grade-") && !p.open).map(([b]) => b.slice(-1));
+  const tiles = Object.entries(plan).filter(([b, p]) => !(b.startsWith("grade-") && !p.open)).map(([b, p]) => {
+    const g = b.startsWith("grade-") || b.startsWith("contract-") ? b.slice(-1) : null, k = p.kg || p.supply_kg || 0;
+    const sellers = b === "blended" ? farmsOf(folded) : b.startsWith("grade-") ? farmsOf([g]) : 0;
+    return el("div", { class: "ptile", style: `--c:${g ? GC[g] : "#6b7a74"}` },
+      el("div", { class: "small muted" }, BOOKNAME(b)), el("div", { class: "wk-ptk" }, kg(k)),
+      el("div", { class: "small muted" }, b.startsWith("contract-") ? "fixed orders" : `${nOf(sellers, "farm")}` + (p.buyers ? ` · ${nOf(p.buyers, "buyer")} asked` : "")),
+      b === "blended" && folded.length ? el("div", { class: "small muted" }, `incl. grade ${folded.join(", ")} (too little for its own pool)`) : null);
+  });
+  return el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "If the auction opened now"), el("span", { class: "muted small" }, "what Dure would sell, nothing is saved")),
+    el("div", { class: "ptiles" }, tiles));
+}
+function poolTimeline(d) {
+  const t = d.times, st = (a, b, c) => el("div", { class: "wk-pst" }, el("b", {}, a), el("span", { class: "small muted" }, b), el("span", { class: "small" }, c));
+  return el("section", { class: "card" }, el("div", { class: "wk-ptl" },
+    st("Sealed bids", "one per buyer", `until ${dayhm(t.round1_close)}`), el("i", { class: "wk-arr" }, "›"),
+    st("Last call", "what is left, first come first served", `until ${dayhm(t.round2_close)}`), el("i", { class: "wk-arr" }, "›"),
+    st("Farmers decide", "no penalty for saying no", `by ${dayhm(t.vote_close)}`)));
+}
 function dealSummary(d) {
   if (d.summary.kind === "pool") {
     return el("div", { class: "page" },
-      el("div", { class: "grid2" }, panel("Offered and asked for", "", supplyDemand(d), planChips(d.plan)),
-        panel("Buyers' answers to the demand survey", "", table([{ h: "Buyer", f: r => r.buyer }, { h: "Grade", f: r => gdot(r.grade) },
-          { h: "Kg", num: 1, f: r => n0(r.kg) }, { h: "Up to", num: 1, f: r => r.price ? money(r.price) : "open" }, { h: "Their words", wrap: 1, f: r => r.text || "" }],
-          d.demand_rows, { empty: "No answers yet. Buyers get the survey on Monday and a reminder on Wednesday." }))),
-      panel("When this pool is auctioned", "", el("p", {}, `Buyers send one sealed bid each until ${dayhm(d.times.round1_close)}. Whatever is left is offered at a fixed price, first come first served, until ${dayhm(d.times.round2_close)}, when the results go out. Farmers decide by ${dayhm(d.times.vote_close)}.`)));
+      el("div", { class: "grid2" }, poolBoard(d), poolBuyers(d)), poolPreview(d), poolTimeline(d));
   }
   const books = Object.entries(d.books);
   return el("div", { class: "page" },

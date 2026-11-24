@@ -274,8 +274,7 @@ function gradeRows(gr, price) {
         el("div", { class: "gp", "data-tip": p ? `Dure's baseline for grade ${g}\n80% range ${money(p.low)} to ${money(p.high)}\nThe auction sets the price.` : "" },
           p ? [el("b", {}, money(p.price)), el("span", { class: "muted small" }, "/kg")] : el("span", { class: "muted" }, "-"))),
       line("off", `Grade ${g} offered\n${kg(o)}`, run(c, "off", o)),
-      line("ask", `Grade ${g} asked for by buyers\n${kg(k)}` + (o > k ? `\n${kg(o - k)} nobody asked for` : ""),
-        [...run(c, "ask", k), ...(o > k ? run(c, "none", o - k) : [])]));
+      line("ask", `Grade ${g} asked for by buyers\n${kg(k)}`, run(c, "ask", k)));
   });
   if (any) rows.push(el("div", { class: "pgrade anyg" },
     el("div", { class: "pgh" }, gdot("any"), el("b", {}, "Any grade"), el("span", { class: "muted small" }, `${kg(any)} asked · filled from what is left over`)),
@@ -583,7 +582,7 @@ const PAGES_overview = async function () {
   const pool = el("section", { class: "card" },
     el("div", { class: "ch" }, el("h3", {}, "Pool against demand"), el("a", { href: "#/price", class: "small" }, "How prices are worked out")),
     gradeRows(o.grades, o.price),
-    el("div", { class: "legend small" }, el("span", {}, el("i", { class: "sw off" }), "offered"), el("span", {}, el("i", { class: "sw ask" }), "asked for"), el("span", {}, el("i", { class: "sw none" }), "nobody asked"),
+    el("div", { class: "legend small" }, el("span", {}, el("i", { class: "sw off" }), "offered"), el("span", {}, el("i", { class: "sw ask" }), "asked for"),
       el("span", { class: "muted" }, "Price: Dure's baseline, the auction decides")));
   const week = el("section", { class: "card wk" },
     el("div", { class: "ch" }, el("h3", {}, `Calendar · ${o.week}`),
