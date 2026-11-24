@@ -191,9 +191,10 @@ def check(m, crop: str, times: dict, exclude_id: int | None = None) -> dict:
         if past:
             avg = sum(p["kg"] for p in past) / len(past)
             days = (t["intake_close"] - t["intake_open"]).total_seconds() / 86400
-            exp = avg * days / 2.5
-            notes.append(f"Recent cycles pooled about {avg:,.0f} kg with 2.5 days of offers; {days:.1f} days suggests "
-                         f"about {exp:,.0f} kg.")
+            # a longer window reaches more farmers, but each farm sells its harvest once: supply grows with the square
+            # root of the window, not in proportion to it
+            exp = avg * (days / 2.5) ** 0.5
+            notes.append(f"Recent cycles pooled about {avg:,.0f} kg in 2.5 days; {days:.0f} days likely bring about {exp:,.0f} kg.")
             if exp < g.min_auction_kg:
                 warnings.append(f"That is under the {g.min_auction_kg:,.0f} kg an auction needs. Keep offers open longer.")
     # weather inside the forecast

@@ -503,7 +503,7 @@ def register(app, ctx: dict) -> None:
         names = {f"{r['role']}:{r['id']}": r["name"] for r in db.q("SELECT id, role, name FROM participants")}
         for r in rows:
             r["from"] = names.get(r["credit"], r["credit"]); r["to"] = names.get(r["debit"], r["debit"])
-        return {"ledger": rows, "economics": ledger.economics(m),
+        return {"ledger": rows, "economics": ledger.economics(m), "live": ledger.live(m),
                 "escrow": round(ledger.balance(m, "escrow"), 2), "fees": round(ledger.balance(m, "dure:fees"), 2)}
 
     @app.get("/api/pricing")

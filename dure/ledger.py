@@ -261,3 +261,52 @@ def economics(m) -> dict:
                       "sms": sms, "sms_cost": round(sms * b.sms_cost, 2), "farmer_income": round(goods, 2),
                       "net": round(max(fees, due) + subs - sms * b.sms_cost, 2)})
     return {"weeks": weeks, "fee_rate": b.service_fee_rate, "monthly_fee": b.buyer_monthly_fee, "sms_cost": b.sms_cost}
+
+
+def live(m, weeks: int = 4) -> dict:
+    """What the operator needs to act on in money right now, and whose money escrow is holding.
+
+    Escrow belongs to someone: farmers whose lots are checked but not yet paid, drivers whose trucks delivered,
+    buyers who paid more than their final invoice (refund due), and Dure's fee not yet taken. Whatever is left is
+    money for coffee not yet checked (buyers' prepayments). Buyers who still owe are listed with what they owe."""
+    db = m.db
+    aus = db.q("SELECT a.id, w.label wk FROM auctions a JOIN weeks w ON w.id=a.week_id ORDER BY a.id DESC LIMIT ?", (weeks * 2,))
+    deals, todo = [], []
+    tot = {"farmers": 0.0, "drivers": 0.0, "refunds": 0.0, "fees": 0.0, "held": 0.0, "buyers_owe": 0.0}
+    for a in aus:
+        aid, label = a["id"], f"{a['wk']}-{a['id']}"
+        held = escrow(m, aid)
+        inv = invoices(m, aid)
+        if not inv and abs(held) < 0.01:
+            continue
+        rows = db.q("SELECT kind, SUM(amount) amt FROM ledger WHERE auction_id=? GROUP BY kind", (aid,))
+        got = {r["kind"]: r["amt"] for r in rows}
+        far = db.q("SELECT s.amount, s.status FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE l.auction_id=? AND s.status NOT IN ('paid','disputed')", (aid,))
+        owed_f = round(sum(x["amount"] for x in far), 2)
+        codes = {r["code"] for r in db.q("SELECT code FROM lots WHERE auction_id=?", (aid,))}
+        from .web.views import _jobs_for
+        owed_d = round(sum(j["price"] or 0 for j in _jobs_for(db, codes) if j["status"] == "delivered"
+                           and not db.val("SELECT 1 FROM ledger WHERE kind='payout_driver' AND ref=?", (j["code"],))), 2)
+        refunds = round(sum(-i["balance"] for i in inv if i["balance"] < -0.01 and i["final"]), 2)
+        owe = [(i["buyer"], round(i["balance"], 2)) for i in inv if i["balance"] > 0.01]
+        fees_due = round(max(0.0, sum(i["fee"] for i in inv) - (got.get("fee") or 0)), 2)
+        d = {"id": aid, "label": label, "invoiced": round(sum(i["total"] for i in inv), 2), "received": round(got.get("prepay") or 0, 2),
+             "paid_farmers": round(got.get("payout_farmer") or 0, 2), "paid_drivers": round(got.get("payout_driver") or 0, 2),
+             "held": held, "owed_farmers": owed_f, "farmers_waiting": len(far), "owed_drivers": owed_d, "refunds_due": refunds,
+             "fees_due": fees_due, "buyers_owe": round(sum(x[1] for x in owe), 2)}
+        deals.append(d)
+        for k, v in (("farmers", owed_f), ("drivers", owed_d), ("refunds", refunds), ("fees", fees_due), ("held", held), ("buyers_owe", d["buyers_owe"])):
+            tot[k] += v
+        if owed_f > 0.01:
+            todo.append({"kind": "farmers", "deal": aid, "label": label, "amount": owed_f, "text": f"Pay {len(far)} farmer{'s' if len(far) != 1 else ''}"})
+        if owed_d > 0.01:
+            todo.append({"kind": "drivers", "deal": aid, "label": label, "amount": owed_d, "text": "Pay the driver"})
+        for name, bal in owe:
+            todo.append({"kind": "buyer_owes", "deal": aid, "label": label, "amount": bal, "text": f"{name} still owes"})
+        for i in inv:
+            if i["balance"] < -0.01 and i["final"]:
+                todo.append({"kind": "refund", "deal": aid, "label": label, "amount": round(-i["balance"], 2), "text": f"Refund {i['buyer']}"})
+    tot = {k: round(v, 2) for k, v in tot.items()}
+    # what escrow holds that is nobody's yet: prepayments for coffee still to be checked
+    tot["prepaid"] = round(max(0.0, tot["held"] - tot["farmers"] - tot["drivers"] - tot["refunds"] - tot["fees"]), 2)
+    return {"deals": deals, "todo": todo, "totals": tot}

@@ -40,8 +40,8 @@ function svg(tag, attrs, ...kids) {
 }
 const $ = (id) => document.getElementById(id);
 const CUR = () => (ST && ST.currency) || "$";
-const money = (v) => v === null || v === undefined ? "-" : Math.abs(v) < 0.05 ? CUR() + "0.00" :
-  CUR() + Number(v).toLocaleString("en", { minimumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2, maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 });
+const money = (v) => v === null || v === undefined ? "-" : Math.abs(v) < 0.005 ? CUR() + "0.00" :
+  (v < 0 ? "−" : "") + CUR() + Math.abs(Number(v)).toLocaleString("en", { minimumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2, maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 });
 const kg = (v) => v === null || v === undefined ? "-" : Math.round(v).toLocaleString("en") + " kg";
 const n0 = (v) => v === null || v === undefined ? "-" : Math.round(v).toLocaleString("en");
 const pct = (v) => v === null || v === undefined ? "-" : Math.round(v * 100) + "%";
@@ -240,7 +240,7 @@ function showAuth(setup, mode, simState) {
 }
 
 // ------------------------------------------------------------------ the shell
-const NAV = [["overview", "Overview"], ["plan", "Plan"], ["deals", "Deals"], ["price", "Price"], ["registry", "Registry"], ["data", "Data"], ["money", "Money"], ["settings", "Settings"]];
+const NAV = [["overview", "Overview"], ["plan", "Plan"], ["deals", "Deals"], ["money", "Money"], ["price", "Price"], ["registry", "Registry"], ["data", "Data"], ["settings", "Settings"]];
 function readRoute() { ROUTE = (location.hash.replace(/^#\/?/, "") || "overview").split("/").filter(Boolean); if (ROUTE[0] === "today") ROUTE[0] = "overview"; if (ROUTE[0] === "people") ROUTE[0] = "registry"; }
 function go(...parts) { location.hash = "#/" + parts.join("/"); }
 window.addEventListener("hashchange", () => { readRoute(); render(true); });
@@ -440,15 +440,30 @@ async function refresh() {
 }
 
 // ------------------------------------------------------------------ tasks (decisions the AI hands to a person)
+// small status icons: a decision waiting for the operator, a problem, a warning, a notice
+function sIcon(kind) {
+  const g = svg("svg", { viewBox: "0 0 20 20", width: 18, height: 18, class: "sicon " + kind, "aria-hidden": "true" });
+  if (kind === "decide") g.append(svg("circle", { cx: 10, cy: 10, r: 9 }), svg("path", { d: "M5.8 10.4l2.8 2.8 5.6-6", fill: "none", stroke: "#fff", "stroke-width": 2.2, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+  else if (kind === "crit") g.append(svg("circle", { cx: 10, cy: 10, r: 9 }), svg("path", { d: "M10 5.2v6", stroke: "#fff", "stroke-width": 2.4, "stroke-linecap": "round" }), svg("circle", { cx: 10, cy: 14.6, r: 1.4, fill: "#fff" }));
+  else if (kind === "warn") g.append(svg("path", { d: "M10 1.8l8.6 15.4H1.4z", "stroke-linejoin": "round" }), svg("path", { d: "M10 7.4v4.6", stroke: "#fff", "stroke-width": 2.2, "stroke-linecap": "round" }), svg("circle", { cx: 10, cy: 14.6, r: 1.3, fill: "#fff" }));
+  else g.append(svg("circle", { cx: 10, cy: 10, r: 9 }), svg("path", { d: "M10 9v5.4", stroke: "#fff", "stroke-width": 2.2, "stroke-linecap": "round" }), svg("circle", { cx: 10, cy: 5.9, r: 1.3, fill: "#fff" }));
+  return g;
+}
+const ALEVEL = (l) => ["critical", "crit", "bad"].includes(l) ? "crit" : l === "warn" ? "warn" : "info";
+function alertRow(a, when = true) {
+  const k = ALEVEL(a.level);
+  return el("div", { class: "alert arow " + (k === "crit" ? "critical" : k) }, sIcon(k),
+    el("div", {}, when && a.created_at ? el("span", { class: "muted small" }, dayhm(a.created_at) + " ") : null, a.text));
+}
 function taskCard(t, compact) {
   const urgent = /critical|drop|not prepaid/i.test(t.reason) || t.action === "buyer_not_prepaid";
   const decide = (approve) => {
     if (t.money && approve && !confirm(`${t.approve_label}: ${t.reason}`)) return;
     act(() => api(`/api/approvals/${t.id}`, { approve }), approve ? `${t.approve_label}: done` : "Noted");
   };
-  return el("article", { class: `task ${t.category}${urgent ? " urgent" : ""}` },
-    el("div", { class: "t" }, el("span", {}, t.title), el("span", { class: "muted small" }, ago(t.created_at))),
-    el("div", { class: "why" }, t.reason),
+  return el("article", { class: `task${urgent ? " urgent" : ""}` },
+    el("div", { class: "t" }, el("span", { class: "tt" }, sIcon("decide"), t.title), el("span", { class: "muted small" }, ago(t.created_at))),
+    el("div", { class: "why", title: compact ? t.reason : null }, compact ? t.reason.split(/(?<=[.!?])\s+/).slice(0, 2).join(" ") : t.reason),
     el("div", { class: "acts" },
       el("button", { class: "primary", onclick: () => decide(true) }, t.approve_label),
       t.remind ? el("button", { onclick: () => act(() => api(`/api/approvals/${t.id}/remind`, {}), null, r => { toast(r.result === "reminded" ? "Reminder sent by SMS" : r.result === "already reminded" ? "Already reminded in the last 6 hours" : "Nothing left to pay"); return refresh(); }) }, "Remind by SMS") : null,
@@ -841,7 +856,7 @@ rain chance ${d.rain_prob}%, ${d.rain_mm} mm` },
       el("b", {}, DAYS[(new Date(d.date).getDay() + 6) % 7]), weatherIcon(d.kind, false, 30), el("div", {}, `${Math.round(d.tmax)}° ${Math.round(d.tmin)}°`),
       el("div", { class: "small" }, d.rain_prob + "%")))));
 }
-function dots(stage) { return el("div", { class: "dots", "aria-hidden": "true" }, Array.from({ length: 9 }, (_, i) => el("i", { class: i < stage ? "done" : i === stage ? "now" : "" }))); }
+function dots(stage) { return el("div", { class: "sdots", "aria-hidden": "true" }, Array.from({ length: 9 }, (_, i) => el("i", { class: i < stage ? "done" : i === stage ? "now" : "" }))); }
 
 // ------------------------------------------------------------------ Today
 function sayNow(h) {
@@ -909,7 +924,7 @@ const PAGES_today = async function () {
     h.tasks.length ? h.tasks.map(t => taskCard(t, true)) : el("div", { class: "empty-rail" }, "Nothing waits for you. Dure will put decisions here."),
     ST.tasks > h.tasks.length ? el("a", { href: "#/overview/tasks", onclick: (e) => { e.preventDefault(); openTasks(); } }, `See all ${ST.tasks}`) : null,
     brain ? brainPanel(brain) : null,
-    h.alerts.length ? el("div", { id: "alerts" }, el("h3", {}, "Alerts"), el("div", { class: "stack" }, h.alerts.slice(0, 6).map(a => el("div", { class: "alert " + a.level }, a.text))),
+    h.alerts.length ? el("div", { id: "alerts" }, el("h3", {}, "Alerts"), el("div", { class: "stack" }, h.alerts.slice(0, 6).map(a => alertRow(a, false))),
       el("button", { class: "ghost small", onclick: () => act(() => api("/api/alerts/seen", {}), "Cleared") }, "Mark all as seen")) : null,
     el("div", {}, el("h3", {}, "What Dure did"), journal(h.journal)));
   return el("div", { class: "cols" }, left, rail);
@@ -946,13 +961,31 @@ const ACTION_WORDS = {
   award_truck_over_cap: "Held a truck price over budget", review_competition: "Flagged a competition concern", resolve_dispute: "Passed a dispute to you",
   apply_quality_penalty: "Passed a quality penalty to you", no_action: "Saw nothing to do",
 };
+// the first sentence carries the decision; the rest (how to carry it out) is on hover
+const firstSentence = (s) => {      // sentences until there is enough to know what was decided
+  const parts = String(s || "").split(/(?<=[.!?])\s+/); let out = "";
+  for (const p of parts) { out += (out ? " " : "") + p; if (out.length >= 48) break; }
+  return out;
+};
 function journal(rows) {
   if (!rows.length) return el("p", { class: "muted" }, "Dure's decisions and reasons will appear here.");
-  return el("div", { class: "journal" }, rows.map(r => el("div", { class: "jrow" }, el("div", { class: "tm" }, dayhm(r.created_at)),
-    el("div", {}, el("div", { class: "what" }, ACTION_WORDS[r.action] || cap(r.action),
-      tag(r.verdict === "approve" ? "asked you" : r.verdict === "auto" ? "done" : r.verdict === "notify" ? "done, told you" : r.verdict, r.verdict),
-      r.source === "brain" ? tag("AI brain", "notify") : null),
-      el("div", { class: "why" }, r.reason)))));
+  // the same decision repeated in a row (one refund per buyer) is one line that opens to the list
+  const groups = [];
+  for (const r of rows) {
+    const g = groups[groups.length - 1];
+    if (g && g.action === r.action && g.verdict === r.verdict) g.items.push(r); else groups.push({ action: r.action, verdict: r.verdict, source: r.source, items: [r] });
+  }
+  const head = (g, n) => el("div", { class: "what" }, (ACTION_WORDS[g.action] || cap(g.action)) + (n > 1 ? ` ×${n}` : ""),
+    tag(g.verdict === "approve" ? "asked you" : g.verdict === "auto" ? "done" : g.verdict === "notify" ? "done, told you" : g.verdict, g.verdict),
+    g.source === "brain" ? tag("AI brain", "notify") : null);
+  return el("div", { class: "journal" }, groups.map(g => {
+    const r = g.items[0];
+    if (g.items.length === 1) return el("div", { class: "jrow" }, el("div", { class: "tm" }, dayhm(r.created_at)),
+      el("div", {}, head(g, 1), el("div", { class: "why", title: r.reason }, firstSentence(r.reason))));
+    return el("div", { class: "jrow" }, el("div", { class: "tm" }, dayhm(r.created_at)),
+      el("details", {}, el("summary", {}, head(g, g.items.length)),
+        g.items.map(x => el("div", { class: "why jsub", title: x.reason }, el("span", { class: "muted small" }, dayhm(x.created_at) + " "), firstSentence(x.reason)))));
+  }));
 }
 async function openTasks() {
   const t = await api("/api/tasks");
@@ -998,8 +1031,12 @@ async function PAGES_deals(args) {
   if (planned && (args[1] || "plan") === "plan") view.append(await planEditor(d.summary.id));
   return el("div", { class: "deals-layout" }, list, view);
 }
-function stepper(stage) {
-  return el("div", { class: "stepper" }, STAGES.map((s, i) => el("div", { class: "step " + (i < stage ? "done" : i === stage ? "now" : "") }, s)));
+function stepper(stage, open) {
+  const TAB = { Pooling: "lots", Products: "summary", Bidding: "bids", "Buyers confirm": "money", "Farmers decide": "lots", Trucks: "trucks", "Pickup & check": "check", Payment: "money", Closed: "summary" };
+  return el("div", { class: "stepper" }, STAGES.map((s, i) => {
+    const cls = "step " + (i < stage ? "done" : i === stage ? "now" : "");
+    return open && TAB[s] && i <= stage ? el("button", { class: cls, title: `Open ${s.toLowerCase()}`, onclick: () => open(TAB[s]) }, s) : el("div", { class: cls }, s);
+  }));
 }
 // ------------------------------------------------------------------ auction plan review
 // Dure proposes the products (one ring per auction), their kg and opening prices. The operator moves kg between a
@@ -1249,15 +1286,15 @@ function dealView(d, tab) {
   const s = d.summary;
   const isPool = s.kind === "pool";
   const tabs = isPool ? [["summary", "Pool"], ["lots", "Offers"]] :
-    [...(s.status === "planned" ? [["plan", "Plan review"]] : []), ["summary", "Summary"], ["lots", "Lots"], ["bids", "Bids"], ["money", "Buyers & money"], ["trucks", "Trucks"], ["check", "Intake check"], ["journal", "Why"]];
+    [...(s.status === "planned" ? [["plan", "Plan review"]] : []), ["summary", "Summary"], ["lots", "Lots"], ["bids", "Bids"], ["trucks", "Trucks"], ["check", "Intake check"], ["money", "Money"], ["journal", "Why"]];
   const body = { plan: () => null, summary: dealSummary, lots: dealLots, bids: dealBids, money: dealMoney, trucks: dealTrucks, check: dealCheck, journal: dealJournal }[tab] || dealSummary;
   return el("div", { class: "page" },
     el("div", { class: "hero dhero" }, el("div", { class: "dt" }, el("div", { class: "when" }, `Week ${s.week.replace("W", "")}${s.kind === "express" ? ", express deal" : ""}`),
       el("div", { class: "say" }, isPool ? "This week's pool" : `Deal ${s.label}`)),
       el("div", { class: "kpis" }, kpi(kg(s.kg), "offered"), kpi(n0(s.farmers), "farms"),
         isPool ? kpi(n0(s.buyers), "buyers answered the survey") : [kpi(kg(s.sold_kg), "sold"), kpi(s.avg_price ? money(s.avg_price) : "-", "average price per kg"),
-          kpi(money(s.value), "paid to farmers (value)"), kpi(n0(s.bidders), "buyers bid")])),
-    stepper(s.stage),
+          kpi(money(s.value), "sale value"), kpi(n0(s.bidders), "buyers bid")])),
+    stepper(s.stage, isPool ? null : (t) => go("deals", s.id, t)),
     el("div", { class: "tabs", role: "tablist" }, tabs.map(([k, l]) => el("button", { role: "tab", "aria-selected": String(k === tab), onclick: () => go("deals", s.id, k) }, l))),
     body(d));
 }
@@ -1359,10 +1396,9 @@ function productChart(d) {
     return el("div", { class: "stack", style: "gap:4px;padding-bottom:8px;border-bottom:1px solid #efe8da" },
       el("div", { class: "row", style: "justify-content:space-between" }, el("b", {}, r.b === "blended" ? "Mixed lot (all grades)" : BOOKNAME(r.b)),
         el("span", { class: "num" }, r.clear ? `farmers paid ${money(r.clear)}/kg` : top ? `best bid ${money(top)}` : r.contract ? "" : "no bids")),
-      el("div", { class: "small muted" }, r.contract ? `${kg(r.supply)} set aside for fixed orders (fair price plus the buyer's premium)` :
+      el("div", { class: "small muted" }, r.contract ? `${kg(r.supply)} for fixed orders` :
         `${kg(r.supply)} offered, ${r.demand ? kg(r.demand) + " asked for" : "no survey demand"}, ${new Set(r.bids.map(b => b.buyer_id)).size} bidder(s)` +
-        (r.low && r.high && r.high > r.low ? `, bids taken ${money(r.low)} to ${money(r.high)}` : "") + (r.reserve ? `, minimum price ${money(r.reserve)}` : "")),
-      r.reason ? el("div", { class: "small" }, r.reason) : null);
+        (r.low && r.high && r.high > r.low ? `, bids taken ${money(r.low)} to ${money(r.high)}` : "") + (r.reserve ? `, minimum price ${money(r.reserve)}` : "")));
   }));
 }
 function bestExecution(d) {
@@ -1433,7 +1469,7 @@ function receiptForm(dealId, inv) {
 }
 function moneyFlow(m) {
   // one thin bar of everything the buyers paid in, split by where it went, with the amounts beside it
-  const outs = [["Farmers", m.out.payout_farmer, "#3a8a4c"], ["Drivers", m.out.payout_driver, "#2b4a80"], ["Dure fee", m.out.fee, "#d9a73e"],
+  const outs = [["Farmers", m.out.payout_farmer, "#3a8a4c"], ["Drivers", m.out.payout_driver, "#2b4a80"], ["Dure fee taken", m.out.fee, "#d9a73e"],
     ["Refunds", m.out.refund, "#8592a8"], ["Deposit to farmers", m.out.forfeit, "#b3401f"], ["Still held", Math.max(0, m.escrow), "#dfe5ee"]].filter(r => r[1] > 0.004);
   if (!m.in) return el("p", { class: "muted" }, "No money has come in for this deal yet.");
   const tot = m.in;
@@ -1849,9 +1885,9 @@ async function PAGES_people(args) {
       el("div", { class: "seg", role: "group" }, ROLES.map(([k, l]) => el("button", { "aria-pressed": String(k === role), onclick: () => go("registry", k) }, l))),
       el("div", { class: "row" }, q, vsel, exp, el("button", { class: "primary", onclick: () => addPerson(role) }, role === "farmer" ? "Register a farmer" : "Add " + ROLES.find(r => r[0] === role)[1].toLowerCase().slice(0, -1)))),
     el("div", { class: "row", style: "justify-content:space-between;align-items:center" }, chips, count),
-    el("div", { class: "small muted" }, role === "farmer" ? "Farmers who sign up by SMS are marked 'needs check' until you approve them. Click a heading to sort; click a farmer for their history and reputation." :
-      role === "buyer" ? "Buyers tell Dure what they need in their own words (e.g. 'grade A, 2 tonnes, up to 2.90') and bid with their PIN." :
-        role === "driver" ? "Dure books trucks from this list: capacity, routes, rate and days. Drivers who don't answer in 30 minutes are replaced." : ""),
+    el("div", { class: "small muted" }, role === "farmer" ? "Farmers who sign up by SMS wait for your check. Click a farmer for history and record." :
+      role === "buyer" ? "Buyers state needs in their own words and bid with their PIN." :
+        role === "driver" ? "Dure books trucks from this list. A driver silent for 30 minutes is replaced." : ""),
     role === "buyer" ? standingOrders() : null,
     holder);
 }
@@ -2156,19 +2192,57 @@ function briefDoc(b) {
 }
 
 // ------------------------------------------------------------------ Money
-async function PAGES_money() {
+async function PAGES_money(args) {
+  // a live money desk: what to pay or chase now, whose money escrow holds, each open deal, and Dure's own margin
   const m = await api("/api/money");
+  const L = m.live || { deals: [], todo: [], totals: {} }, T = L.totals;
   const kindWords = { prepay: "Buyer payment in", refund: "Refund to buyer", payout_farmer: "Paid to farmer", payout_driver: "Paid to driver", fee: "Dure fee",
     forfeit: "Deposit to farmers", subscription: "Buyer subscription", deposit: "Deposit" };
+  const TODO = { farmers: ["decide", "#3a8a4c"], drivers: ["decide", "#2b4a80"], refund: ["info", "#8592a8"], buyer_owes: ["warn", "#c98a2b"] };
+  const todo = el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "To do"), el("span", { class: "muted small" }, L.todo.length ? `${L.todo.length} item${L.todo.length > 1 ? "s" : ""}` : "")),
+    L.todo.length ? el("div", { class: "mtodo" }, L.todo.map(t => el("button", { class: "mt", onclick: () => go("deals", t.deal, "money") },
+      sIcon(TODO[t.kind][0]), el("span", {}, t.text), el("span", { class: "muted small" }, t.label), el("b", {}, money(t.amount)))))
+      : el("p", { class: "muted small" }, "Nothing to pay or chase."));
+  // whose money escrow holds
+  const parts = [["owed to farmers", T.farmers, "#3a8a4c"], ["owed to drivers", T.drivers, "#2b4a80"], ["refunds due", T.refunds, "#8592a8"],
+    ["Dure fee due", T.fees, "#d9a73e"], ["prepaid for coffee not yet checked", T.prepaid, "#d7dee9"]].filter(p => p[1] > 0.004);
+  const held = Math.max(0.01, parts.reduce((s, p) => s + p[1], 0));
+  const holds = el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "Escrow holds"), el("b", { class: "mbig" }, money(T.held || m.escrow))),
+    parts.length ? [el("div", { class: "mbar" }, parts.map(p => el("i", { style: `flex:${p[1] / held};background:${p[2]}`, "data-tip": `${p[0]}\n${money(p[1])}` }))),
+      el("div", { class: "mleg" }, parts.map(p => el("div", {}, el("i", { style: `background:${p[2]}` }), el("span", {}, p[0]), el("b", {}, money(p[1])))))]
+      : el("p", { class: "muted small" }, "Escrow is empty."),
+    T.buyers_owe > 0.01 ? el("div", { class: "small muted", style: "margin-top:8px" }, `Buyers still owe ${money(T.buyers_owe)} on top.`) : null);
+  const deals = el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "Deals with money moving"), el("span", { class: "muted small" }, "click a deal")),
+    table([{ h: "Deal", f: d => el("b", {}, d.label) }, { h: "Invoiced", num: 1, f: d => money(d.invoiced) }, { h: "Received", num: 1, f: d => money(d.received) },
+      { h: "To farmers", num: 1, f: d => money(d.paid_farmers) }, { h: "To drivers", num: 1, f: d => money(d.paid_drivers) }, { h: "Held", num: 1, f: d => money(d.held) },
+      { h: "Waiting", f: d => d.farmers_waiting ? tag(`${d.farmers_waiting} farmer${d.farmers_waiting > 1 ? "s" : ""}`, "warn") : d.buyers_owe > 0.01 ? tag("buyer owes", "warn") : d.refunds_due > 0.01 ? tag("refund", "") : tag("settled", "good") }],
+      L.deals, { empty: "No deal has money yet.", click: d => go("deals", d.id, "money") }));
+  // Dure's own margin: small tiles with the last weeks as a line, instead of tall charts
+  const W = m.economics.weeks || [], last = W[W.length - 1] || {}, prev = W[W.length - 2] || {};
+  const tile = (label, key, fmt, color, cost) => {
+    const v = last[key] || 0, p = prev[key], d = p ? (v - p) / Math.abs(p || 1) : null;
+    return el("div", { class: "mtile" }, el("div", { class: "small muted" }, label), el("div", { class: "row", style: "justify-content:space-between;align-items:flex-end" },
+      el("b", { class: "mtv" }, fmt(v)), W.length > 1 ? sparkline(W.map(w => w[key] || 0), color, 88, 26) : null),
+      d !== null && isFinite(d) ? el("div", { class: "small " + ((d >= 0) !== !!cost ? "up" : "down") }, `${d >= 0 ? "▲" : "▼"} ${Math.abs(d * 100).toFixed(0)}% vs ${prev.week}`) : el("div", { class: "small muted" }, last.week || ""));
+  };
+  const econ = el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "Dure's margin"),
+      el("span", { class: "muted small" }, `fee ${(m.economics.fee_rate * 100).toFixed(1)}% on goods, paid by buyers · income so far ${money(m.fees)}`)),
+    el("div", { class: "mtiles" }, tile("Fees earned", "fees", money, "#2e7d4f"), tile("SMS spent", "sms_cost", money, "#b3401f", true), tile("Left after SMS", "net", money, ACCENT),
+      tile("Paid to farmers", "farmer_income", money, "#3a8a4c")));
+  // the ledger, filterable by kind
+  const kinds = [...new Set(m.ledger.map(r => r.kind))];
+  let only = null;
+  const lbox = el("div");
+  const drawL = () => lbox.replaceChildren(table([{ h: "When", f: r => dayhm(r.created_at) }, { h: "What", f: r => kindWords[r.kind] || r.kind },
+    { h: "From", f: r => ACCOUNT(r.credit, r.from) }, { h: "To", f: r => ACCOUNT(r.debit, r.to) }, { h: "Amount", num: 1, f: r => money(r.amount) }, { h: "Deal", f: r => r.wk ? r.wk + "-" + r.auction_id : "" },
+    { h: "Ref", f: r => r.ref || "" }, { h: "By", f: r => r.by_user || "Dure" }], m.ledger.filter(r => !only || r.kind === only), { max: 360, click: r => r.auction_id && go("deals", r.auction_id, "money") }));
+  const chips = el("div", { class: "row" }, [null, ...kinds].map(k => el("button", { class: "chip", "aria-pressed": String(k === only),
+    onclick: (e) => { only = k; chips.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === e.currentTarget))); drawL(); } }, k ? kindWords[k] || k : "All")));
+  drawL();
   return el("div", { class: "page" },
-    el("div", { class: "hero" }, el("div", { class: "say" }, "Money"), el("div", { class: "sub" }, "Buyers pay into escrow before pickup. Farmers are paid from it after the intake check, drivers after delivery. Dure keeps a fee from buyers; farmers pay nothing.")),
-    el("div", { class: "kpis" }, kpi(money(m.escrow), "held in escrow now"), kpi(money(m.fees), "Dure income so far"),
-      kpi((m.economics.fee_rate * 100).toFixed(1) + "%", "fee on goods, paid by buyers"), kpi(money(m.economics.monthly_fee), "buyer subscription per month")),
-    el("div", { class: "grid2" }, panel("Dure's income and costs", "per week: fees and subscriptions earned, SMS spent, and what is left", marginChart(m.economics.weeks)),
-      panel("Paid to farmers", "per week", lineChart(m.economics.weeks.filter(w => w.farmer_income), [{ key: "farmer_income", label: "paid to farmers", color: "#3a8a4c", emph: true, area: true }], money, { zero: true, empty: "Shows after two weeks of payments." }))),
-    panel("Ledger", "every movement of money, newest first", table([{ h: "When", f: r => dayhm(r.created_at) }, { h: "What", f: r => kindWords[r.kind] || r.kind },
-      { h: "From", f: r => ACCOUNT(r.credit, r.from) }, { h: "To", f: r => ACCOUNT(r.debit, r.to) }, { h: "Amount", num: 1, f: r => money(r.amount) }, { h: "Deal", f: r => r.wk ? r.wk + "-" + r.auction_id : "" },
-      { h: "Ref", f: r => r.ref || "" }, { h: "By", f: r => r.by_user || "Dure" }], m.ledger, { max: 520, click: r => r.auction_id && go("deals", r.auction_id) })));
+    el("div", { class: "hero" }, el("div", { class: "say" }, "Money"), el("div", { class: "sub" }, "Buyers prepay into escrow. Farmers are paid after the intake check, drivers after delivery. Only buyers pay a fee.")),
+    el("div", { class: "grid2" }, todo, holds), deals, econ,
+    el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "Ledger"), chips), lbox));
 }
 // ------------------------------------------------------------------ Settings
 // Two tabs: General holds what an operator uses week to week; Advanced holds what is set once or by an expert.

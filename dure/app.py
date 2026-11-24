@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import os
 import threading
 import time
@@ -143,7 +144,7 @@ SMALL_AI_FILES = ("dure-reader-v4-3b-q4_k_m.gguf", "Llama-3.2-3B-Instruct-Q4_K_M
 def small_ai_ctx(path: str) -> int:
     """Context for the Small AI. Dure's fine-tune reads one SMS with a one-line instruction (under 300 tokens), so 512
     is enough and saves about 170 MB against 2048; the released model needs room for its long few-shot prompt."""
-    return 512 if "reader-v4" in Path(path).name else 2048
+    return 512 if re.search(r"dure-reader-v\d", Path(path).name) else 2048
 
 
 def load_small_ai(settings: Settings):

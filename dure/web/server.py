@@ -21,7 +21,7 @@ from ..security import csv_safe, encrypt_file, hash_secret, new_token, token_has
 STATIC = Path(__file__).parent / "static"
 COOKIE = "dure_session"
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
-       "font-src 'self'; frame-src https://embed.windy.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+       "font-src 'self'; frame-src 'self' https://embed.windy.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 NAME_RE = r"^[\w .,'()\-]{1,60}$"
 REAUTH_MIN = 5          # sensitive functions need the password confirmed within this many minutes
 
@@ -181,9 +181,11 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
         if int(request.headers.get("content-length") or 0) > limit:
             return PlainTextResponse("request too large", status_code=413)
         resp = await call_next(request)
-        resp.headers["Content-Security-Policy"] = CSP
+        # the cycle brief PDF is the one thing shown inside Dure's own page (Data > Brief); nothing may frame anything else
+        framed = request.url.path.startswith("/api/briefs/") and request.url.path.endswith("/pdf") and request.query_params.get("inline") == "1"
+        resp.headers["Content-Security-Policy"] = CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'") if framed else CSP
         resp.headers["X-Content-Type-Options"] = "nosniff"
-        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["X-Frame-Options"] = "SAMEORIGIN" if framed else "DENY"
         resp.headers["Referrer-Policy"] = "no-referrer"
         resp.headers["Cross-Origin-Opener-Policy"] = "same-origin"
         resp.headers["Cross-Origin-Resource-Policy"] = "same-origin"

@@ -210,7 +210,7 @@ class Understander:
         # 3. meaning: the Small AI, else the intent model
         ai = None
         ia, it, ic = self.intent.predict(msg, ctx)
-        fine_tuned = "reader-v4" in str(getattr(self.llm, "model_path", ""))
+        fine_tuned = bool(re.search(r"dure-reader-v\d", str(getattr(self.llm, "model_path", ""))))     # any Dure fine-tune (v4, v5, ...)
         # The Small AI settles the messages the intent model is unsure about (SMALL_AI_MODE "all": a fine-tune reads all).
         if self.llm is not None and getattr(self.llm, "available", False) and \
                 ((fine_tuned and self.mode == "all") or ic < UNSURE):

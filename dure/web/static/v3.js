@@ -374,7 +374,7 @@ function widgets(o) {
   const w5 = T("w-esc", `Buyers' money Dure holds until farmers are paid: ${money(k.escrow)}\n` + (cov === null ? "Nothing is owed right now." : `Covers ${Math.round(cov * 100)}% of what is owed.`),
     head("Money held"), el("b", { class: "big" }, money(k.escrow)),
     el("div", { class: "vault" }, el("div", { class: "vb" }, el("u", { style: `width:${cov === null ? (k.escrow > 0 ? 100 : 0) : Math.min(100, cov * 100)}%` }), cov !== null && cov < 1 ? el("i", {}) : null)),
-    el("span", { class: "ws" }, cov === null ? "nothing owed now" : cov >= 1 ? `covers owed ${cov >= 10 ? "10×+" : cov.toFixed(1) + "×"}` : `covers ${Math.round(cov * 100)}% of owed`));
+    el("span", { class: "ws" }, cov === null ? (k.escrow > 0.5 ? "refunds and fees to settle" : "nothing held") : cov >= 1 ? `covers owed ${cov >= 10 ? "10×+" : cov.toFixed(1) + "×"}` : `covers ${Math.round(cov * 100)}% of owed`));
   let w6 = null;
   if (wx) {
     const sky = wx.kind === "sun" ? (wx.night ? "night" : "clear") : wx.kind === "cloud" ? (wx.night ? "night" : "cloudy") : "rainy";
@@ -585,19 +585,19 @@ const PAGES_overview = async function () {
     el("div", { class: "legend small" }, el("span", {}, el("i", { class: "sw off" }), "offered"), el("span", {}, el("i", { class: "sw ask" }), "asked for"),
       el("span", { class: "muted" }, "Price: Dure's baseline, the auction decides")));
   const week = el("section", { class: "card wk" },
-    el("div", { class: "ch" }, el("h3", {}, `Calendar · ${o.week}`),
+    el("div", { class: "ch" }, el("h3", {}, "This week"),
       el("div", { class: "row" }, el("a", { class: "btn small", href: "/api/calendar.ics", download: `dure-${o.week}.ics` }, "Export .ics"))),
     gcal(o.calendar, { compact: true, h0: 6, h1: 21, hpx: 13, fit: true }));
   const rank = { crit: 0, bad: 0, warn: 1 };
   const probs = [...o.problems].sort((a, b) => (rank[a.level] ?? 2) - (rank[b.level] ?? 2));
   const urgent = probs.filter(a => (rank[a.level] ?? 2) < 2), notes = probs.filter(a => (rank[a.level] ?? 2) === 2);
   const noteBox = notes.length ? el("details", { class: "notes" }, el("summary", { class: "small muted" }, `${notes.length} notice${notes.length > 1 ? "s" : ""}`),
-    notes.map(a => el("div", { class: "alert " + a.level }, el("span", { class: "muted small" }, dayhm(a.created_at) + " "), a.text))) : null;
+    notes.map(a => alertRow(a))) : null;
   const alerts = el("section", { class: "card alerts", id: "alerts" },
     el("div", { class: "ch" }, el("h3", {}, "Alerts", o.n_tasks ? el("span", { class: "count" }, o.n_tasks) : null),
       o.n_tasks > o.tasks.length ? el("a", { href: "#", class: "small", onclick: (e) => { e.preventDefault(); openTasks(); } }, `All ${o.n_tasks}`) : null),
-    o.tasks.length ? el("div", { class: "stack decide" }, el("div", { class: "lbl" }, "Your decision"), (await api("/api/tasks")).open.slice(0, 3).map(t => taskCard(t, true))) : null,
-    urgent.length || notes.length ? el("div", { class: "stack probs" }, urgent.map(a => el("div", { class: "alert " + a.level }, el("span", { class: "muted small" }, dayhm(a.created_at) + " "), a.text)),
+    o.tasks.length ? el("div", { class: "stack decide" }, el("div", { class: "lbl" }, "Needs your approval"), (await api("/api/tasks")).open.slice(0, 3).map(t => taskCard(t, true))) : null,
+    urgent.length || notes.length ? el("div", { class: "stack probs" }, urgent.map(a => alertRow(a)),
       noteBox, el("button", { class: "ghost small", onclick: () => act(() => api("/api/alerts/seen", {}), "Marked as seen") }, "Mark as seen")) : null,
     !o.tasks.length && !o.problems.length ? el("div", { class: "empty-rail" }, "Nothing waits for you. Dure puts decisions that need a person here.") : null);
   const top = o.feed.length ? o.feed[0].id : 0;
@@ -652,7 +652,7 @@ const PAGES_price = async function () {
     p.formula ? el("div", { class: "fx-show sm" }, tex("P_g = " + p.formula.latex, true)) : null,
     p.formula ? el("p", { class: "small muted" }, p.formula.custom ? "A custom formula set in Settings is in use. " : "Dure's standard formula. ",
       el("a", { href: "#/settings/prices" }, p.formula.custom ? "See or change it" : "Change it or its weights in Settings")) : null,
-    el("ol", { class: "fsteps" },
+    el("details", { class: "fsteps-d" }, el("summary", { class: "small" }, "How each step works"), el("ol", { class: "fsteps" },
       el("li", {}, el("b", {}, "Grade ladder. "), `Grades are compared on one scale (grade B equivalent) using this market's grade weights: ` +
         Object.entries(e.weights || {}).map(([g, w]) => `${g} ${(w / (e.weights.B || 1)).toFixed(2)}`).join(", ") + "."),
       el("li", {}, el("b", {}, "Market level. "), "A Kalman filter tracks the level week by week: level = last level + K × (result − last level), with K = P / (P + r). ",
@@ -665,8 +665,8 @@ const PAGES_price = async function () {
         `(${(e.elasticity || {}).learned ? "learned" : "starting assumption"}), at most 15%.`),
       el("li", {}, el("b", {}, "Range. "), "The 80% range is the baseline ± 1.28 standard deviations. " +
         (p.history.coverage !== null ? `So far ${Math.round(p.history.coverage * 100)}% of ${p.history.checked} results landed inside the range Dure showed before the auction (aim: 80%); mean error ${p.history.mean_error_pct}%.`
-          : "Its honesty is checked against results as they come in."))),
-    el("p", { class: "note" }, "The baseline guides farmers' expectations, the opening price and the reserve. It never sets the price: buyers' bids do. Reference prices you type in count as one more reading, with more noise than an auction result."));
+          : "Its honesty is checked against results as they come in.")))),
+    el("p", { class: "note" }, "The baseline sets farmers' expectations, the opening price and the reserve. Bids set the price."));
   const histTable = table([{ h: "Week", f: r => r.week },
     ...["A", "B", "C"].map(g => ({ h: "Grade " + g, f: r => { const x = r.grades[g]; if (!x || !x.est) return el("span", { class: "muted" }, "-");
       const inside = x.actual !== null && x.actual !== undefined ? x.low <= x.actual && x.actual <= x.high : null;
@@ -677,8 +677,7 @@ const PAGES_price = async function () {
       : el("p", { class: "muted" }, "None yet. Add the price a local buyer posts, so Dure has a starting point."));
   return el("div", { class: "pricepage" },
     el("div", { class: "lead" }, el("h2", {}, `Reference price · ${e.week || ""}`),
-      el("p", {}, "Dure's estimate of where the market is this week, worked out from this market's own auctions, buyers' answers and the coffee on offer. ",
-        el("b", {}, "The auction sets the price; this is the baseline it should come close to."))),
+      el("p", {}, "This week's baseline from past auctions, buyers' answers and supply. Bids set the price.")),
     e.ready === false ? el("div", { class: "card" }, e.why) : el("div", { class: "pgrid" }, ["A", "B", "C"].map(gcard)),
     el("div", { class: "pgrid2" },
       el("div", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "Auction results"), el("span", { class: "muted small" }, "one candle per product per auction")),
@@ -969,8 +968,7 @@ async function PAGES_plan(args) {
     el("div", { class: "row", style: "justify-content:flex-end" },
       editing ? el("button", { class: "ghost danger", onclick: () => confirm(`Cancel the ${editing.label} cycle? Nobody has been texted yet.`) && act(() => api(`/api/plan/${editing.id}/cancel`, {}), "Cycle cancelled", async () => { go("plan"); render(true); }) }, "Cancel this cycle") : null,
       lockBtn),
-    el("p", { class: "muted small" }, "Locked cycles run by themselves: Dure texts the farmers and buyers of that crop when offers open, then pools, auctions, books the truck and pays. "
-      + "Price and money decisions still come to you. You can change or cancel a cycle until its offers open."));
+    el("p", { class: "muted small" }, "A locked cycle runs by itself; price and money decisions still come to you. Change or cancel it until offers open."));
   drawSteps(); drawMap(); runCheck();
   const list = el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "All cycles"), el("span", { class: "muted small" }, "click a planned cycle to change it")),
     table([{ h: "Cycle", f: c => el("b", {}, c.label) }, { h: "Crop", f: c => cap(c.crop) }, { h: "Length", f: c => c.auto ? "1 week (automatic)" : (P.presets[c.preset] || { label: "custom" }).label },
