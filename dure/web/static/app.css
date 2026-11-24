@@ -1359,3 +1359,5 @@ body.win-page .winlabel { display: inline-flex; }
 .winlabel b { font: 600 18px var(--head); }
 .winlabel .ghost { color: #c9d3e6; border: 1px solid rgba(255,255,255,.22); padding: 4px 10px; font-size: 12.5px; }
 .winlabel .ghost:hover { background: rgba(255,255,255,.1); }
+/* the time and speed controls stay in the dashboard only */
+body.win-page #clock { display: none; }
