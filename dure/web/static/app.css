@@ -1347,3 +1347,7 @@ body.win-inbox #clock .spd, body.win-inbox #clock .nx { display: none; }
   body.dk-push-r .widgets, body.dk-push-l .widgets { flex-wrap: wrap; }
   body.dk-push-r .card.brief .widgets, body.dk-push-l .card.brief .widgets { justify-self: start; }
 }
+/* a tab in its own window is often narrower than the app: drop the parts of the bar that repeat what is on the main screen */
+body.win-page .top .brand { display: none; }
+@media (max-width: 1200px) { body.win-page #clock .nx, body.win-page #help { display: none; } }
+@media (max-width: 1060px) { body.win-page #clock .spd { display: none; } }
