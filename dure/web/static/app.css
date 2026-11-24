@@ -1248,3 +1248,5 @@ button.chip[aria-pressed="true"] { background: var(--ink); color: #fff; border-c
 .jsub { margin-top: 4px; }
 .rh { margin-top: 6px; } svg.rhist { width: 100%; height: auto; display: block; }
 details.pgd > summary { cursor: pointer; color: var(--ink2); margin: 6px 0 2px; }
+.rleg { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 2px; } .rleg span { display: inline-flex; align-items: center; gap: 5px; }
+.rleg i { display: inline-block; width: 14px; } .rleg .l-paid { height: 2px; background: var(--ink); } .rleg .l-base { height: 0; border-top: 1.5px dashed; } .rleg .l-band { height: 9px; opacity: .25; border-radius: 2px; }

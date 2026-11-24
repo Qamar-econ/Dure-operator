@@ -631,21 +631,31 @@ const PAGES_overview = async function () {
 const PAGES_price = async function () {
   const p = await api("/api/price");
   const e = p.estimate;
+  // like a price chart with a forecast band: the shaded band is the 80% range Dure showed before each auction,
+  // the dashed line Dure's baseline, the solid line the price the auction paid (a red point fell outside the band)
   const rangeHist = (g) => {
     const rows = (p.history.weeks || []).filter(r => r.grades[g] && r.grades[g].est).slice(-10);
     if (rows.length < 2) return null;
     const vals = rows.flatMap(r => [r.grades[g].low, r.grades[g].high, r.grades[g].actual]).filter(v => v);
-    const lo = Math.min(...vals) * 0.985, hi = Math.max(...vals) * 1.015, W = 300, H = 74, Y = (v) => 6 + (hi - v) / (hi - lo) * (H - 22);
-    const step = (W - 20) / rows.length, s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "rhist", role: "img", "aria-label": `Grade ${g}: range shown before each week and the result` });
-    rows.forEach((r, i) => {
-      const x = r.grades[g], cx = 10 + step * (i + 0.5), inside = x.actual ? x.low <= x.actual && x.actual <= x.high : null;
-      s.append(svg("g", { "data-tip": `${r.week}\nrange ${money(x.low)}–${money(x.high)}` + (x.actual ? `\nresult ${money(x.actual)}${inside ? "" : " (outside)"}` : "\nno result") },
-        svg("rect", { x: cx - step * 0.3, y: Y(x.high), width: step * 0.6, height: Math.max(2, Y(x.low) - Y(x.high)), rx: 3, fill: GC[g], opacity: .22 }),
-        x.actual ? svg("circle", { cx, cy: Y(x.actual), r: 4, fill: inside ? GC[g] : "#b3401f", stroke: SURF, "stroke-width": 1.5 }) : null,
-        i === 0 || i === rows.length - 1 ? svg("text", { x: cx, y: H - 3, "text-anchor": "middle", "font-size": 10.5, fill: MUTED }, r.week) : null));
-    });
-    const n = rows.filter(r => r.grades[g].actual).length, ins = rows.filter(r => { const x = r.grades[g]; return x.actual && x.low <= x.actual && x.actual <= x.high; }).length;
-    return el("div", { class: "rh" }, el("div", { class: "small muted" }, `Range shown before each week, and the result: ${ins} of ${n} inside`), s);
+    const lo = Math.min(...vals) * 0.99, hi = Math.max(...vals) * 1.01, W = 320, H = 104, L = 4, R = 46, T = 8, B = 18;
+    const X = (i) => L + (W - L - R) * (rows.length === 1 ? 0.5 : i / (rows.length - 1)), Y = (v) => T + (hi - v) / (hi - lo) * (H - T - B);
+    const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "rhist", role: "img", "aria-label": `Grade ${g}: Dure's range before each auction and the price paid` });
+    [lo + (hi - lo) * 0.15, (lo + hi) / 2, hi - (hi - lo) * 0.15].forEach(t => s.append(svg("line", { x1: L, x2: W - R, y1: Y(t), y2: Y(t), stroke: GRID }),
+      svg("text", { x: W - R + 6, y: Y(t) + 4, "font-size": 10.5, fill: MUTED }, money(t))));
+    const band = rows.map((r, i) => `${X(i)},${Y(r.grades[g].high)}`).concat(rows.map((r, i) => `${X(i)},${Y(r.grades[g].low)}`).reverse()).join(" ");
+    s.append(svg("polygon", { points: band, fill: GC[g], opacity: .16 }),
+      svg("polyline", { points: rows.map((r, i) => `${X(i)},${Y(r.grades[g].est)}`).join(" "), fill: "none", stroke: GC[g], "stroke-width": 1.5, "stroke-dasharray": "4 3", opacity: .9 }));
+    const done = rows.map((r, i) => [i, r.grades[g]]).filter(([, x]) => x.actual);
+    // the paid line breaks where a week had no result for this grade (no line across a gap)
+    done.forEach(([i, x], k) => { const nx = done[k + 1]; if (nx && nx[0] === i + 1)
+      s.append(svg("line", { x1: X(i), y1: Y(x.actual), x2: X(nx[0]), y2: Y(nx[1].actual), stroke: INK, "stroke-width": 2, "stroke-linecap": "round" })); });
+    done.forEach(([i, x]) => { const inside = x.low <= x.actual && x.actual <= x.high;
+      s.append(svg("circle", { cx: X(i), cy: Y(x.actual), r: 3.6, fill: inside ? INK : "#b3401f", stroke: SURF, "stroke-width": 1.5, "data-tip": `${rows[i].week}\npaid ${money(x.actual)}\nDure's range ${money(x.low)}–${money(x.high)}${inside ? "" : "\noutside the range"}` })); });
+    [0, rows.length - 1].forEach(i => s.append(svg("text", { x: X(i), y: H - 3, "text-anchor": i ? "end" : "start", "font-size": 10.5, fill: MUTED }, rows[i].week)));
+    const n = done.length, ins = done.filter(([, x]) => x.low <= x.actual && x.actual <= x.high).length;
+    return el("div", { class: "rh" }, s,
+      el("div", { class: "rleg small muted" }, el("span", {}, el("i", { class: "l-paid" }), "paid"), el("span", {}, el("i", { class: "l-base", style: `border-color:${GC[g]}` }), "baseline"),
+        el("span", {}, el("i", { class: "l-band", style: `background:${GC[g]}` }), "80% range"), el("span", {}, `${ins} of ${n} inside`)));
   };
   const gcard = (g) => {
     const x = e.grades && e.grades[g];
