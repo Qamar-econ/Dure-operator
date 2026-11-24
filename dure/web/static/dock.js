@@ -24,12 +24,40 @@ function dkIcon(name) {
   return g;
 }
 
+// ---------------------------------------------------------------- tabs moved to a window of their own
+// A tab pulled out of the dashboard leaves the tab bar; the window shows only that page. While the window is open it
+// writes a heartbeat to localStorage, which the dashboard reads: when the window closes (or stops beating) the tab returns.
+const DET_KEY = "dure-detached", DET_TTL = 3500;
+const detRead = () => { try { return JSON.parse(localStorage.getItem(DET_KEY) || "{}"); } catch (e) { return {}; } };
+const detWrite = (o) => { try { localStorage.setItem(DET_KEY, JSON.stringify(o)); } catch (e) { } };
+let DETS = new Set(), WIN_LOCK = null;
+const WINCH = (typeof BroadcastChannel === "function") ? new BroadcastChannel("dure-win") : null;
+const isDetached = (k) => !WINKIND && DETS.has(k);
+function detCompute() { const o = detRead(), now = Date.now(); return new Set(Object.keys(o).filter(k => now - o[k] < DET_TTL)); }
+function detSync() {
+  if (WINKIND) return;
+  const n = detCompute(), sig = (x) => [...x].sort().join(",");
+  if (sig(n) === sig(DETS)) return;
+  DETS = n;
+  if (DETS.has(ROUTE[0])) { const first = NAV.map(x => x[0]).find(k => !DETS.has(k)); if (first) go(first); }
+  loadState().catch(() => { });                      // rebuilds the tab bar
+}
+function detBeat() {
+  if (WINKIND !== "page" || !WIN_LOCK) return;
+  const o = detRead(); o[WIN_LOCK] = Date.now(); detWrite(o);
+}
+function detRelease() {
+  if (WINKIND !== "page" || !WIN_LOCK) return;
+  const o = detRead(); delete o[WIN_LOCK]; detWrite(o);
+}
+
 // ---------------------------------------------------------------- pop-out windows
 function urlFor(kind, route) { return location.pathname + "?win=" + kind + "#/" + route; }
 // Open (or bring forward) a window of its own. sx, sy: where the pointer was let go, in screen coordinates, so the window
 // lands where it was dropped, on whichever monitor that is.
 function popWindow(kind, route, sx, sy, size) {
   const name = "dure-" + kind + "-" + route.split("/")[0];
+  if (kind === "page" && NAV.filter(([k]) => !DETS.has(k) && k !== route.split("/")[0]).length < 1) { toast("Keep at least one tab in the dashboard.", true); return null; }
   const old = POP[name];
   if (old && !old.closed) { try { old.focus(); return old; } catch (e) { } }
   // a page opens at the size of the window it came from (so it looks the same), but never larger than the screen
@@ -38,6 +66,7 @@ function popWindow(kind, route, sx, sy, size) {
   const f = window.open(urlFor(kind, route), name, `popup=yes,width=${Math.round(w)},height=${Math.round(h)},left=${left},top=${top}`);
   if (!f) { toast("Your browser blocked the new window. Allow pop-ups for this site, then try again.", true); return null; }
   POP[name] = f;
+  if (kind === "page") { const o = detRead(); o[route.split("/")[0]] = Date.now() + 8000; detWrite(o); detSync(); }   // the tab leaves the bar at once; the window takes over the heartbeat
   return f;
 }
 function popInbox(sx, sy) {
@@ -232,21 +261,36 @@ function dkInit() {
   }
   // tabs: right-click for a menu, drag them down (or out of the window) to open them in a window of their own
   const nav = document.getElementById("nav");
-  nav.title = "Drag a tab down or out of the window, or right-click it, to open it in its own window";
+  nav.title = "Drag a tab down or out of the window, or right-click it, to move it to its own window";
   nav.addEventListener("dragstart", (e) => e.preventDefault());
   nav.addEventListener("contextmenu", (e) => {
     const a = e.target.closest("a"); if (!a) return; e.preventDefault();
     const route = a.getAttribute("href").replace(/^#\//, "");
-    ctxMenu(e, [[`Open ${a.firstChild.textContent} in a new window`, () => popWindow("page", route, e.screenX, e.screenY)],
-      [`Open in a new tab`, () => window.open(location.pathname + "#/" + route, "_blank")]]);
+    ctxMenu(e, [[`Move ${a.firstChild.textContent} to its own window`, () => popWindow("page", route, e.screenX, e.screenY)]]);
   });
   nav.addEventListener("pointerdown", (e) => {
     const a = e.target.closest("a"); if (!a) return;
     const route = a.getAttribute("href").replace(/^#\//, ""), name = a.firstChild.textContent;
-    dragOut(e, { label: `Release to open ${name} in its own window`, inside: (m) => m.clientY > HEAD_H() + 36 ? false : true,
+    dragOut(e, { label: `Release to move ${name} to its own window`, inside: (m) => m.clientY > HEAD_H() + 36 ? false : true,
       dropped: (m) => popWindow("page", route, m.screenX, m.screenY) });
   });
   if (WINKIND === "inbox") document.body.classList.add("win-inbox");
+  if (WINKIND === "page") {
+    WIN_LOCK = ROUTE[0] || "overview";
+    const name = PAGE_LABEL[WIN_LOCK] || WIN_LOCK;
+    nav.after(el("div", { id: "winlabel", class: "winlabel" }, el("b", {}, name),
+      el("button", { class: "ghost small", title: `Close this window and put ${name} back in the dashboard`, onclick: () => window.close() }, "Back to dashboard")));
+    detBeat(); setInterval(detBeat, 1000);
+    addEventListener("pagehide", detRelease);
+  } else {
+    // the dashboard: a tab whose window is open stays out of the bar; closing the window brings it back
+    detSync(); setInterval(detSync, 1000); addEventListener("storage", (e) => { if (e.key === DET_KEY) detSync(); });
+  }
+  if (WINCH) WINCH.onmessage = (e) => {
+    const m = e.data || {};
+    if (m.type === "nav" && !WINKIND) { location.hash = m.hash; }                          // a link inside a moved tab that leads to another page
+    if (m.type === "go" && WINKIND === "page" && m.page === WIN_LOCK) { location.hash = m.hash; try { window.focus(); } catch (x) { } }
+  };
   // I: open or close the panel (not while typing)
   addEventListener("keydown", (e) => {
     if (e.key.toLowerCase() !== "i" || e.ctrlKey || e.metaKey || e.altKey || WINKIND === "inbox") return;
@@ -261,6 +305,19 @@ function dkInit() {
 
 // the hooks into app.js: after each state load the bell, the title and the open panel follow
 (function () {
+  // pages stay where they are: a link in a moved tab that leads elsewhere opens there, and one in the dashboard that leads to a moved tab shows it there
+  const rr = readRoute; let last = "#/overview";
+  readRoute = function () {
+    rr();
+    if (WINKIND === "page") {
+      if (!WIN_LOCK) WIN_LOCK = ROUTE[0];
+      if (ROUTE[0] !== WIN_LOCK) { if (WINCH) WINCH.postMessage({ type: "nav", hash: location.hash }); history.replaceState(null, "", last); rr(); }
+      else last = location.hash;
+    } else if (!WINKIND) {
+      if (DETS.has(ROUTE[0])) { if (WINCH) WINCH.postMessage({ type: "go", page: ROUTE[0], hash: location.hash }); history.replaceState(null, "", last); rr(); }
+      else last = location.hash || "#/overview";
+    }
+  };
   const ls = loadState;
   loadState = async function () { const r = await ls.apply(this, arguments); try { dkSync(); } catch (e) { } return r; };
   const st = startApp;

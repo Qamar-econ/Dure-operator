@@ -1351,3 +1351,11 @@ body.win-inbox #clock .spd, body.win-inbox #clock .nx { display: none; }
 body.win-page .top .brand { display: none; }
 @media (max-width: 1200px) { body.win-page #clock .nx, body.win-page #help { display: none; } }
 @media (max-width: 1060px) { body.win-page #clock .spd { display: none; } }
+
+/* a tab moved to its own window: no tab bar, just the page's name and the way back */
+body.win-page #nav { display: none; }
+.winlabel { display: none; align-items: center; gap: 10px; color: #fff; }
+body.win-page .winlabel { display: inline-flex; }
+.winlabel b { font: 600 18px var(--head); }
+.winlabel .ghost { color: #c9d3e6; border: 1px solid rgba(255,255,255,.22); padding: 4px 10px; font-size: 12.5px; }
+.winlabel .ghost:hover { background: rgba(255,255,255,.1); }

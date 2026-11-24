@@ -279,7 +279,7 @@ async function loadState() {
   document.querySelectorAll("#modeswitch button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === ST.mode)));
   $("pause").setAttribute("aria-pressed", String(ST.paused));
   $("pause").textContent = ST.paused ? "Resume" : "Pause";
-  $("nav").replaceChildren(...NAV.map(([k, label]) => el("a", { href: "#/" + k, "aria-current": ROUTE[0] === k ? "page" : null },
+  $("nav").replaceChildren(...NAV.filter(([k]) => !(typeof isDetached === "function" && isDetached(k))).map(([k, label]) => el("a", { href: "#/" + k, "aria-current": ROUTE[0] === k ? "page" : null },
     label, k === "overview" && ST.tasks ? el("span", { class: "count", title: "alerts waiting for you" }, ST.tasks) : null)));
   // clock and simulation speed: market time runs at a multiple of real time; the clock only ever moves forward
   const clock = $("clock");
