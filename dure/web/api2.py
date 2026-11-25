@@ -30,16 +30,17 @@ TASK_KIND = {
     "pay_farmers": ("money", "Pay farmers"), "pay_drivers": ("money", "Pay drivers"), "refund_buyer": ("money", "Refund buyer"),
     "buyer_not_prepaid": ("money", "Buyer has not prepaid"), "verify_farmer": ("people", "New farmer"),
     "review_competition": ("market", "Check competition"), "review_photo": ("quality", "Same photo twice"), "express_auction": ("market", "Express auction"),
-    "approve_auction_plan": ("market", "Auction plan"),
+    "approve_auction_plan": ("market", "Auction plan"), "close_unpicked": ("truck", "Pickup not confirmed"),
 }
 APPROVE_LABEL = {"farmer_followup": "Done, I replied", "pay_farmers": "Money sent", "pay_drivers": "Money sent", "refund_buyer": "Money sent", "verify_farmer": "Approve farmer",
                  "buyer_not_prepaid": "Allow on credit", "accept_below_reserve": "Accept price",
                  "award_truck_over_cap": "Book truck", "apply_quality_penalty": "Apply penalty",
                  "resolve_dispute": "Order re-test", "postpone_week": "Postpone", "early_auction": "Open auction",
-                 "review_competition": "Note on record", "review_photo": "Note on record", "approve_auction_plan": "Approve plan"}
+                 "review_competition": "Note on record", "review_photo": "Note on record", "approve_auction_plan": "Approve plan",
+                 "close_unpicked": "Close without it"}
 REJECT_LABEL = {"farmer_followup": "Not needed", "buyer_not_prepaid": "Drop buyer", "verify_farmer": "Refuse", "accept_below_reserve": "Refuse price",
                 "resolve_dispute": "Keep result", "review_competition": "Normal", "review_photo": "Different photos", "pay_farmers": "Not yet",
-                "pay_drivers": "Not yet", "refund_buyer": "Not yet", "approve_auction_plan": "Review"}
+                "pay_drivers": "Not yet", "refund_buyer": "Not yet", "approve_auction_plan": "Review", "close_unpicked": "Keep waiting"}
 
 
 class SmsIn(BaseModel):
@@ -86,7 +87,7 @@ class Speed(BaseModel):
 # farmer's registration and the auction plan (which runs within the operator's limits) do not stop it.
 HOLD_FOR = ("accept_below_reserve", "award_truck_over_cap", "apply_quality_penalty", "resolve_dispute", "postpone_week",
             "early_auction", "express_auction", "pay_farmers", "pay_drivers", "refund_buyer", "buyer_not_prepaid",
-            "review_competition", "review_photo")
+            "review_competition", "review_photo", "close_unpicked")
 
 
 class Mode(BaseModel):

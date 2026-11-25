@@ -30,6 +30,11 @@ Inbox and market
   a handle between Alerts and Live messages sets how tall each is. Notices no longer sit against the approval card.
 - Offers (the week's pool and a deal's Lots) mark coffee carried over from the last cycle with a "Carried over" tag
   and a line saying how much of the pool it is.
+- Plan: a new cycle starts as a 3-day round by default (1 week and 2 weeks stay one tap away).
+- Deals: the week list folds away with a tab on its border (and week by week); the choice is remembered.
+- A sold lot nobody confirmed as picked up no longer keeps a cycle open for ever: once everything else is settled
+  Dure asks the operator, once a day, whether to close without it (the awards shrink to the coffee that arrived, the
+  farmer gets the coffee back with no mark on the record).
 - The quick-sale (express auction) question comes once a day, after the day's pooling is over (16:00), whether
   or not the answer was no. A yes opens the quick sale the next morning (08:00), after the guardrails look again.
 

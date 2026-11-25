@@ -1806,6 +1806,20 @@ class Market:
             left -= cut
             self.db.x("UPDATE allocations SET kg=? WHERE id=?", (round(a["kg"] - cut, 3), a["id"]))
 
+    def release_unpicked(self, codes: list[str]) -> int:
+        """Sold coffee nobody picked up, given back to its farmer without a penalty (nobody knows whose fault it was):
+        the awards follow the coffee there is, the farmer is told, and the cycle can close."""
+        n = 0
+        for c in codes:
+            l = self.lot(c)
+            if not l or l["status"] != "yes":
+                continue
+            self.db.x("UPDATE lots SET status='no', updated_at=? WHERE id=?", (self.nows(), l["id"]))
+            self.shrink_awards(l["auction_id"], self.book_of(l), l["kg"])
+            self.send_to(l["farmer_id"], self.tr(l["farmer_id"], "unpicked_released", lot=self.talk.describe(l)))
+            n += 1
+        return n
+
     def book_of(self, l: dict) -> str:
         if l["pool"] in ("grade", "contract"):
             return f"{l['pool']}-{l['prelim_grade']}"
@@ -2850,14 +2864,27 @@ class Market:
                 if any(c in a["text"] for c in codes):  # the overdue pickup has been dealt with
                     self.db.x("UPDATE alerts SET seen=1 WHERE id=?", (a["id"],))
             w = reread()
-        if w["phase"] == "pickup" and now >= t["pickup"] + timedelta(days=1, hours=18) \
-                and not self.db.flag(f"pickup_overdue:{w['id']}"):
-            left = self.db.q("SELECT code FROM lots WHERE week_id=? AND status IN ('yes','picked')", (w["id"],))
-            if left:
+        if w["phase"] == "pickup" and now >= t["pickup"] + timedelta(days=1, hours=18):
+            left = self.db.q("SELECT code, status, kg FROM lots WHERE week_id=? AND status IN ('yes','picked')", (w["id"],))
+            if left and not self.db.flag(f"pickup_overdue:{w['id']}"):
                 codes = [l["code"] for l in left]
                 self.alert(f"{len(codes)} lot{'s' if len(codes) != 1 else ''} not picked up or not checked: "
                            + (", ".join(codes) if len(codes) <= 4 else f"{codes[0]} to {codes[-1]}") + ". See Deals for the list.", "warn")
                 self.db.set_flag(f"pickup_overdue:{w['id']}", True, self.nows())
+            # sold coffee that nobody has confirmed picking up keeps the cycle open for good: once a day, ask the
+            # operator whether to close it without that coffee (the driver may still report, so it is a question, not a rule)
+            on_a_truck = {c for j in self.db.q("SELECT stops FROM truck_jobs WHERE week_id=? AND status IN ('tender','awarded','accepted','picking')",
+                                               (w["id"],)) for s_ in json.loads(j["stops"] or "[]") for c in s_.get("lots", [])}
+            gone = [l for l in left if l["status"] == "yes" and l["code"] not in on_a_truck]     # a late truck is still coming for the rest
+            day = now.strftime("%Y-%m-%d")
+            if gone and getattr(self, "operator", None) and self.db.flag(f"unpicked_asked:{w['id']}") != day:
+                self.db.set_flag(f"unpicked_asked:{w['id']}", day, self.nows())
+                names = ", ".join(l["code"] for l in gone[:4]) + (f" and {len(gone) - 4} more" if len(gone) > 4 else "")
+                self.operator.request_approval("close_unpicked", {"lots": [l["code"] for l in gone]},
+                    f"{len(gone)} sold lot{'s' if len(gone) != 1 else ''} ({names}, {sum(l['kg'] for l in gone):,.0f} kg) "
+                    f"{'were' if len(gone) != 1 else 'was'} never confirmed as picked up, and everything else is settled. "
+                    f"Close the cycle without {'them' if len(gone) != 1 else 'it'}: the buyer's award shrinks to the coffee that "
+                    f"arrived, the farmer gets the coffee back with no mark on the record. Or keep waiting for the driver; Dure asks again tomorrow.")
         if w["phase"] == "settle" and not self.db.val(
                 "SELECT COUNT(*) FROM settlements WHERE week_id=? AND status='pending'", (w["id"],)):
             self.set_phase(w["id"], "closed")

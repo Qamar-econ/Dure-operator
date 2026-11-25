@@ -287,6 +287,35 @@ def test_the_quick_sale_question_comes_once_a_day_even_after_a_no():
     assert n() == 2                                      # rain that lasts: one question the next day
 
 
+def test_a_sold_lot_nobody_picked_up_is_put_to_the_operator_and_the_cycle_then_closes():
+    rt, clock, gw = small_market()
+    m = rt.market
+    m.add_participant("farmer", "F0", "+2609730001", "Mbabala Market")
+    clock.advance(90); rt.step()
+    say(rt, gw, "+2609730001", "10 bags dry"); say(rt, gw, "+2609730001", "OK")
+    w = m.week()
+    lot = rt.db.one("SELECT * FROM lots LIMIT 1")
+    rt.db.x("UPDATE lots SET status='yes' WHERE id=?", (lot["id"],))
+    m.set_phase(w["id"], "pickup")
+    advance_to(rt, clock, m.times(w)["pickup"] + timedelta(days=1, hours=19))
+    task = rt.db.one("SELECT * FROM approvals WHERE action='close_unpicked' AND status='pending'")
+    assert task and lot["code"] in task["reason"]
+    assert rt.db.val("SELECT phase FROM weeks WHERE id=?", (w["id"],)) == "pickup"
+    rt.operator.resolve(task["id"], False)                       # keep waiting: asked again tomorrow, not now
+    advance_to(rt, clock, clock.now().replace(hour=23, minute=30))
+    assert rt.db.val("SELECT COUNT(*) FROM approvals WHERE action='close_unpicked'") == 1
+    advance_to(rt, clock, (clock.now() + timedelta(days=1)).replace(hour=12))
+    task = rt.db.one("SELECT * FROM approvals WHERE action='close_unpicked' AND status='pending'")
+    assert task
+    rt.operator.resolve(task["id"], True)
+    assert rt.db.val("SELECT status FROM lots WHERE id=?", (lot["id"],)) == "no"
+    rt.step()
+    assert "not collected" in gw.inbox_of["+2609730001"][-1] and "record" in gw.inbox_of["+2609730001"][-1]
+    assert not rt.db.q("SELECT 1 FROM reputation_events WHERE kind='no_show'")      # nobody knows whose fault it was
+    advance_to(rt, clock, clock.now() + timedelta(hours=2))
+    assert rt.db.val("SELECT phase FROM weeks WHERE id=?", (w["id"],)) in ("settle", "closed")
+
+
 def test_buyer_who_does_not_confirm_is_replaced():
     s = Simulator(seed=11)
     s.run_until(datetime(2026, 11, 12, 17, 0))

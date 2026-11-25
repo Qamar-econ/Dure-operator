@@ -1057,15 +1057,15 @@ async function PAGES_deals(args) {
   let railOff = dealsPref(DEALS_RAIL, false) === true;
   const all = weeks.flatMap(w => w.deals);
   let id = args[0] || (all.find(d => d.stage < 8) || all[0] || {}).id;
-  const railBtn = el("button", { class: "dl-toggle", "aria-controls": "deal-weeks", onclick: () => {
-    railOff = !railOff; layout.classList.toggle("rail-off", railOff); dealsPrefSet(DEALS_RAIL, railOff); railState(); } });
+  // a tab on the border between the list and the deal: it slides the list away to the left and back
+  const railBtn = el("button", { class: "dl-tab", "aria-controls": "deal-weeks", onclick: () => {
+    railOff = !railOff; layout.classList.toggle("rail-off", railOff); dealsPrefSet(DEALS_RAIL, railOff); railState(); } }, el("i", { "aria-hidden": "true" }));
   const railState = () => {
-    railBtn.textContent = railOff ? "›" : "‹ Hide weeks";
     railBtn.title = railOff ? "Show the week list" : "Hide the week list to give the deal more room";
     railBtn.setAttribute("aria-label", railBtn.title); railBtn.setAttribute("aria-expanded", String(!railOff));
   };
   railState();
-  const list = el("nav", { class: "deal-list", id: "deal-weeks", "aria-label": "deals by week" }, railBtn, weeks.filter(w => w.deals.length).map(w => el("div", { class: "wk" + (folded.has(w.week) ? " folded" : "") },
+  const list = el("nav", { class: "deal-list", id: "deal-weeks", "aria-label": "deals by week" }, weeks.filter(w => w.deals.length).map(w => el("div", { class: "wk" + (folded.has(w.week) ? " folded" : "") },
     el("button", { class: "wkh", "aria-expanded": String(!folded.has(w.week)), title: "Fold or unfold this week", onclick: (e) => {
       const box = e.currentTarget.parentElement, off = !box.classList.contains("folded");
       box.classList.toggle("folded", off); e.currentTarget.setAttribute("aria-expanded", String(!off));
@@ -1080,7 +1080,8 @@ async function PAGES_deals(args) {
   const planned = d.summary.status === "planned";
   const view = dealView(d, args[1] || (planned ? "plan" : "summary"));
   if (planned && (args[1] || "plan") === "plan") view.append(await planEditor(d.summary.id));
-  const layout = el("div", { class: "deals-layout" + (railOff ? " rail-off" : "") }, list, view);
+  const rail = el("div", { class: "deal-rail" }, list, el("div", { class: "dl-tabwrap" }, railBtn));
+  const layout = el("div", { class: "deals-layout" + (railOff ? " rail-off" : "") }, rail, view);
   return layout;
 }
 function stepper(stage, open) {
