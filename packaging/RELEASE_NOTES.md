@@ -6,6 +6,7 @@ Dure Market Operator for Windows, with its AI built in (offline). SMS in and out
 - **Tabs in their own windows.** Drag a tab out (or right-click it) to open it in a second window, for a second monitor. The tab leaves the dashboard and comes back when you close the window. Time and speed stay in the main dashboard.
 - **Deals.** Plan review as one flow: move coffee between grade pools with sliders, adjust fixed buyers. Bids and Intake check tables sort by any column.
 - **Market.** Weekends are closed. The last call tops up at each bidder's own bid. Clock times such as "at 9" are no longer read as kilograms.
+- **Your data is encrypted on disk.** Farmers' names, phone numbers and messages are stored encrypted with a key that stays on your Windows account. You see everything in the dashboard and in CSV exports as before.
 - **Model packs need no key.** A pack is an ordinary zip: anyone can open it, read its manifest and check the SHA-256 listed on this page.
 
 **Operator manual:** [Dure-Prototype-Operator-Manual.pdf](https://github.com/Qamar-econ/dure-operator/blob/main/docs/manual/Dure-Prototype-Operator-Manual.pdf).

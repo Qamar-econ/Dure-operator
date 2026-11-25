@@ -31,6 +31,12 @@ python -m dure                                 # live market
 python -m pytest -q                            # tests (set DURE_NO_SMALL_AI=1 to skip the 3B model)
 ```
 
+**Testers:** everything needed is on the [releases page](../../releases/latest): the installer, the two
+phone apps and the Small AI pack (`dure-small-ai-*.durepack`, about 2 GB; its SHA-256 is in the release
+notes). Nothing is signed or locked during the test period. Download, check the SHA-256, install, and
+choose the pack on Settings, AI. The live market's database is encrypted on disk
+([docs/SECURITY.md](docs/SECURITY.md)); the simulation holds only invented people.
+
 The first start prints a one-time setup link: open it to create the operator account.
 The simulation prepares five weeks of history (about a minute) and then asks you to plan a cycle.
 

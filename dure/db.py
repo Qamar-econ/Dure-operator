@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
+import time
 from pathlib import Path
 
 SCHEMA = """
@@ -197,13 +199,22 @@ CREATE TABLE IF NOT EXISTS alerts (
 
 
 class DB:
-    def __init__(self, path: str | Path = ":memory:"):
+    def __init__(self, path: str | Path = ":memory:", key: bytes | None = None):
+        """With a key, the file is sealed (see vault.py): the database lives in memory and is written back
+        encrypted every couple of seconds and on close. Without one it is an ordinary SQLite file."""
         self.path = str(path)
+        self.key = key if self.path != ":memory:" else None
+        self._plain_left: Path | None = None
+        self._saved = -1
+        self.stop_saver = threading.Event()
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
-        self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA journal_mode=WAL" if self.path != ":memory:" else "PRAGMA journal_mode=MEMORY")
+        if self.key:
+            self.conn = self._open_sealed()
+        else:
+            self.conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
+            self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA journal_mode=WAL" if self.path != ":memory:" else "PRAGMA journal_mode=MEMORY")
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.lock = threading.RLock()
         with self.lock:
@@ -214,9 +225,85 @@ class DB:
         from .dispatch import ensure as ensure_trucks
         ensure_trucks(self)
         self.migrate()                    # again, so the indexes on the ledger and truck tables exist from the first run
-        if self.path != ":memory:":
+        if self.key:
+            self.flush(force=True)
+            threading.Thread(target=self._saver, daemon=True, name="db-saver").start()
+            import atexit
+            atexit.register(self.close)
+        elif self.path != ":memory:":
             from .security import restrict_file
             restrict_file(self.path)
+
+    # ---- sealed storage
+    def _open_sealed(self) -> sqlite3.Connection:
+        from . import vault
+        conn = sqlite3.connect(":memory:", check_same_thread=False, isolation_level=None)
+        p = Path(self.path)
+        tmp = p.with_name(p.name + ".tmp")
+        if tmp.exists() and vault.is_sealed(tmp) and not (vault.is_sealed(p) or vault.is_plain(p)):
+            os.replace(tmp, p)               # stopped between wiping a plain copy and putting the sealed file in its place
+        if p.exists() and p.stat().st_size:
+            raw = p.read_bytes()
+            if raw.startswith(vault.MAGIC):
+                conn.deserialize(vault.unseal(raw, self.key))
+            elif raw.startswith(vault.SQLITE):
+                src = sqlite3.connect(self.path)          # a plain database from an earlier version: read it in, seal it below
+                src.backup(conn)
+                src.close()
+                self._plain_left = p
+            else:
+                raise vault.VaultError("the database file is not a Dure database")
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=MEMORY")
+        return conn
+
+    def _write_sealed(self, dest: str | Path, data: bytes) -> None:
+        from .security import restrict_file
+        from .vault import seal
+        dest = Path(dest)
+        tmp = dest.with_name(dest.name + ".tmp")
+        with open(tmp, "wb") as f:
+            f.write(seal(data, self.key))
+            f.flush()
+            os.fsync(f.fileno())
+        if self._plain_left and Path(dest) == self._plain_left:       # first seal of an older plain database
+            from .vault import shred
+            for suffix in ("-wal", "-shm", "-journal"):
+                shred(str(dest) + suffix)
+            shred(dest, keep=True)                                  # zero the readable file where it lies
+            self._plain_left = None
+        os.replace(tmp, dest)
+        restrict_file(dest)
+
+    def flush(self, force: bool = False) -> None:
+        """Write the sealed database to disk if anything changed (never in the middle of a transaction)."""
+        if not self.key:
+            return
+        with self.lock:
+            n = self.conn.total_changes
+            if self.conn.in_transaction or (not force and n == self._saved):
+                return
+            data = self.conn.serialize()
+            self._saved = n
+        self._write_sealed(self.path, bytes(data))
+
+    def _saver(self) -> None:
+        wait = 1.5
+        while not self.stop_saver.wait(wait):
+            t0 = time.perf_counter()
+            try:
+                self.flush()
+            except Exception:
+                pass
+            wait = max(1.5, 20 * (time.perf_counter() - t0))      # a big database is written less often, never starving the market
+
+    def close(self) -> None:
+        if self.key and not self.stop_saver.is_set():
+            self.stop_saver.set()
+            try:
+                self.flush(force=True)
+            except Exception:
+                pass
 
     def migrate(self) -> None:
         """Add columns introduced after a database was created (older installs keep their data)."""
@@ -340,8 +427,13 @@ class DB:
             prev, n = h, n + 1
         return {"ok": True, "checked": n, "fingerprint": prev[:12] if n else None}
 
-    def backup(self, dest: str | Path) -> None:
+    def backup(self, dest: str | Path, plain: bool = False) -> None:
+        """A copy of the database. On a sealed database the copy is sealed too, unless plain=True (the
+        operator's passphrase backup encrypts the plain copy itself and deletes it)."""
         with self.lock:
+            if self.key and not plain:
+                self._write_sealed(dest, bytes(self.conn.serialize()))
+                return
             out = sqlite3.connect(str(dest))
             self.conn.backup(out)
             out.close()

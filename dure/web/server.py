@@ -747,7 +747,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
         bdir = data_dir / "backups"
         bdir.mkdir(exist_ok=True)
         tmp = bdir / ".snapshot.db"
-        db.backup(tmp)
+        db.backup(tmp, plain=True)
         name = f"dure-{real_now():%Y%m%d-%H%M}.dbk"
         try:
             encrypt_file(tmp, bdir / name, body.passphrase)

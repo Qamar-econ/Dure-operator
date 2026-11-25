@@ -216,20 +216,20 @@ def notify(msg: str) -> None:
         print(msg, file=sys.stderr)
 
 
-def carry_accounts(paths: list[Path]) -> list[dict]:
+def carry_accounts(paths: list[Path], key: bytes | None = None) -> list[dict]:
     """Operator accounts from another Dure database (password hashes only), so one sign-in works in both modes."""
     import sqlite3
+    from . import vault
     for p in paths:
         if not p.exists():
             continue
         try:
-            con = sqlite3.connect(f"file:{p}?mode=ro", uri=True)
-            con.row_factory = sqlite3.Row
+            con = vault.load(p, key)
             rows = [dict(r) for r in con.execute("SELECT username, pw_hash, role, created_at FROM users")]
             con.close()
             if rows:
                 return rows
-        except sqlite3.Error:
+        except (sqlite3.Error, vault.VaultError):
             continue
     return []
 
@@ -279,10 +279,10 @@ def load_settings(data: Path, profile: str, demo: bool):
         dbf = data / ("demo.db" if demo else "dure.db")
         traded = 0
         if not demo and dbf.exists():
+            from . import vault
             try:
-                with sqlite3.connect(dbf) as c:
-                    traded = c.execute("SELECT COUNT(*) FROM lots").fetchone()[0]
-            except sqlite3.Error:
+                traded = vault.load(dbf, vault.get_key(dbf.parent, create=False)).execute("SELECT COUNT(*) FROM lots").fetchone()[0]
+            except (sqlite3.Error, vault.VaultError):
                 traded = 0
         if demo or not traded:
             keep = {"phones": settings.phones, "testphone": settings.testphone, "network": settings.network}
@@ -362,7 +362,8 @@ def main() -> None:
         gw.connect()
     else:
         gw = OfflineGateway()
-    rt = build(settings, live_dir / "dure.db", Clock(settings.timezone), gw)
+    from . import vault
+    rt = build(settings, live_dir / "dure.db", Clock(settings.timezone), gw, key=vault.get_key(live_dir))   # sealed on disk
     if not rt.db.val("SELECT COUNT(*) FROM weeks"):     # a new market starts by planning its first cycle
         rt.db.set_flag("planning", "planned", rt.market.nows())
     if not phones:
@@ -371,7 +372,7 @@ def main() -> None:
     loop.start()
     rt.weather = True
     accounts = carry_accounts([live_dir / "dure.db", *sorted(sim_dir.glob("demo*.db"), reverse=True),
-                               *sorted(live_dir.glob("archive-*.db"), reverse=True)])
+                               *sorted(live_dir.glob("archive-*.db"), reverse=True)], key=vault.get_key(live_dir))
     if not rt.db.val("SELECT COUNT(*) FROM users") and accounts:
         for u in accounts:
             rt.db.x("INSERT OR IGNORE INTO users(username,pw_hash,role,created_at) VALUES(?,?,?,?)",
