@@ -164,6 +164,10 @@ class Operator:
             if approve:
                 for b in self.m.db.q("SELECT DISTINCT buyer_id FROM bids WHERE auction_id=?", (p["auction_id"],)):
                     self.m.rep(b["buyer_id"], "competition_review", 0, f"auction {p['auction_id']}")
+        elif act == "close_unpicked":
+            if approve:
+                n = self.m.release_unpicked(p.get("lots", []))
+                self.log("operator", act, p, f"closed without {n} unpicked lot(s)", "approve", True)
         elif act == "early_auction":
             if approve:
                 self._do("early_auction", {})

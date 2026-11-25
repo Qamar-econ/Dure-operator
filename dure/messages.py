@@ -63,6 +63,7 @@ EN = {
     "min_high": "About {lot}: your minimum is {ask}/kg. This week buyers are likely to pay {low}-{high}/kg, so it may not sell.\n\nTo lower it, reply e.g. 'minimum 2.70' before {close}. Or keep it: that's fine too.",
     "partly_sold": "Buyers took {sold} kg of your coffee this week. The other {rest} kg did not sell: everyone sells in turns, and the turns ran out.\n\nReply NEXT to put the rest in the next pool, ahead of the line.",
     "missed_pickup": "The truck came for {lot}, but nobody was there with the coffee, so it was not collected.\n\nIt counts as a missed pickup on your record. If something went wrong, tell me and the Dure officer will call you.",
+    "unpicked_released": "{Lot} was not collected this cycle, so this sale is cancelled and the coffee is yours again.\n\nIt is not marked against your record. To sell it, tell me how much you have, e.g. '{example}'.",
     "paid": "Paid: {amount} for {lot}, by {method}.\nThank you for selling with Dure!",
     "suspended": "You can sell with Dure again from {date}.",
     "already_registered": "You're already with Dure. When you have {crop} to sell, just text me how much.",

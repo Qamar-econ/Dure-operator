@@ -227,9 +227,9 @@ def suggest(m) -> dict:
     c = next(x for x in CROPS if x["id"] == crop)
     lo, hi = c["season"]
     peak = lo <= day.month <= hi
-    preset = "week" if peak else "two_weeks"
-    why.append(f"{day:%B} is {'inside' if peak else 'outside'} the {crop} harvest, so a "
-               f"{PRESETS[preset]['label']} cycle {'keeps the usual rhythm' if peak else 'gives the pool time to fill'}")
+    preset = "short"                      # the default round is 3 days; the check says if a thin season needs longer
+    why.append(f"{day:%B} is {'inside' if peak else 'outside'} the {crop} harvest: a {PRESETS[preset]['label']} round is the "
+               f"default" + ("" if peak else ", but a thin season may need 1 or 2 weeks to fill a truck (the check will say)"))
     if not last:
         why.insert(0, "this is the first cycle")
     return {"crop": crop, "preset": preset, "start": day.strftime("%Y-%m-%d"),
