@@ -173,6 +173,18 @@ svg text { font-family: var(--head); }
 .deal-list { position: sticky; top: 76px; display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 100px); overflow: auto; padding-right: 4px; }
 .wk { display: flex; flex-direction: column; gap: 6px; }
 .wk > .muted { font: 600 14px var(--head); color: var(--ink2); }
+.wkh { display: flex; align-items: center; gap: 8px; width: 100%; background: transparent; border: 0; padding: 2px 2px; cursor: pointer; text-align: left; font: 600 14px var(--head); color: var(--ink2); border-radius: 8px; }
+.wkh:hover { background: var(--line2); }
+.wkh .wkn { margin-left: auto; font-weight: 400; display: none; }
+.wkh .chev { width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform .15s; margin: 0 3px 3px 3px; }
+.wk.folded .wkh .chev { transform: rotate(-45deg); margin-bottom: 0; }
+.wk.folded .wkh .wkn { display: inline; }
+.wk.folded .dcard:not([aria-current="true"]) { display: none; }
+.dl-toggle { align-self: flex-start; background: transparent; border: 1px solid var(--line); border-radius: 9px; padding: 4px 10px; font: 500 13px var(--body, inherit); color: var(--ink2); cursor: pointer; }
+.dl-toggle:hover { background: var(--line2); }
+.deals-layout.rail-off { grid-template-columns: 44px minmax(0, 1fr); gap: 14px; }
+.deals-layout.rail-off .deal-list > :not(.dl-toggle) { display: none; }
+.deals-layout.rail-off .dl-toggle { width: 44px; padding: 8px 0; text-align: center; font-size: 18px; line-height: 1; }
 .dcard { text-align: left; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
 .dcard:hover { border-color: #b9c6bb; }
 .dcard[aria-current="true"] { border-color: var(--leaf); box-shadow: 0 0 0 2px var(--leaf2); }
@@ -278,6 +290,8 @@ tr.click:hover td { background: var(--line2); }
   .rail { position: static; }
   .grid3 { grid-template-columns: 1fr 1fr; }
   .deals-layout { grid-template-columns: 1fr; }
+  .deals-layout.rail-off { grid-template-columns: 1fr; }
+  .deals-layout.rail-off .dl-toggle { width: auto; padding: 4px 10px; }
   .deal-list { position: static; max-height: none; }
   .top { flex-wrap: wrap; }
 }
