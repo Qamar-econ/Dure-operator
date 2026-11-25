@@ -1047,12 +1047,30 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawe
 
 // ------------------------------------------------------------------ Deals
 const STAGES = ["Pooling", "Products", "Bidding", "Buyers confirm", "Farmers decide", "Trucks", "Pickup & check", "Payment", "Closed"];
+// the week list on the left can be folded, as a whole or one week at a time; both are remembered in this browser
+const DEALS_RAIL = "dure-deals-rail", DEALS_WEEKS = "dure-deals-weeks";
+const dealsPref = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } };
+const dealsPrefSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
 async function PAGES_deals(args) {
   const weeks = await api("/api/deals");
+  const folded = new Set(dealsPref(DEALS_WEEKS, []));
+  let railOff = dealsPref(DEALS_RAIL, false) === true;
   const all = weeks.flatMap(w => w.deals);
   let id = args[0] || (all.find(d => d.stage < 8) || all[0] || {}).id;
-  const list = el("nav", { class: "deal-list", "aria-label": "deals by week" }, weeks.filter(w => w.deals.length).map(w => el("div", { class: "wk" },
-    el("div", { class: "muted" }, `Week ${w.week.replace("W", "")}`),
+  const railBtn = el("button", { class: "dl-toggle", "aria-controls": "deal-weeks", onclick: () => {
+    railOff = !railOff; layout.classList.toggle("rail-off", railOff); dealsPrefSet(DEALS_RAIL, railOff); railState(); } });
+  const railState = () => {
+    railBtn.textContent = railOff ? "›" : "‹ Hide weeks";
+    railBtn.title = railOff ? "Show the week list" : "Hide the week list to give the deal more room";
+    railBtn.setAttribute("aria-label", railBtn.title); railBtn.setAttribute("aria-expanded", String(!railOff));
+  };
+  railState();
+  const list = el("nav", { class: "deal-list", id: "deal-weeks", "aria-label": "deals by week" }, railBtn, weeks.filter(w => w.deals.length).map(w => el("div", { class: "wk" + (folded.has(w.week) ? " folded" : "") },
+    el("button", { class: "wkh", "aria-expanded": String(!folded.has(w.week)), title: "Fold or unfold this week", onclick: (e) => {
+      const box = e.currentTarget.parentElement, off = !box.classList.contains("folded");
+      box.classList.toggle("folded", off); e.currentTarget.setAttribute("aria-expanded", String(!off));
+      off ? folded.add(w.week) : folded.delete(w.week); dealsPrefSet(DEALS_WEEKS, [...folded]);
+    } }, el("i", { class: "chev", "aria-hidden": "true" }), `Week ${w.week.replace("W", "")}`, el("span", { class: "small muted wkn" }, `${w.deals.length} deal${w.deals.length > 1 ? "s" : ""}`)),
     w.deals.map(d => el("button", { class: "dcard", "aria-current": String(String(d.id) === String(id)), onclick: () => go("deals", d.id) },
       el("div", { class: "l" }, el("span", {}, d.kind === "pool" ? "Pool (forming)" : d.label + (d.kind === "express" ? " express" : "")),
         el("span", { class: "small muted" }, d.stage_name)), dots(d.stage),
@@ -1062,7 +1080,8 @@ async function PAGES_deals(args) {
   const planned = d.summary.status === "planned";
   const view = dealView(d, args[1] || (planned ? "plan" : "summary"));
   if (planned && (args[1] || "plan") === "plan") view.append(await planEditor(d.summary.id));
-  return el("div", { class: "deals-layout" }, list, view);
+  const layout = el("div", { class: "deals-layout" + (railOff ? " rail-off" : "") }, list, view);
+  return layout;
 }
 function stepper(stage, open) {
   const TAB = { Pooling: "lots", Products: "summary", Bidding: "bids", "Buyers confirm": "money", "Farmers decide": "lots", Trucks: "trucks", "Pickup & check": "check", Payment: "money", Closed: "summary" };
