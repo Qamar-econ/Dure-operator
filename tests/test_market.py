@@ -1,5 +1,6 @@
 """Scenario tests. Each one plays out a row of the scenario playbook in the simulator."""
 import json
+from pathlib import Path
 from datetime import datetime, timedelta
 
 import pytest
@@ -250,12 +251,40 @@ def test_rain_triggers_storage_advice_and_express_auction():
     advance_to(rt, clock, clock.now() + timedelta(hours=4))
     acts = {d["action"] for d in rt.db.q("SELECT action FROM decisions WHERE executed=1")}
     assert "send_storage_advice" in acts
+    assert not rt.db.one("SELECT * FROM approvals WHERE action='express_auction'")      # the day's pooling is not over yet
+    advance_to(rt, clock, clock.now().replace(hour=16, minute=30))
     # a new market has no auction history: the brain hands the express deal to a person instead of opening it alone
     task = rt.db.one("SELECT * FROM approvals WHERE action='express_auction' AND status='pending'")
-    assert task
+    assert task and "tomorrow" in task["reason"]
     rt.operator.resolve(task["id"], True)
+    assert not rt.db.one("SELECT * FROM auctions WHERE kind='express'")                # a yes means tomorrow morning, not now
+    advance_to(rt, clock, (clock.now() + timedelta(days=1)).replace(hour=8, minute=30))
     assert rt.db.one("SELECT * FROM auctions WHERE kind='express'")
     assert any("dry it more" in t for t in gw.inbox_of["+2609720000"])
+
+
+def test_the_quick_sale_question_comes_once_a_day_even_after_a_no():
+    st = Settings(); st.guardrails.min_buyers = 1
+    rt, clock, gw = small_market(st)
+    m = rt.market
+    m.add_participant("buyer", "P1", "+2609620001")
+    for i in range(3):
+        m.add_participant("farmer", f"F{i}", f"+26097200{i:02d}", "Mbabala Market")
+    clock.advance(90); rt.step()
+    say(rt, gw, "+2609620001", "DEMAND 5000 3.00", "buy")
+    for i in range(3):
+        say(rt, gw, f"+26097200{i:02d}", "10 bags still drying"); say(rt, gw, f"+26097200{i:02d}", "OK")
+    rt.db.set_flag("rain_forecast", True, m.nows())
+    n = lambda: rt.db.val("SELECT COUNT(*) FROM approvals WHERE action='express_auction'")
+    advance_to(rt, clock, clock.now().replace(hour=16, minute=30))
+    assert n() == 1
+    rt.operator.resolve(rt.db.one("SELECT id FROM approvals WHERE action='express_auction'")["id"], False)
+    advance_to(rt, clock, clock.now().replace(hour=23, minute=0))
+    assert n() == 1                                      # a no is not asked again the same evening
+    advance_to(rt, clock, (clock.now() + timedelta(days=1)).replace(hour=15, minute=0))
+    assert n() == 1                                      # nor tomorrow before the day's pooling is over
+    advance_to(rt, clock, clock.now().replace(hour=16, minute=30))
+    assert n() == 2                                      # rain that lasts: one question the next day
 
 
 def test_buyer_who_does_not_confirm_is_replaced():
@@ -484,10 +513,11 @@ def test_express_lots_are_picked_up_the_next_day():
     for i in range(3):
         say(rt, gw, f"+26097400{i:04d}", "10 bags still drying"); say(rt, gw, f"+26097400{i:04d}", "OK")
     rt.db.set_flag("rain_forecast", True, m.nows())
-    advance_to(rt, clock, clock.now() + timedelta(hours=3))
+    advance_to(rt, clock, clock.now().replace(hour=16, minute=30))
     task = rt.db.one("SELECT * FROM approvals WHERE action='express_auction' AND status='pending'")
     if task:                                   # new market: the brain asks first
         rt.operator.resolve(task["id"], True)
+    advance_to(rt, clock, (clock.now() + timedelta(days=1)).replace(hour=8, minute=30))      # the quick sale opens next morning
     au = rt.db.one("SELECT * FROM auctions WHERE kind='express'")
     assert au
     book = next(iter(m.open_supply(au["id"])))
@@ -1036,6 +1066,10 @@ def test_a_small_sale_reaches_more_farmers_with_the_day_sized_turn(unit, sellers
         new = rt.db.one("SELECT * FROM lots WHERE carried_from=?", (l["code"],))
         assert new and new["status"] == "offered" and new["kg"] == l["kg"]
         assert rt.db.val("SELECT status FROM lots WHERE id=?", (l["id"],)) == "carried"
+        from dure.web import views                      # the dashboard's Offers list can tell it from new coffee
+        pool = views.pool_detail(m, m.week())
+        assert [x["code"] for x in pool["lots"] if x["carried_from"] == l["code"]] == [new["code"]]
+        assert "Carried over" in (Path(__file__).parent.parent / "dure/web/static/app.js").read_text(encoding="utf-8")
 
 
 def test_taking_back_an_automatic_yes_costs_a_little_record_and_says_so():

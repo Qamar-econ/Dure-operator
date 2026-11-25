@@ -1469,7 +1469,7 @@ function bestExecution(d) {
 }
 function lotsTable(lots, withPhoto) {
   return table([
-    { h: "Lot", f: l => l.code }, { h: "Farmer", f: l => l.farmer }, { h: "Rep.", num: 1, f: l => repMini(l.rep) }, { h: "Village", f: l => l.village || "" }, { h: "Kg", num: 1, f: l => n0(l.kg) },
+    { h: "Lot", k: l => l.code, f: l => el("span", {}, l.code, carriedTag(l)) }, { h: "Farmer", f: l => l.farmer }, { h: "Rep.", num: 1, f: l => repMini(l.rep) }, { h: "Village", f: l => l.village || "" }, { h: "Kg", num: 1, f: l => n0(l.kg) },
     { h: "Farmer said", f: l => gdot(l.stated_grade) }, { h: "Photo", f: l => l.photo_grade ? el("span", {}, gdot(l.photo_grade), " ", Math.round((l.photo_conf || 0) * 100) + "%") : withPhoto ? photoButton(l.code) : "-" },
     { h: "Checked", f: l => gdot(l.final_grade) }, { h: "Asks", num: 1, f: l => l.ask_price ? money(l.ask_price) : "any" },
     { h: "Price", num: 1, f: l => l.offered_price ? money(l.offered_price) : "-" }, { h: "Status", f: l => el("span", {}, tag(words(l.status), { yes: "good", settled: "good", no: "", rejected: "bad", unsold: "warn" }[l.status]), unsoldNote(l)) },
@@ -1498,7 +1498,17 @@ function photoButton(code) {
   } });
   return el("span", { onclick: (e) => e.stopPropagation() }, el("button", { class: "ghost small", onclick: () => inp.click() }, "Add photo"), inp);
 }
-function dealLots(d) { return lotsTable(d.lots, true); }
+// coffee that found no buyer last cycle and was moved to this pool on the farmer's NEXT: marked wherever lots are listed
+function carriedTag(l) {
+  return l.carried_from ? el("span", { class: "tag carried", title: `Unsold last cycle as ${l.carried_from}. The farmer sent NEXT, so it stands one turn ahead in the line this time. It can be moved once only.` }, "Carried over") : null;
+}
+function dealLots(d) {
+  const c = d.lots.filter(l => l.carried_from), kgc = c.reduce((a, l) => a + (l.kg || 0), 0);
+  return el("div", { class: "stack" },
+    c.length ? el("p", { class: "carrynote" }, tag("Carried over", "carried"),
+      ` ${n0(kgc)} kg in ${c.length} offer${c.length > 1 ? "s" : ""} came from the last cycle (unsold, moved on by the farmer); the other ${n0(d.lots.reduce((a, l) => a + (l.kg || 0), 0) - kgc)} kg is new this cycle.`) : null,
+    lotsTable(d.lots, true));
+}
 function dealBids(d) {
   return el("div", { class: "page" }, Object.entries(d.books).map(([b, x]) => panel(BOOKNAME(b),
     x.contract ? `${kg(x.supply_kg)} for fixed orders` : `${kg(x.supply_kg)} offered${x.clearing ? `, farmers paid ${money(x.clearing)}/kg (each buyer pays its own bid)` : ""}`,

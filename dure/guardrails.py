@@ -10,13 +10,16 @@ Anything else is blocked and logged.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
+
+from .clock import iso, parse
 
 ACTIONS: dict[str, dict] = {
     "no_action":            {"level": "auto",    "params": {}, "desc": "Do nothing this hour."},
     "open_main_auction":    {"level": "auto",    "params": {}, "desc": "Open the weekly auction at intake close (only at or after the scheduled time)."},
     "postpone_week":        {"level": "approve", "params": {}, "desc": "Roll this week's lots to next week when volume or buyers are too low."},
     "early_auction":        {"level": "approve", "params": {}, "desc": "Close intake and open the main auction before the scheduled time."},
-    "express_auction":      {"level": "approve",  "params": {"lots": "lot_codes"}, "desc": "Auction high-risk lots now in a short separate auction."},
+    "express_auction":      {"level": "approve",  "params": {"lots": "lot_codes", "at": "time_opt"}, "desc": "Auction high-risk lots in a short separate auction (tomorrow morning, once the day's pooling is over)."},
     "send_storage_advice":  {"level": "auto",    "params": {"lots": "lot_codes"}, "desc": "Text farmers how to protect lots whose quality risk is rising."},
     "send_vote_reminder":   {"level": "auto",    "params": {}, "desc": "Remind farmers who have not answered YES/NO."},
     "stale_price_alert":    {"level": "auto",  "params": {}, "desc": "Tell the operator the reference price is out of date."},
@@ -60,6 +63,12 @@ def check(m, action: str, params: dict | None) -> Verdict:
                     return Verdict("blocked", f"lot {c} does not exist")
                 codes.append(l["code"])
             clean[k] = codes
+        elif kind == "time_opt":                       # an optional moment (ISO) the action should happen at
+            if v:
+                try:
+                    clean[k] = iso(parse(str(v)))
+                except Exception:
+                    return Verdict("blocked", f"{k} is not a valid time")
     w = m.week()
     t = m.times(w)
     g = m.s.guardrails
@@ -98,7 +107,10 @@ def check(m, action: str, params: dict | None) -> Verdict:
             return Verdict("blocked", "express auctions are for weather risk; no rain forecast is set")
         if buyers < 1:
             return Verdict("blocked", "no buyer has declared demand this week")
-        if (t["intake_close"] - now).total_seconds() < 24 * 3600:
+        if clean.get("at"):                              # a quick sale at a set time must end before the main auction opens
+            if parse(clean["at"]) + timedelta(hours=m.s.schedule.express_round_hours) > t["intake_close"]:
+                return Verdict("blocked", "the quick sale would still be running when the main auction opens")
+        elif (t["intake_close"] - now).total_seconds() < 24 * 3600:
             return Verdict("blocked", "the main auction is less than 24 h away")
         for c in clean["lots"]:
             l = m.lot(c)

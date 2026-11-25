@@ -3,10 +3,15 @@
 "use strict";
 const WINKIND = new URLSearchParams(location.search).get("win");      // null | "page" | "inbox": this window was popped out
 const DK_KEY = "dure-dock";
-const DK = { open: false, view: "both", snap: "right", x: 0, y: 0, w: 400, h: 600, el: null, body: null, last: 0, busy: false, pop: null, drag: false };
+const DK = { open: true, min: false, split: null, view: "both", snap: null, x: null, y: null, w: 400, h: 600, el: null, body: null, last: 0, busy: false, pop: null, drag: false, seen: 0 };
 const POP = {};                                                       // pop-out windows opened from here, by name
-(function () { try { Object.assign(DK, JSON.parse(localStorage.getItem(DK_KEY) || "{}")); } catch (e) { } DK.el = DK.body = null; DK.busy = false; DK.drag = false; DK.pop = null; })();
-const dkSave = () => { try { localStorage.setItem(DK_KEY, JSON.stringify({ open: DK.open, view: DK.view, snap: DK.snap, x: DK.x, y: DK.y, w: DK.w, h: DK.h })); } catch (e) { } };
+(function () {
+  let first = true;
+  try { const o = JSON.parse(localStorage.getItem(DK_KEY) || "null"); if (o) { first = false; Object.assign(DK, o); } } catch (e) { }
+  if (first && innerWidth < 900) DK.min = true;                       // a small screen starts with the panel folded to its title bar
+  DK.el = DK.body = null; DK.busy = false; DK.drag = false; DK.pop = null; DK.seen = 0;
+})();
+const dkSave = () => { try { localStorage.setItem(DK_KEY, JSON.stringify({ open: DK.open, min: DK.min, split: DK.split, view: DK.view, snap: DK.snap, x: DK.x, y: DK.y, w: DK.w, h: DK.h })); } catch (e) { } };
 const PAGE_LABEL = Object.fromEntries([["inbox", "Inbox"], ...NAV]);
 const HEAD_H = () => { const t = document.querySelector("header.top"); return t ? Math.round(t.getBoundingClientRect().bottom) : 52; };
 
@@ -15,6 +20,8 @@ function dkIcon(name) {
   const P = {
     bell: ["M5.5 8a4.5 4.5 0 019 0c0 4 1.5 5 1.5 5h-12s1.5-1 1.5-5z", "M8.4 16a1.7 1.7 0 003.2 0"],
     close: ["M5 5l10 10 M15 5L5 15"],
+    fold: ["M5 12.5l5-5 5 5"],
+    unfold: ["M5 7.5l5 5 5-5"],
     out: ["M8 4.5H4.5v11h11V12", "M11.5 3.5h5v5", "M16.5 3.5l-7 7"],
     snapr: ["M3.5 4.5h13v11h-13z", "M12 4.5v11"],
     free: ["M3.5 6.5h9v8h-9z", "M7.5 6.5V4h9v8h-4"],
@@ -125,13 +132,14 @@ function dkRect() {
   if (DK.snap) { DK.h = H; DK.y = top; DK.x = DK.snap === "right" ? W - DK.w - 12 : 12; }
   else {
     DK.h = Math.max(280, Math.min(DK.h || 600, innerHeight - 24));
+    if (DK.x == null || DK.y == null) { DK.x = W - DK.w - 16; DK.y = top + 4; DK.h = Math.min(DK.h, H - 4); }
     DK.x = Math.max(8, Math.min(DK.x, W - DK.w - 8)); DK.y = Math.max(8, Math.min(DK.y, innerHeight - Math.min(DK.h, 120) - 8));
     if (DK.y + DK.h > innerHeight - 8) DK.h = Math.max(280, innerHeight - 8 - DK.y);
   }
 }
 // a docked panel pushes the page aside instead of covering it; a free-floating one lies over it
 function dkPush() {
-  const on = DK.open && DK.el && !DK.el.hidden && DK.snap;
+  const on = DK.open && !DK.min && DK.el && !DK.el.hidden && DK.snap;
   document.body.classList.toggle("dk-push-r", !!on && DK.snap === "right");
   document.body.classList.toggle("dk-push-l", !!on && DK.snap === "left");
   document.body.style.setProperty("--dk-push", on ? DK.w + 24 + "px" : "0px");
@@ -139,23 +147,31 @@ function dkPush() {
 function dkPlace() {
   if (!DK.el) return;
   dkRect(); dkPush();
-  Object.assign(DK.el.style, { left: DK.x + "px", top: DK.y + "px", width: DK.w + "px", height: DK.h + "px" });
+  Object.assign(DK.el.style, { left: DK.x + "px", top: DK.y + "px", width: DK.w + "px", height: DK.min ? "auto" : DK.h + "px" });
+  DK.el.classList.toggle("min", DK.min);
+  const fb = DK.el.querySelector("[data-fold]"); if (fb) { fb.replaceChildren(dkIcon(DK.min ? "unfold" : "fold")); fb.title = DK.min ? "Expand the inbox" : "Fold the inbox to its title bar"; fb.setAttribute("aria-label", fb.title); fb.setAttribute("aria-expanded", String(!DK.min)); }
+  dkSplitApply();
   DK.el.classList.toggle("snapped", !!DK.snap); DK.el.classList.toggle("snap-r", DK.snap === "right"); DK.el.classList.toggle("snap-l", DK.snap === "left");
   const b = DK.el.querySelector("[data-snap]"); if (b) { b.replaceChildren(dkIcon(DK.snap ? "free" : "snapr")); b.title = DK.snap ? "Make it a free-floating window" : "Dock it to the right edge"; }
 }
 function dkBuild() {
   const seg = (v, label) => el("button", { "data-v": v, role: "tab", onclick: () => dkView(v) }, label);
-  const head = el("div", { class: "dk-h", title: "Drag to move. Drag past the edge of the window to open it in its own window.", oncontextmenu: (e) => { e.preventDefault(); ctxMenu(e, [["Open in its own window", () => popInbox()], ["Close", () => dkClose()]]); } },
+  const head = el("div", { class: "dk-h", title: "Drag to move. Drag past the edge of the window to open it in its own window.", oncontextmenu: (e) => { e.preventDefault(); ctxMenu(e, [["Open in its own window", () => popInbox()], [DK.min ? "Expand" : "Fold to the title bar", () => dkFold()], ["Close", () => dkClose()]]); } },
     el("span", { class: "dk-t" }, "Inbox", el("span", { class: "count", id: "dk-n", hidden: true })),
     el("div", { class: "dk-seg", role: "tablist", "aria-label": "What to show" }, seg("both", "Both"), seg("alerts", "Alerts"), seg("feed", "Messages")),
+    el("button", { class: "ghost iconbtn", "data-fold": "1", onclick: () => dkFold() }),
     el("button", { class: "ghost iconbtn", "data-snap": "1", onclick: () => { DK.snap = DK.snap ? null : "right"; dkSave(); dkPlace(); } }),
     el("button", { class: "ghost iconbtn", title: "Open in its own window, for a second monitor", "aria-label": "Open in its own window", onclick: (e) => popInbox(e.screenX - 160, e.screenY + 40) }, dkIcon("out")),
     el("button", { class: "ghost iconbtn", title: "Close (I)", "aria-label": "Close the inbox panel", onclick: () => dkClose() }, dkIcon("close")));
   const body = el("div", { class: "dk-body", "data-view": DK.view });
-  const root = el("aside", { class: "dk", role: "dialog", "aria-label": "Inbox: alerts and live messages" }, head, body,
+  const split = el("div", { class: "dk-split", role: "separator", "aria-orientation": "horizontal", tabindex: "0", hidden: true,
+    title: "Drag to give Alerts or Live messages more room. Double-click to reset.", "aria-label": "Height of Alerts and Live messages" });
+  const root = el("aside", { class: "dk", role: "dialog", "aria-label": "Inbox: alerts and live messages" }, head, body, split,
     ["n", "s", "e", "w", "ne", "nw", "se", "sw"].map(d => el("i", { class: "rz rz-" + d, "data-d": d })));
+  dkSplitWire(split);
   root.addEventListener("pointerdown", (e) => { const d = e.target.dataset && e.target.dataset.d; if (d) dkResize(e, d); });
   head.addEventListener("pointerdown", (e) => { if (e.target.closest("button")) return; dkMove(e); });
+  head.addEventListener("dblclick", (e) => { if (!e.target.closest("button")) dkFold(); });
   // a left-handed layout is just a drag to the left edge; keep the panel on screen when the window changes size
   DK.el = root; DK.body = body;
   document.body.append(root); dkPlace(); dkView(DK.view, true);
@@ -164,6 +180,7 @@ function dkBuild() {
 function dkView(v, quiet) {
   DK.view = v; const bd = DK.body || document.getElementById("dk-full"); if (bd) bd.dataset.view = v;
   document.querySelectorAll(".dk-seg button, .dkw-seg button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.v === v)));
+  dkSplitApply();
   if (!quiet) dkSave();
 }
 function dkOpen() {
@@ -176,6 +193,47 @@ function dkOpen() {
 function dkClose(quiet) {
   if (!DK.el) { DK.open = false; document.body.classList.remove("dk-float"); return; }
   DK.open = false; DK.el.hidden = true; document.body.classList.remove("dk-float"); if (!quiet) dkSave(); dkBadge(); dkPush();
+}
+// ---------------------------------------------------------------- the handle between Alerts and Live messages
+function dkSplitPlace() {
+  const s = DK.el && DK.el.querySelector(".dk-split"), bd = DK.body; if (!s || !bd) return;
+  const a = bd.querySelector(".card.alerts"), f = bd.querySelector(".card.feed");
+  const show = DK.view === "both" && !DK.min && !!a && !!f;
+  s.hidden = !show; if (!show) return;
+  s.style.top = a.offsetTop + a.offsetHeight + "px";
+}
+function dkSplitApply() {
+  const bd = DK.body; if (!bd) return;
+  const a = bd.querySelector(".card.alerts");
+  if (a) {
+    if (DK.split && DK.view === "both" && !DK.min) {
+      const h = Math.max(110, Math.min(DK.split, bd.clientHeight - 170));
+      a.style.flex = `0 0 ${h}px`; a.style.maxHeight = "none";
+    } else { a.style.flex = ""; a.style.maxHeight = ""; }
+  }
+  dkSplitPlace();
+}
+function dkSplitWire(s) {
+  const set = (h) => { DK.split = Math.round(Math.max(110, Math.min(h, DK.body.clientHeight - 170))); dkSplitApply(); };
+  s.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return; e.preventDefault(); e.stopPropagation();
+    const a = DK.body.querySelector(".card.alerts"); if (!a) return;
+    const y0 = e.clientY, h0 = a.offsetHeight;
+    s.setPointerCapture(e.pointerId); DK.el.classList.add("moving");
+    const mv = (m) => set(h0 + m.clientY - y0);
+    const up = () => { s.removeEventListener("pointermove", mv); s.removeEventListener("pointerup", up); s.removeEventListener("pointercancel", up); DK.el.classList.remove("moving"); dkSave(); };
+    s.addEventListener("pointermove", mv); s.addEventListener("pointerup", up); s.addEventListener("pointercancel", up);
+  });
+  s.addEventListener("dblclick", () => { DK.split = null; dkSplitApply(); dkSave(); });
+  s.addEventListener("keydown", (e) => {
+    const a = DK.body.querySelector(".card.alerts"); if (!a || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+    e.preventDefault(); set(a.offsetHeight + (e.key === "ArrowUp" ? -24 : 24)); dkSave();
+  });
+}
+function dkFold(to) {
+  DK.min = to === undefined ? !DK.min : !!to;
+  if (!DK.min && DK.el) { DK.el.classList.remove("ping"); DK.seen = ST && ST.tasks || 0; }
+  dkSave(); dkPlace(); if (!DK.min) dkRefresh(true);
 }
 function dkToggle() { if (DK.pop && !DK.pop.closed) { DK.pop.focus(); return; } DK.open ? dkClose() : dkOpen(); }
 window.dockOpen = dkOpen;
@@ -230,7 +288,9 @@ async function dkRefresh(force) {
     const o = await api("/api/inbox"), { alerts, feed } = await railCards(o);
     const tmp = el("div", {}, alerts, feed);
     if (body.children.length !== 2) body.replaceChildren(...tmp.children); else patchRailKids(body, tmp);
+    if (DK.body) dkSplitApply();
     const n = document.getElementById("dk-n"); if (n) { n.textContent = o.n_tasks; n.hidden = !o.n_tasks; }
+    if (DK.el) { if (DK.min && o.n_tasks > DK.seen) DK.el.classList.add("ping"); if (!DK.min || o.n_tasks < DK.seen) DK.seen = o.n_tasks; }
     if (typeof feedDot === "function") feedDot();
   } catch (e) { if (!String(e.message).includes("sign in")) { /* the next tick tries again */ } }
   finally { DK.busy = false; DK.last = Date.now(); }

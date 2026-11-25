@@ -48,6 +48,8 @@ class Guardrails:
     haul_cost_per_kg: float = 0.30          # ZMW, used in reserve calculation
     truck_cap_per_kg: float = 0.45          # ZMW per kg; tenders above need approval
     express_risk: float = 70.0              # lot risk that triggers an express auction proposal
+    express_ask_hour: int = 16              # the one daily question about a quick sale is asked from this hour (pooling for the day is over)
+    express_open_hour: int = 8              # an approved quick sale opens at this hour the next day
     advice_risk: float = 50.0               # lot risk that triggers storage advice
     buyer_fixed_reputation: float = 70.0    # buyer reputation needed for a fixed order (an operator can make a written exception)
     premium_reputation: float = 70.0        # farmer reputation that qualifies for standing orders (and is sold first)
