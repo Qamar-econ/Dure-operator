@@ -61,7 +61,8 @@ Overview shows a **Getting ready** list until everything is done:
 3. Add at least two buyers and one truck driver (each gets a PIN to give in person).
 4. Enter this week's reference price (Settings, Prices).
 5. Make a first encrypted backup (Settings, Safety). Dure also keeps a daily copy of its database
-   for seven days.
+   for seven days. The database is encrypted on disk with a key kept by your Windows account; a
+   backup made with a passphrase is the copy to take off the laptop.
 6. Plan the first cycle on the **Plan** page.
 
 ## Practise with the simulation

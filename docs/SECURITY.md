@@ -33,8 +33,16 @@ place and what software alone cannot remove.
 - Network: off by default. When allowed, Dure may contact only the weather service and a
   configured mobile-money host over HTTPS; every other connection is blocked inside the program.
 - Model packs: open format (no signing key); per-file SHA-256 against the manifest, the pack's own SHA-256 published with each release, self-test before use, rollback.
-- Data: SQLite in the user's own profile folder (owner-only permissions where supported);
-  encrypted backups (scrypt + AES-256-GCM); CSV exports neutralise spreadsheet formulas.
+- Data: the live market's database (farmers' names, phones, villages, every SMS) is sealed on disk
+  with one AES-256-GCM key (`dure/vault.py`). Dure reads it into memory at start and writes it back
+  sealed every few seconds and on exit, so the file, the daily snapshots and a copied folder hold
+  nothing readable. The key is made on the first start and, on Windows, protected by the Windows
+  account (DPAPI); elsewhere it is a key file with owner-only permissions (`DURE_DB_KEY` supplies
+  your own). The dashboard and CSV exports still show the data to a signed-in operator. An older plain
+  database is sealed on first start and the readable copy wiped. Passphrase backups (scrypt +
+  AES-256-GCM) for taking a copy off the laptop; CSV exports neutralise spreadsheet formulas.
+  Not covered: someone signed in to the same Windows account while Dure runs, or a stolen key file
+  on a development machine. The simulation's database holds invented people and is not sealed.
 - Build: pinned dependencies, `pip-audit` in CI, adb checksum-verified, `diskcache`
   (PYSEC-2026-2447, unsafe pickle) replaced by an inert stub.
 

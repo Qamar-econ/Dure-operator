@@ -15,6 +15,16 @@ Small AI v5.1
 - The Small AI words every answer (checked by Dure before it is sent), and reads questions that belong
   to the Dure officer and minimum-price changes.
 
+Data at rest
+- The live database is sealed on disk (AES-256-GCM, one key kept by the Windows account via DPAPI): the
+  file, the daily snapshots and a copied folder hold nothing readable. Dashboard and CSV exports are
+  unchanged. An older plain database is sealed on the first start and the readable copy wiped.
+  Details and limits in [docs/SECURITY.md](docs/SECURITY.md).
+
+Simpler AI
+- Only Dure's own fine-tune (v5 and later) is used as the Small AI. The v4 reader, the released
+  Llama 3.2 instruct model and its few-shot prompt are gone; without the fine-tune the intent model decides.
+
 Model packs
 - Packs carry no signature and need no key: a zip with a manifest, the model files and SHA-256s.
   Dure checks every fingerprint and the pack's self-test before switching. Anyone can download a pack,

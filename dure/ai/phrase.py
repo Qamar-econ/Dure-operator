@@ -42,12 +42,11 @@ def check(facts: str, out: str) -> str | None:
 
 
 def supported(llm) -> bool:
-    """Phrasing needs a model trained or instructed for it: the released instruct model, or a Dure pack whose name
-    says it learned the 'phrase' task (v5 and later). The v4 reader was trained to output JSON only."""
+    """Phrasing needs a model that learned the 'phrase' task: Dure's fine-tune v5 or later."""
     if llm is None or not getattr(llm, "available", False):
         return False
     path = str(getattr(llm, "model_path", "")).lower()
-    return "reader-v4" not in path
+    return bool(re.search(r"dure-reader-v([5-9]|\d{2,})", path))
 
 
 def phrase(llm, question: str, facts: str) -> tuple[str, str]:

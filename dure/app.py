@@ -138,18 +138,18 @@ def load_coffee_models(settings: Settings):
     return (_LOADED.get(key_r) if p["reader"]["path"] else None), (_LOADED.get(key_g) if p["photo"]["path"] else None)
 
 
-SMALL_AI_FILES = ("dure-reader-v51-3b-q4_k_m.gguf", "dure-reader-v4-3b-q4_k_m.gguf", "Llama-3.2-3B-Instruct-Q4_K_M.gguf")   # the 1B fine-tune scored below the intent model
+SMALL_AI_FILES = ("dure-reader-v51-3b-q4_k_m.gguf",)      # Dure's fine-tune; no other Small AI is used (the intent model decides without it)
 
 
 def small_ai_ctx(path: str) -> int:
     """Context for the Small AI. Dure's fine-tune reads one SMS with a one-line instruction (under 300 tokens), so 512
-    is enough and saves about 170 MB against 2048; the released model needs room for its long few-shot prompt."""
-    return 512 if re.search(r"dure-reader-v\d", Path(path).name) else 2048
+    is enough and saves about 170 MB against 2048."""
+    return 512
 
 
 def load_small_ai(settings: Settings):
-    """The Small AI that reads meaning (Llama 3.2 3B): Dure's own fine-tune if installed, else the released instruct
-    model with a few-shot prompt. Loaded once and shared by the live market and the simulation. None if absent."""
+    """The Small AI that reads meaning (Llama 3.2 3B with Dure's fine-tune v5.1), from a model pack or the models
+    folder. Loaded once and shared by the live market and the simulation. None if absent."""
     if os.environ.get("DURE_NO_SMALL_AI"):
         return None
     from .ai import packs
@@ -175,8 +175,8 @@ def load_small_ai(settings: Settings):
     return None
 
 
-def build(settings: Settings, db_path: str | Path, clock: Clock, gateway: Gateway) -> Runtime:
-    db = DB(db_path)
+def build(settings: Settings, db_path: str | Path, clock: Clock, gateway: Gateway, key: bytes | None = None) -> Runtime:
+    db = DB(db_path, key=key)
     ai = settings.ai
     sec = settings.security
     coffee_model = grader = None

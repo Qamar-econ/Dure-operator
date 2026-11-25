@@ -374,7 +374,7 @@ def test_small_ai_cannot_invent_numbers():
     """The Small AI may say what a message means; a number it returns is kept only if the message states it."""
     from types import SimpleNamespace
     from dure.ai.understand import Understander
-    sa = SimpleNamespace(available=True, model_path="dure-reader-v4-3b-q4_k_m.gguf",
+    sa = SimpleNamespace(available=True, model_path="dure-reader-v51-3b-q4_k_m.gguf",
                          complete=lambda prompt, max_tokens=48: '{"act": "offer", "kg": 900, "ask": 3.5, "bags": 4}')
     out = Understander(sa).read("selling my coffee, it is dry, the sacks near the road")
     assert out["act"] == "offer"
@@ -1000,8 +1000,8 @@ def test_ai_phrased_answers_keep_dures_numbers():
     assert ok[1] == "Small AI"
     assert phrase(Model("About $3.10/kg, sell now!"), "price?", facts) [0] == facts       # a new number: Dure's own text
     assert phrase(Model("Grade B is about $2.57—$3.05 \U0001F600"), "price?", facts)[0] == facts
-    v4 = Model("anything"); v4.model_path = "dure-reader-v4-3b-q4_k_m.gguf"
-    assert phrase(v4, "price?", facts) == (facts, "Dure")                             # v4 only reads, it does not write
+    other = Model("About $2.57-$3.05/kg"); other.model_path = "some-other-model.gguf"
+    assert phrase(other, "price?", facts) == (facts, "Dure")                          # only Dure's fine-tune (v5 and later) writes answers
 
 
 @pytest.mark.parametrize("unit,sellers", [("auto", 8), ("sack", 4)])
