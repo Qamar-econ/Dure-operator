@@ -42,8 +42,19 @@ class Operator:
         if dup:
             return None
         did = self.log(source, action, params, reason, "approve")
+        if action == "express_auction":
+            self.m.db.set_flag("express_asked_day", self.m.now.strftime("%Y-%m-%d"), self.m.nows())     # one question a day, answered or not
         return self.m.db.x("INSERT INTO approvals(created_at,decision_id,action,params,reason) VALUES(?,?,?,?,?)",
                            (self.m.nows(), did, action, json.dumps(params, sort_keys=True), reason))
+
+    def express_window(self) -> tuple[bool, str]:
+        """When the quick-sale question may be asked, and the moment a yes would open it. Rain that lasts several days
+        is still one question a day, asked once the day's pooling is over, and a yes means tomorrow morning, not now."""
+        m, g = self.m, self.m.s.guardrails
+        today = m.now.strftime("%Y-%m-%d")
+        open_at = (m.now + timedelta(days=1)).replace(hour=g.express_open_hour, minute=0, second=0, microsecond=0)
+        ok = m.now.hour >= g.express_ask_hour and m.db.flag("express_asked_day") != today
+        return ok, iso(open_at)
 
     REMIND_GAP_H = 6        # one payment reminder per buyer and deal every six hours, never more
 
@@ -202,6 +213,8 @@ class Operator:
             "buyers_ok": len({d["buyer_id"] for d in demand}) >= g.min_buyers,
             "lots_needing_advice": [l["code"] for l in offered if l["risk"] >= g.advice_risk and not l["advice_sent"]][:20],
             "lots_over_express_threshold": [l["code"] for l in offered if l["risk"] >= g.express_risk][:20],
+            "express_ask_ok": self.express_window()[0] and iso(parse(self.express_window()[1]) + timedelta(hours=m.s.schedule.express_round_hours)) <= iso(t["intake_close"]),
+            "express_opens_at": self.express_window()[1],
             "hours_until_vote_close": (round((parse(json.loads(voting["result"])["_pricing"]["vote_close"]) - m.now)
                                        .total_seconds() / 3600, 1) if voting else None),
         }
@@ -242,16 +255,19 @@ class Operator:
                 if sum(l["kg"] for l in high if l["risk"] >= g.express_risk) < g.min_book_kg:
                     urgent = []                 # too little for its own deal: storage advice covers it
                 hours_left = (t["intake_close"] - now).total_seconds() / 3600
+                ask_ok, open_at = self.express_window()
                 recent_express = m.db.val("SELECT COUNT(*) FROM auctions WHERE kind='express' AND round2_close>=?",
                                           (iso(now - timedelta(hours=48)),)) or m.db.val(
                     "SELECT COUNT(*) FROM approvals WHERE action='express_auction' AND status='pending'")
-                if urgent and s["rain_forecast"] and hours_left > 24 and not s["auction_running"] \
+                fits = parse(open_at) + timedelta(hours=m.s.schedule.express_round_hours) <= t["intake_close"]
+                if urgent and s["rain_forecast"] and ask_ok and fits and not s["auction_running"] \
                         and s["buyers_with_demand"] >= 1 and not recent_express:
                     ukg = sum(l["kg"] for l in high if l["code"] in urgent)
-                    out.append({"action": "express_auction", "params": {"lots": urgent},
+                    out.append({"action": "express_auction", "params": {"lots": urgent, "at": open_at},
                                 "reason": f"Rain is likely in the next 48 h and {len(urgent)} farmers' coffee ({ukg:,.0f} kg) is at "
-                                          f"high risk of losing grade. Dure suggests selling it now in a quick extra auction instead "
-                                          f"of waiting {hours_left:.0f} h for the main one."})
+                                          f"high risk of losing grade. Today's offers are in, so Dure suggests selling it tomorrow at "
+                                          f"{parse(open_at):%H:%M} in a quick extra auction instead of waiting {hours_left:.0f} h for the main "
+                                          f"one. Dure asks once a day, however long the rain lasts."})
                 if 0 < hours_left <= 6 and m.db.flag("early_rejected_week") != w["id"] \
                         and s["offered_kg"] >= 2 * g.min_auction_kg and s["buyers_with_demand"] >= g.min_buyers \
                         and len(high) >= max(3, 0.3 * s["offered_lots"]):
@@ -309,8 +325,24 @@ class Operator:
             # an optional language model may only give a second opinion that is logged; it never acts
         for p in acting:
             self.execute(p["action"], p.get("params", {}), p.get("reason", ""), p.get("source", "rules"), s)
+        self.run_due_express()
         self.money_tick()
         self.surveillance()
+
+    def run_due_express(self) -> None:
+        """A quick sale the operator agreed to yesterday afternoon opens at its time, after the guardrails look again."""
+        m = self.m
+        due = m.db.flag("express_due")
+        if not due or m.now < parse(due["at"]):
+            return
+        m.db.set_flag("express_due", None, m.nows())
+        v = check(m, "express_auction", {"lots": due["lots"], "at": iso(m.now)})
+        if v.level == "blocked":
+            m.alert(f"The quick sale planned for today did not open: {v.reason}.", "warn")
+            self.log("operator", "express_auction", due, f"not opened: {v.reason}", "blocked")
+            return
+        m.open_auction("express", v.params["lots"])
+        self.log("operator", "express_auction", v.params, "opened at its planned time", v.level, True)
 
     def anomalies(self) -> None:
         """Dure Mind's watch on the farmer side: each signal goes to a person once, never acted on alone."""
@@ -455,6 +487,11 @@ class Operator:
                                       f"does not move it), then press Money sent.")
 
     def execute(self, action, params, reason, source="rules", state=None) -> str:
+        if action == "express_auction":
+            ok, open_at = self.express_window()
+            if not ok:
+                return "blocked"                  # asked already today, or the day's pooling is not over yet
+            params = {**params, "at": params.get("at") or open_at}
         v = check(self.m, action, params)
         if v.level == "blocked":
             if source == "brain":
@@ -491,7 +528,13 @@ class Operator:
             for b in m.db.q("SELECT * FROM participants WHERE role='buyer' AND active=1"):
                 m.send_to(b["id"], f"{w['label']} auction postponed to next week (low volume or demand).")
         elif action == "express_auction":
-            m.open_auction("express", p["lots"])
+            at = p.get("at")
+            if at and parse(at) > m.now + timedelta(minutes=1):
+                m.db.set_flag("express_due", {"at": at, "lots": p["lots"]}, m.nows())
+                m.alert(f"Quick sale set for {parse(at):%a %H:%M}: it opens by itself then, if the coffee is still waiting and "
+                        f"the rain is still forecast.", "info")
+            else:
+                m.open_auction("express", p["lots"])
         elif action == "send_storage_advice":
             for c in p["lots"]:
                 l = m.lot(c)

@@ -137,6 +137,9 @@ main { padding: 22px; max-width: 1560px; margin: 0 auto; }
 .tag.auto { background: var(--green2); color: var(--ink); }
 .tag.notify { background: var(--sky2); color: var(--ink); }
 .tag.approve { background: var(--amber2); color: #8a5a10; }
+.tag.carried { background: var(--sky2); color: var(--ink); box-shadow: inset 0 0 0 1px rgba(63,143,163,.45); }
+.carrynote { margin: 0 0 10px; font-size: 13.5px; color: var(--ink2); }
+.carrynote .tag { margin: 0 4px 0 0; }
 .tag.blocked, .tag.bad { background: var(--cherry2); color: var(--cherry); }
 .tag.good { background: var(--green2); color: var(--ink); }
 .tag.warn { background: var(--amber2); color: #8a5a10; }
@@ -1302,6 +1305,21 @@ html[data-theme="dark"] .aicn.warn { background: #43350f; color: #f3dc9c; } html
 .dk-body .card.alerts { flex: 0 1 auto; max-height: max(58%, 330px); min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .dk-body .card.feed { flex: 1 1 0; min-height: 150px; display: flex; flex-direction: column; }
 .dk-body .card.feed .feed-list { flex: 1 1 0; min-height: 0; overflow-y: auto; max-height: none; overscroll-behavior: contain; }
+.dk-split { position: absolute; left: 14px; right: 14px; height: 10px; margin-top: 0; cursor: ns-resize; z-index: 3; touch-action: none; display: grid; place-items: center; border-radius: 6px; }
+.dk-split[hidden] { display: none; }
+.dk-split::before { content: ""; width: 44px; height: 4px; border-radius: 2px; background: var(--line); transition: background .15s, width .15s; }
+.dk-split:hover::before, .dk-split:focus-visible::before, .dk.moving .dk-split::before { background: var(--accent, #1D3461); width: 56px; }
+.dk-split:focus-visible { outline: 2px solid var(--accent, #1D3461); outline-offset: 1px; }
+.dk.min .dk-split { display: none; }
+/* room between the approval cards and the notices under them */
+.card.alerts > .stack + .stack { margin-top: 16px; }
+.card.alerts .stack.probs { padding-top: 2px; }
+.dk.min { height: auto !important; min-height: 0; }
+.dk.min .dk-body, .dk.min .rz, .dk.min .dk-seg { display: none; }
+.dk.min .dk-h { border-bottom: 0; border-radius: 15px; }
+.dk.ping .dk-t .count { animation: dkping 1.4s ease-in-out infinite; }
+@keyframes dkping { 0%, 100% { box-shadow: 0 0 0 0 rgba(176,58,36,.5); } 50% { box-shadow: 0 0 0 6px rgba(176,58,36,0); } }
+@media (prefers-reduced-motion: reduce) { .dk.ping .dk-t .count { animation: none; } }
 .dk-body[data-view="alerts"] .card.feed, .dk-body[data-view="feed"] .card.alerts { display: none; }
 .dk-body[data-view="alerts"] .card.alerts, .dk-body[data-view="feed"] .card.feed { flex: 1 1 0; max-height: none; }
 .dk-body .float-btn { display: none; }

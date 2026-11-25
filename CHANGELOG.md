@@ -25,6 +25,14 @@ Simpler AI
 - Only Dure's own fine-tune (v5 and later) is used as the Small AI. The v4 reader, the released
   Llama 3.2 instruct model and its few-shot prompt are gone; without the fine-tune the intent model decides.
 
+Inbox and market
+- The Inbox opens as a floating panel by default and folds to its title bar (button, double-click on the bar);
+  a handle between Alerts and Live messages sets how tall each is. Notices no longer sit against the approval card.
+- Offers (the week's pool and a deal's Lots) mark coffee carried over from the last cycle with a "Carried over" tag
+  and a line saying how much of the pool it is.
+- The quick-sale (express auction) question comes once a day, after the day's pooling is over (16:00), whether
+  or not the answer was no. A yes opens the quick sale the next morning (08:00), after the guardrails look again.
+
 Model packs
 - Packs carry no signature and need no key: a zip with a manifest, the model files and SHA-256s.
   Dure checks every fingerprint and the pack's self-test before switching. Anyone can download a pack,
