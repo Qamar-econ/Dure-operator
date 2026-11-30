@@ -3,7 +3,7 @@
 "use strict";
 const WINKIND = new URLSearchParams(location.search).get("win");      // null | "page" | "inbox": this window was popped out
 const DK_KEY = "dure-dock";
-const DK_STRIP = 18, DK_HANDLE_H = 120, DK_EDGE = 6;      // folded: a slim handle flush with the screen edge, like the Galaxy edge-panel handle; docked open: DK_EDGE from the edge and DK_EDGE from the page                                                  // width of the folded panel: a slim rail flush with the edge it is docked to
+const DK_MINW = 360, DK_STRIP = 18, DK_HANDLE_H = 120, DK_EDGE = 6;      // folded: a slim handle flush with the screen edge, like the Galaxy edge-panel handle; docked open: DK_EDGE from the edge and DK_EDGE from the page                                                  // width of the folded panel: a slim rail flush with the edge it is docked to
 const DK = { open: true, min: false, split: null, view: "both", snap: "right", v: 2, x: null, y: null, w: 400, h: 600, el: null, body: null, last: 0, busy: false, pop: null, drag: false, seen: 0 };
 const POP = {};                                                       // pop-out windows opened from here, by name
 (function () {
@@ -133,7 +133,7 @@ function dragOut(ev, { label, inside, dropped, moved, ended }) {
 // ---------------------------------------------------------------- the floating panel
 function dkRect() {
   const W = innerWidth, top = HEAD_H() + 8, H = innerHeight - top - 12;
-  DK.w = Math.max(320, Math.min(DK.w || 400, Math.min(W - 24, 760)));
+  DK.w = Math.max(DK_MINW, Math.min(DK.w || 400, Math.min(W - 24, 760)));
   if (DK.snap) { DK.h = H; DK.y = top; DK.x = DK.snap === "right" ? W - DK.w - DK_EDGE : DK_EDGE; }
   else {
     DK.h = Math.max(280, Math.min(DK.h || 600, innerHeight - 24));
@@ -276,7 +276,7 @@ function dkPlaceFree() { Object.assign(DK.el.style, { left: DK.x + "px", top: DK
 function dkResize(ev, d) {
   if (ev.button !== 0) return; ev.preventDefault(); ev.stopPropagation();
   if (DK.snap && !(DK.snap === "right" && d === "w") && !(DK.snap === "left" && d === "e")) return;
-  const s = { x: ev.clientX, y: ev.clientY, X: DK.x, Y: DK.y, W: DK.w, H: DK.h }, MINW = 320, MINH = 280;
+  const s = { x: ev.clientX, y: ev.clientY, X: DK.x, Y: DK.y, W: DK.w, H: DK.h }, MINW = DK_MINW, MINH = 280;
   DK.el.classList.add("moving");
   const mv = (e) => {
     const dx = e.clientX - s.x, dy = e.clientY - s.y;
