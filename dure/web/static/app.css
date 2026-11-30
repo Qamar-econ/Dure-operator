@@ -1142,7 +1142,7 @@ ol.ready li .ok { color: var(--leaf, #4e8b5c); font-weight: 700; }
 .tv-ov .tv-strip .nm b { font-size: 12.5px; }
 .tv-ov .tv-strip .pr { white-space: nowrap; gap: 6px; }
 .tv-ov .tv-strip .pr span { font-size: 12px; }
-.tvk.lc { background: #1d3461; box-shadow: inset 0 0 0 2px #a8452a, inset 0 0 0 3px #fff; }
+.tvk.lc { background: #1d3461; box-shadow: inset 0 0 0 2px #1d3461, inset 0 0 0 3.5px #fff; }
 .tv .chip.fresh { background: #e3eefb; color: var(--leaf); }
 .tvk.fresh { width: 18px; height: 18px; border-radius: 9px; background: #e3eefb; color: var(--leaf); font: 700 9px var(--body); font-style: normal; display: grid; place-items: center; }
 
