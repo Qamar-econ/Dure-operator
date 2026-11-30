@@ -183,17 +183,15 @@ svg text { font-family: var(--head); }
 .deal-rail { position: relative; align-self: stretch; border-right: 1px solid var(--line); min-width: 0; }
 .deal-rail .deal-list { padding-right: 14px; }
 .dl-tabwrap { position: absolute; top: 0; bottom: 0; right: -13px; width: 26px; pointer-events: none; }
-.dl-tab { pointer-events: auto; position: sticky; top: 92px; display: grid; place-items: center; align-content: center; gap: 7px; width: 26px; height: 76px; padding: 0; border: 1px solid var(--line); border-radius: 13px; background: var(--paper); color: var(--ink2); cursor: pointer; box-shadow: 0 1px 4px rgba(15,25,45,.14); transition: background .15s, color .15s; }
+.dl-tab { pointer-events: auto; position: sticky; top: 92px; display: grid; place-items: center; width: 26px; height: 100px; padding: 0; border: 1px solid var(--line); border-radius: 13px; background: var(--paper); color: var(--ink2); cursor: pointer; box-shadow: 0 1px 4px rgba(15,25,45,.14); transition: background .15s, color .15s; }
 .dl-tab:hover, .dl-tab:focus-visible { background: var(--accent, #1D3461); color: #fff; border-color: var(--accent, #1D3461); outline: none; }
 html[data-theme="dark"] .dl-tab:hover, html[data-theme="dark"] .dl-tab:focus-visible { color: #152238; }
-.dl-tab svg { width: 15px; height: 15px; }
-.dl-tab i { width: 8px; height: 8px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateX(2px) rotate(45deg); }
+.dl-tab svg { width: 17px; height: 17px; }
 .deals-layout { transition: grid-template-columns .22s ease; }
 .deals-layout.rail-off { grid-template-columns: 26px minmax(0, 1fr); gap: 16px; }
 .deals-layout.rail-off .deal-list { display: none; }
 .deals-layout.rail-off .deal-rail { border-right-color: transparent; }
 .deals-layout.rail-off .dl-tabwrap { right: 0; }
-.deals-layout.rail-off .dl-tab i { transform: translateX(-2px) rotate(-135deg); }
 @media (prefers-reduced-motion: reduce) { .deals-layout { transition: none; } }
 .dcard { text-align: left; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
 .dcard:hover { border-color: #b9c6bb; }
@@ -739,7 +737,7 @@ html[data-theme="dark"] .spd button { color: var(--ink); } html[data-theme="dark
 .slide.s5 { background-image: url("/static/slide-5.jpg"); }
 
 /* ---- Overview widgets (v3): small square tiles beside the briefing */
-.card.brief { display: grid !important; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 18px; text-align: left; }
+.card.brief { display: grid !important; grid-template-columns: minmax(300px, 1fr) auto; align-items: start; gap: 18px; text-align: left; }
 .widgets { display: flex; gap: 10px; }
 .wdg { position: relative; width: 132px; height: 132px; border-radius: 26px; padding: 14px 15px; display: flex; flex-direction: column; flex: none;
   background: var(--paper); box-shadow: 0 0 0 1px var(--line), 0 2px 6px #14233f0d; overflow: hidden; gap: 1px; }
@@ -775,7 +773,7 @@ html[data-theme="dark"] .spd button { color: var(--ink); } html[data-theme="dark
 .sky-rainy { background: linear-gradient(165deg, #6f819c, #3f5070); }
 .sky-night { background: linear-gradient(165deg, #2b3a6b, #141d3d); }
 html[data-theme="dark"] .w-farms, html[data-theme="dark"] .w-owed.level, html[data-theme="dark"] .w-esc { background: var(--paper); box-shadow: 0 0 0 1px var(--line); }
-@media (max-width: 1100px) { .card.brief { grid-template-columns: minmax(0, 1fr); } .widgets { flex-wrap: wrap; } .card.brief .widgets { justify-self: start; } }
+@media (max-width: 700px) { .card.brief { grid-template-columns: minmax(0, 1fr); } .widgets { flex-wrap: wrap; zoom: 1 !important; } .card.brief .widgets { justify-self: start; } }
 .card.brief .widgets { justify-self: end; align-self: start; }
 /* ---- Registry: sorting, quick filters, trends */
 table.sortable th.sk { cursor: pointer; user-select: none; white-space: nowrap; }
@@ -1342,19 +1340,16 @@ html[data-theme="dark"] .aicn.warn { background: #43350f; color: #f3dc9c; } html
 /* room between the approval cards and the notices under them */
 .card.alerts > .stack + .stack { margin-top: 16px; }
 .card.alerts .stack.probs { padding-top: 2px; }
-/* folded: a pill handle with the same anatomy as the Deals list handle: what it opens (bell) over an arrow that says
-   which way it opens. Same size, outline, shadow and hover; it floats over the page margin. Click it to open. */
-.hnd-chev { display: none; width: 8px; height: 8px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateX(2px) rotate(45deg); }
-.dk.snap-l .hnd-chev { transform: translateX(-2px) rotate(-135deg); }
+/* folded: a pill handle like the Deals list handle: just the icon of what it opens (the bell), no arrow.
+   Same size, outline, shadow and hover; it floats over the page margin. Click it to open. */
 .dk.min { min-width: 0; background: var(--paper); color: var(--ink2); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 1px 4px rgba(15,25,45,.14); transition: background .15s, color .15s, border-color .15s; }
 .dk.min:hover { background: var(--accent, #1D3461); color: #fff; border-color: var(--accent, #1D3461); }
 html[data-theme="dark"] .dk.min:hover { color: #152238; }
 .dk.min .dk-body, .dk.min .rz, .dk.min .dk-seg, .dk.min .dk-tx, .dk.min .dk-h .iconbtn:not([data-fold]) { display: none; }
-.dk.min .hnd-chev { display: block; }
-.dk.min .dk-h { flex: 1 1 auto; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 0; border-bottom: 0; border-radius: 13px; background: transparent; cursor: pointer; }
+.dk.min .dk-h { flex: 1 1 auto; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 0; border-bottom: 0; border-radius: 13px; background: transparent; cursor: pointer; }
 .dk-h .iconbtn { color: var(--ink2) !important; }              /* the global .iconbtn colour is for the dark top bar; this header is light */
-.dk.min .dk-h button.iconbtn[data-fold] { width: 20px; height: 20px; padding: 0 !important; color: inherit !important; opacity: 1; background: transparent !important; border: 0; }
-.dk.min .dk-h button.iconbtn[data-fold] svg { width: 15px; height: 15px; }
+.dk.min .dk-h button.iconbtn[data-fold] { width: 22px; height: 22px; padding: 0 !important; color: inherit !important; opacity: 1; background: transparent !important; border: 0; }
+.dk.min .dk-h button.iconbtn[data-fold] svg { width: 17px; height: 17px; }
 .dk.min .dk-t { position: absolute; top: -8px; left: -8px; margin: 0; pointer-events: none; }
 .dk.min .dk-t .count { min-width: 16px; height: 16px; padding: 0 4px; font: 600 10px/16px var(--head); text-align: center; box-shadow: 0 0 0 2px var(--bg); }
 .dk.ping .dk-t .count { animation: dkping 1.4s ease-in-out infinite; }
@@ -1399,12 +1394,6 @@ body.dk-push-l #main, body.dk-push-l #banners { margin-left: var(--dk-push); }
 body:not(.dk-dragging) #main, body:not(.dk-dragging) #banners { transition: margin .18s ease-out; }
 @media (prefers-reduced-motion: reduce) { #main, #banners { transition: none !important; } }
 body.win-inbox #clock .spd, body.win-inbox #clock .nx { display: none; }
-/* a docked panel narrows the page: the Overview's briefing stacks as it does on a narrow window */
-@media (max-width: 1800px) {
-  body.dk-push-r .card.brief, body.dk-push-l .card.brief { grid-template-columns: minmax(0, 1fr); }
-  body.dk-push-r .widgets, body.dk-push-l .widgets { flex-wrap: wrap; }
-  body.dk-push-r .card.brief .widgets, body.dk-push-l .card.brief .widgets { justify-self: start; }
-}
 /* a tab in its own window is often narrower than the app: drop the parts of the bar that repeat what is on the main screen */
 body.win-page .top .brand { display: none; }
 @media (max-width: 1200px) { body.win-page #clock .nx, body.win-page #help { display: none; } }

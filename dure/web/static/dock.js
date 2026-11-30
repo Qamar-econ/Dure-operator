@@ -3,7 +3,7 @@
 "use strict";
 const WINKIND = new URLSearchParams(location.search).get("win");      // null | "page" | "inbox": this window was popped out
 const DK_KEY = "dure-dock";
-const DK_STRIP = 28, DK_HANDLE_H = 76;      // the folded panel is a pill handle, the same size and look as the Deals list handle                                                  // width of the folded panel: a slim rail flush with the edge it is docked to
+const DK_STRIP = 28, DK_HANDLE_H = 100;      // the folded panel is a pill handle, the same size and look as the Deals list handle                                                  // width of the folded panel: a slim rail flush with the edge it is docked to
 const DK = { open: true, min: false, split: null, view: "both", snap: "right", v: 2, x: null, y: null, w: 400, h: 600, el: null, body: null, last: 0, busy: false, pop: null, drag: false, seen: 0 };
 const POP = {};                                                       // pop-out windows opened from here, by name
 (function () {
@@ -171,8 +171,7 @@ function dkBuild() {
   const head = el("div", { class: "dk-h", title: "Drag to move. Drag past the edge of the window to open it in its own window.", oncontextmenu: (e) => { e.preventDefault(); ctxMenu(e, [["Open in its own window", () => popInbox()], [DK.min ? "Open" : "Fold to the side", () => dkFold()], ["Close", () => dkClose()]]); } },
     el("span", { class: "dk-t" }, el("span", { class: "dk-tx" }, "Inbox"), el("span", { class: "count", id: "dk-n", hidden: true })),
     el("div", { class: "dk-seg", role: "tablist", "aria-label": "What to show" }, seg("both", "Both"), seg("alerts", "Alerts"), seg("feed", "Messages")),
-    el("button", { class: "ghost iconbtn", "data-fold": "1", onclick: (e) => { e.stopPropagation(); dkFold(); } }),
-    el("i", { class: "hnd-chev", "aria-hidden": "true" }),     // its icon is replaced while the event bubbles, so stop it here
+    el("button", { class: "ghost iconbtn", "data-fold": "1", onclick: (e) => { e.stopPropagation(); dkFold(); } }),   // its icon is replaced while the event bubbles, so stop it here
     el("button", { class: "ghost iconbtn", "data-snap": "1", onclick: () => { DK.snap = DK.snap ? null : "right"; dkSave(); dkPlace(); } }),
     el("button", { class: "ghost iconbtn", title: "Open in its own window, for a second monitor", "aria-label": "Open in its own window", onclick: (e) => popInbox(e.screenX - 160, e.screenY + 40) }, dkIcon("out")),
     el("button", { class: "ghost iconbtn", title: "Close (I)", "aria-label": "Close the inbox panel", onclick: () => dkClose() }, dkIcon("close")));
