@@ -1633,7 +1633,7 @@ function turnModel(d, book) {
   // buyers' kilograms cover the sold shares in line order, one block per buyer, the highest average price first (the
   // same order as the buyer list). Every farmer gets the pool price, so this shows each buyer's share of the line,
   // not a deal between one buyer and one farmer; the truck plan decides whose sacks go where.
-  // kilograms a buyer took at the last call (the fixed price after the sealed bids) are drawn with a red outline
+  // kilograms a buyer took at the last call (the fixed price after the sealed bids) carry a thin white ring inside the block
   const lcBids = (b.bids || []).filter(x => x.round !== 1);
   const isLC = (a) => lcBids.some(x => x.buyer_id === a.buyer_id && Math.abs(x.price - a.price) < 0.005);
   const per = {};
@@ -1687,7 +1687,15 @@ function tvDefs() {
       svg("rect", { width: 6, height: 6, fill: "#f3f5f9" }), svg("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: "#7d8aa3", "stroke-width": 1.6 })));
 }
 const uFill = (u, m) => u.st === "sold" ? (m.bcol[(u.buyers[0] || [])[0]] || TV.ink) : u.st === "no" ? "url(#tvNo)" : u.st === "carried" ? "url(#tvNext)" : "#fff";
-const uStroke = (u) => u.st === "sold" && u.lastCall ? TV.red : ({ sold: "none", unsold: "#c3cbd8", carried: "#7d8aa3", no: TV.red })[u.st];
+const uStroke = (u) => ({ sold: "none", unsold: "#c3cbd8", carried: "#7d8aa3", no: TV.red })[u.st];
+
+// last call: a thin white ring just inside the block. It keeps the buyer's colour and the number readable, takes no
+// extra room in the grid, and cannot be mistaken for the red "farmer said no" hatch.
+function lcRing(x, y, w, h) {
+  if (h < 20) return svg("circle", { cx: x + 9, cy: y + h / 2, r: 2.3, fill: "#fff", "fill-opacity": .95, "pointer-events": "none" });   // too thin for a ring: a dot
+  const d = Math.min(3, (h - 5) / 2);
+  return svg("rect", { x: x + d, y: y + d, width: w - 2 * d, height: h - 2 * d, rx: Math.max(2, 7 - d), fill: "none", stroke: "#fff", "stroke-opacity": .9, "stroke-width": 1.5, "pointer-events": "none" });
+}
 
 function turnGrid(m, width, maxH) {
   const fs = m.farmers, us = m.units, turns = us.map(u => u.turn);
@@ -1707,8 +1715,8 @@ function turnGrid(m, width, maxH) {
   for (const u of us) {
     const x = left + u.fi * (cw + gx), y = 8 + (nt - u.turn) * (ch + gy), h = Math.max(8, ch * Math.min(1, u.kg / m.unit));
     const gg = svg("g", { class: "tu", "data-tip": unitTip(u), onclick: () => openPerson(u.fid) },
-      u.lastCall ? svg("rect", { x: x - 2, y: y + ch - h - 2, width: cw + 4, height: h + 4, rx: 9, fill: "none", stroke: TV.red, "stroke-width": 2 }) : null,
-      svg("rect", { x, y: y + ch - h, width: cw, height: h, rx: 7, fill: uFill(u, m), stroke: u.lastCall ? "#fff" : uStroke(u), "stroke-width": u.lastCall ? 1.5 : 1.4, "stroke-dasharray": u.st === "unsold" ? "3 3" : null }));
+      svg("rect", { x, y: y + ch - h, width: cw, height: h, rx: 7, fill: uFill(u, m), stroke: uStroke(u), "stroke-width": 1.4, "stroke-dasharray": u.st === "unsold" ? "3 3" : null }),
+      u.lastCall ? lcRing(x, y + ch - h, cw, h) : null);
     if (u.st === "sold") gg.append(svg("text", { x: x + cw / 2, y: y + ch - h / 2 + 4, "font-size": 11 * big, "font-weight": 600, "text-anchor": "middle", fill: "#fff" }, u.seq));
     g.append(gg);
   }
@@ -1739,7 +1747,8 @@ function turnRings(m, size) {
     const a0 = a0s + u.fi / n * span + gap / 2, a1 = a0s + (u.fi + 1) / n * span - gap / 2;
     const ri = r0 + (u.turn - mt) * rw + 3, ro = ri + Math.max(6, (rw - 6) * Math.min(1, u.kg / m.unit));
     const gg = svg("g", { class: "tu", "data-tip": unitTip(u), onclick: () => openPerson(u.fid) },
-      svg("path", { d: arc(a0, a1, ro, ri), fill: uFill(u, m), stroke: u.lastCall ? TV.red : u.st === "sold" ? "#fff" : uStroke(u), "stroke-width": u.lastCall ? 2.5 : u.st === "sold" ? 1.5 : 1.2, "stroke-dasharray": u.st === "unsold" ? "3 3" : null }));
+      svg("path", { d: arc(a0, a1, ro, ri), fill: uFill(u, m), stroke: u.st === "sold" ? "#fff" : uStroke(u), "stroke-width": u.st === "sold" ? 1.5 : 1.2, "stroke-dasharray": u.st === "unsold" ? "3 3" : null }));
+    if (u.lastCall && ro - ri > 7) { const rm = (ri + ro) / 2, da = 3 / rm; if (a1 - a0 > 2 * da) gg.append(svg("path", { d: arc(a0 + da, a1 - da, ro - 3, ri + 3), fill: "none", stroke: "#fff", "stroke-opacity": .9, "stroke-width": 1.5, "pointer-events": "none" })); }
     const mid = (a0 + a1) / 2, rr = (ri + ro) / 2;
     if (u.st === "sold" && (a1 - a0) * rr > 20) gg.append(svg("text", { x: c + rr * Math.cos(mid), y: c + rr * Math.sin(mid) + 4, "font-size": 10, "font-weight": 700, "text-anchor": "middle", fill: "#fff" }, u.seq));
     g.append(gg);
