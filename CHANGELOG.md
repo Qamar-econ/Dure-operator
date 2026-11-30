@@ -5,6 +5,8 @@ history for developers.
 
 ## Unreleased
 
+- A folded Inbox is a tall pill handle on the right edge (just the bell, plus the count), styled like the Deals list handle, which is also taller and has no arrow now.
+- Overview: the six tiles beside the briefing always stay at the top right of the card. When the card is narrower (a docked Inbox, a small window) they shrink instead of dropping below the text.
 - A demo started in a GitHub Codespace (`python -m dure --demo --no-window` with `CODESPACES=true`) creates its
   first account without the setup code, since nobody can open the data folder there and the forwarded port is
   private to the signed-in GitHub account. Normal runs still need the code.

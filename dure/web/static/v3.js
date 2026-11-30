@@ -605,6 +605,10 @@ const PAGES_overview = async function () {
       o.brief.length ? el("div", { class: "sub small muted" }, o.brief[0]) : null,
       cycleSteps(o.stage)),
     widgets(o));
+  // the tiles always sit at the top right: when the card is narrower than the six tiles need, they shrink to what is left beside the text
+  { const wg = brief.querySelector(".widgets"), NAT = 6 * 132 + 5 * 10, LEFT = 340, GAP = 18, PAD = 44;
+    const fit = () => { const w = brief.clientWidth; if (!w) return; wg.style.zoom = String(Math.max(0.5, Math.min(1, (w - PAD - GAP - LEFT) / NAT)).toFixed(3)); };
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(brief); fit(); }
   const ser = o.series;
   const a0 = ser.this.length ? tOf(ser.this[0].t) : 0;
   const lastShift = ser.last.length ? a0 - tOf(ser.last[0].t) : 0;
