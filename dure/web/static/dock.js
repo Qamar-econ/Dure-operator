@@ -3,15 +3,17 @@
 "use strict";
 const WINKIND = new URLSearchParams(location.search).get("win");      // null | "page" | "inbox": this window was popped out
 const DK_KEY = "dure-dock";
-const DK = { open: true, min: false, split: null, view: "both", snap: null, x: null, y: null, w: 400, h: 600, el: null, body: null, last: 0, busy: false, pop: null, drag: false, seen: 0 };
+const DK_STRIP = 48;                                                  // width of the folded panel: a slim strip on the edge it is docked to
+const DK = { open: true, min: false, split: null, view: "both", snap: "right", v: 2, x: null, y: null, w: 400, h: 600, el: null, body: null, last: 0, busy: false, pop: null, drag: false, seen: 0 };
 const POP = {};                                                       // pop-out windows opened from here, by name
 (function () {
   let first = true;
   try { const o = JSON.parse(localStorage.getItem(DK_KEY) || "null"); if (o) { first = false; Object.assign(DK, o); } } catch (e) { }
-  if (first && innerWidth < 900) DK.min = true;                       // a small screen starts with the panel folded to its title bar
+  if (DK.v !== 2) { DK.v = 2; DK.snap = "right"; }                    // 3.2.2: the panel starts docked to the right edge (earlier versions floated it)
+  if (first && innerWidth < 900) DK.min = true;                       // a small screen starts with the panel folded to its side strip
   DK.el = DK.body = null; DK.busy = false; DK.drag = false; DK.pop = null; DK.seen = 0;
 })();
-const dkSave = () => { try { localStorage.setItem(DK_KEY, JSON.stringify({ open: DK.open, min: DK.min, split: DK.split, view: DK.view, snap: DK.snap, x: DK.x, y: DK.y, w: DK.w, h: DK.h })); } catch (e) { } };
+const dkSave = () => { try { localStorage.setItem(DK_KEY, JSON.stringify({ open: DK.open, min: DK.min, split: DK.split, view: DK.view, snap: DK.snap, v: DK.v, x: DK.x, y: DK.y, w: DK.w, h: DK.h })); } catch (e) { } };
 const PAGE_LABEL = Object.fromEntries([["inbox", "Inbox"], ...NAV]);
 const HEAD_H = () => { const t = document.querySelector("header.top"); return t ? Math.round(t.getBoundingClientRect().bottom) : 52; };
 
@@ -20,8 +22,10 @@ function dkIcon(name) {
   const P = {
     bell: ["M5.5 8a4.5 4.5 0 019 0c0 4 1.5 5 1.5 5h-12s1.5-1 1.5-5z", "M8.4 16a1.7 1.7 0 003.2 0"],
     close: ["M5 5l10 10 M15 5L5 15"],
-    fold: ["M5 12.5l5-5 5 5"],
-    unfold: ["M5 7.5l5 5 5-5"],
+    foldr: ["M7.5 5l5 5-5 5"],                                          // fold toward the right edge
+    unfoldr: ["M12.5 5l-5 5 5 5"],
+    foldl: ["M12.5 5l-5 5 5 5"],
+    unfoldl: ["M7.5 5l5 5-5 5"],
     out: ["M8 4.5H4.5v11h11V12", "M11.5 3.5h5v5", "M16.5 3.5l-7 7"],
     snapr: ["M3.5 4.5h13v11h-13z", "M12 4.5v11"],
     free: ["M3.5 6.5h9v8h-9z", "M7.5 6.5V4h9v8h-4"],
@@ -139,27 +143,31 @@ function dkRect() {
 }
 // a docked panel pushes the page aside instead of covering it; a free-floating one lies over it
 function dkPush() {
-  const on = DK.open && !DK.min && DK.el && !DK.el.hidden && DK.snap;
-  document.body.classList.toggle("dk-push-r", !!on && DK.snap === "right");
-  document.body.classList.toggle("dk-push-l", !!on && DK.snap === "left");
-  document.body.style.setProperty("--dk-push", on ? DK.w + 24 + "px" : "0px");
+  // a folded panel is a strip on the right edge (the left one when docked left) and pushes the page just as far
+  const on = DK.open && DK.el && !DK.el.hidden && (DK.snap || DK.min);
+  const side = DK.snap === "left" ? "left" : "right";
+  document.body.classList.toggle("dk-push-r", !!on && side === "right");
+  document.body.classList.toggle("dk-push-l", !!on && side === "left");
+  document.body.style.setProperty("--dk-push", on ? (DK.min ? DK_STRIP : DK.w) + 24 + "px" : "0px");
 }
 function dkPlace() {
   if (!DK.el) return;
   dkRect(); dkPush();
-  Object.assign(DK.el.style, { left: DK.x + "px", top: DK.y + "px", width: DK.w + "px", height: DK.min ? "auto" : DK.h + "px" });
+  const left = DK.snap === "left", top = HEAD_H() + 8;
+  if (DK.min) Object.assign(DK.el.style, { left: (left ? 12 : innerWidth - DK_STRIP - 12) + "px", top: top + "px", width: DK_STRIP + "px", height: innerHeight - top - 12 + "px" });
+  else Object.assign(DK.el.style, { left: DK.x + "px", top: DK.y + "px", width: DK.w + "px", height: DK.h + "px" });
   DK.el.classList.toggle("min", DK.min);
-  const fb = DK.el.querySelector("[data-fold]"); if (fb) { fb.replaceChildren(dkIcon(DK.min ? "unfold" : "fold")); fb.title = DK.min ? "Expand the inbox" : "Fold the inbox to its title bar"; fb.setAttribute("aria-label", fb.title); fb.setAttribute("aria-expanded", String(!DK.min)); }
+  const fb = DK.el.querySelector("[data-fold]"); if (fb) { const d = left ? "l" : "r"; fb.replaceChildren(dkIcon((DK.min ? "unfold" : "fold") + d)); fb.title = DK.min ? "Open the inbox" : "Fold the inbox to the side"; fb.setAttribute("aria-label", fb.title); fb.setAttribute("aria-expanded", String(!DK.min)); }
   dkSplitApply();
   DK.el.classList.toggle("snapped", !!DK.snap); DK.el.classList.toggle("snap-r", DK.snap === "right"); DK.el.classList.toggle("snap-l", DK.snap === "left");
   const b = DK.el.querySelector("[data-snap]"); if (b) { b.replaceChildren(dkIcon(DK.snap ? "free" : "snapr")); b.title = DK.snap ? "Make it a free-floating window" : "Dock it to the right edge"; }
 }
 function dkBuild() {
   const seg = (v, label) => el("button", { "data-v": v, role: "tab", onclick: () => dkView(v) }, label);
-  const head = el("div", { class: "dk-h", title: "Drag to move. Drag past the edge of the window to open it in its own window.", oncontextmenu: (e) => { e.preventDefault(); ctxMenu(e, [["Open in its own window", () => popInbox()], [DK.min ? "Expand" : "Fold to the title bar", () => dkFold()], ["Close", () => dkClose()]]); } },
+  const head = el("div", { class: "dk-h", title: "Drag to move. Drag past the edge of the window to open it in its own window.", oncontextmenu: (e) => { e.preventDefault(); ctxMenu(e, [["Open in its own window", () => popInbox()], [DK.min ? "Open" : "Fold to the side", () => dkFold()], ["Close", () => dkClose()]]); } },
     el("span", { class: "dk-t" }, "Inbox", el("span", { class: "count", id: "dk-n", hidden: true })),
     el("div", { class: "dk-seg", role: "tablist", "aria-label": "What to show" }, seg("both", "Both"), seg("alerts", "Alerts"), seg("feed", "Messages")),
-    el("button", { class: "ghost iconbtn", "data-fold": "1", onclick: () => dkFold() }),
+    el("button", { class: "ghost iconbtn", "data-fold": "1", onclick: (e) => { e.stopPropagation(); dkFold(); } }),     // its icon is replaced while the event bubbles, so stop it here
     el("button", { class: "ghost iconbtn", "data-snap": "1", onclick: () => { DK.snap = DK.snap ? null : "right"; dkSave(); dkPlace(); } }),
     el("button", { class: "ghost iconbtn", title: "Open in its own window, for a second monitor", "aria-label": "Open in its own window", onclick: (e) => popInbox(e.screenX - 160, e.screenY + 40) }, dkIcon("out")),
     el("button", { class: "ghost iconbtn", title: "Close (I)", "aria-label": "Close the inbox panel", onclick: () => dkClose() }, dkIcon("close")));
@@ -170,8 +178,9 @@ function dkBuild() {
     ["n", "s", "e", "w", "ne", "nw", "se", "sw"].map(d => el("i", { class: "rz rz-" + d, "data-d": d })));
   dkSplitWire(split);
   root.addEventListener("pointerdown", (e) => { const d = e.target.dataset && e.target.dataset.d; if (d) dkResize(e, d); });
-  head.addEventListener("pointerdown", (e) => { if (e.target.closest("button")) return; dkMove(e); });
-  head.addEventListener("dblclick", (e) => { if (!e.target.closest("button")) dkFold(); });
+  head.addEventListener("pointerdown", (e) => { if (e.target.closest("button") || DK.min) return; dkMove(e); });
+  head.addEventListener("click", (e) => { if (DK.min && !e.target.closest("button")) { DK.opened = Date.now(); dkFold(false); } });     // the whole folded strip opens it
+  head.addEventListener("dblclick", (e) => { if (!e.target.closest("button") && Date.now() - (DK.opened || 0) > 600) dkFold(); });
   // a left-handed layout is just a drag to the left edge; keep the panel on screen when the window changes size
   DK.el = root; DK.body = body;
   document.body.append(root); dkPlace(); dkView(DK.view, true);

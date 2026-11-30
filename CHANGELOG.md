@@ -10,6 +10,7 @@ history for developers.
   private to the signed-in GitHub account. Normal runs still need the code.
 - The sign-in screen no longer shows "Preparing… 0%" on the Simulation card; the progress is shown after sign-in.
 - Turn grid and rings: a unit bought at the last call now carries a thin white ring inside its block instead of a red outline (a dot when the block is too thin), so it no longer looks like the red "farmer said no" hatch.
+- The Inbox panel starts docked to the right edge, and folding it leaves a slim strip down that edge (count and a sideways "Inbox"; click it to open) instead of a title bar. A panel saved as floating by an earlier version is docked once.
 - Release builds attach the installer to the release instead of a 780 MB artifact; build artifacts live one day.
 
 ## v3.2.1 (2026-11-25)

@@ -1337,9 +1337,13 @@ html[data-theme="dark"] .aicn.warn { background: #43350f; color: #f3dc9c; } html
 /* room between the approval cards and the notices under them */
 .card.alerts > .stack + .stack { margin-top: 16px; }
 .card.alerts .stack.probs { padding-top: 2px; }
-.dk.min { height: auto !important; min-height: 0; }
-.dk.min .dk-body, .dk.min .rz, .dk.min .dk-seg { display: none; }
-.dk.min .dk-h { border-bottom: 0; border-radius: 15px; }
+/* folded: a slim strip down the edge it is docked to, with the count and a sideways "Inbox"; click anywhere on it to open */
+.dk.min { min-width: 0; }
+.dk.min .dk-body, .dk.min .rz, .dk.min .dk-seg, .dk.min .dk-h .iconbtn:not([data-fold]) { display: none; }
+.dk.min .dk-h { flex: 1 1 auto; flex-direction: column; align-items: center; justify-content: flex-start; gap: 14px; padding: 10px 0 16px; border-bottom: 0; border-radius: 15px; cursor: pointer; }
+.dk.min .dk-t { margin: 0; flex-direction: row-reverse; gap: 10px; writing-mode: vertical-rl; letter-spacing: .3px; }
+.dk.min .dk-t .count { writing-mode: horizontal-tb; }
+.dk.min [data-fold] { order: -1; }
 .dk.ping .dk-t .count { animation: dkping 1.4s ease-in-out infinite; }
 @keyframes dkping { 0%, 100% { box-shadow: 0 0 0 0 rgba(176,58,36,.5); } 50% { box-shadow: 0 0 0 6px rgba(176,58,36,0); } }
 @media (prefers-reduced-motion: reduce) { .dk.ping .dk-t .count { animation: none; } }
@@ -1376,7 +1380,7 @@ body.win-inbox .page { padding: 0; }
 .dkw { display: flex; flex-direction: column; height: calc(100vh - 56px); background: var(--bg); }
 .dkw-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; background: var(--paper); border-bottom: 1px solid var(--line); }
 .dkw .dk-body { padding: 12px; }
-@media (max-width: 760px) { .dk { left: 6px !important; right: 6px; width: auto !important; } .dk .rz { display: none; } }
+@media (max-width: 760px) { .dk { left: 6px !important; right: 6px; width: auto !important; } .dk .rz { display: none; } .dk.min { left: auto !important; right: 6px; width: 48px !important; } }
 body.dk-push-r #main, body.dk-push-r #banners { margin-right: var(--dk-push); }
 body.dk-push-l #main, body.dk-push-l #banners { margin-left: var(--dk-push); }
 body:not(.dk-dragging) #main, body:not(.dk-dragging) #banners { transition: margin .18s ease-out; }
