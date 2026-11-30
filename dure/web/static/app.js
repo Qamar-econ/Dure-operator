@@ -157,6 +157,7 @@ function panel(title, aside, ...kids) {
 function stopTimers() { clearInterval(timer); timer = null; closeDrawer(); }
 
 // ------------------------------------------------------------------ sign in and mode
+let CODE_NEEDED = true;
 async function boot() {
   const sc = ((location.search + location.hash).match(/setup=([\w-]+)/) || [])[1];
   if (sc) { sessionStorage.setItem("dure_setup", sc); history.replaceState(null, "", "/"); }
@@ -164,7 +165,7 @@ async function boot() {
   const a = await api("/api/auth");
   if (a.preparing) { simWait(() => location.reload()); return; }
   if (a.user) { CSRF = a.csrf; if (hub.want === "sim" && hub.mode !== "sim") return switchModeTo("sim", true); startApp(); }
-  else showAuth(a.setup, hub.want || hub.mode, hub.sim);
+  else { CODE_NEEDED = a.code_needed !== false; showAuth(a.setup, hub.want || hub.mode, hub.sim); }
 }
 function showCodeField(mode) {
   $("auth-code-wrap").classList.remove("hidden");
@@ -185,7 +186,7 @@ function showAuth(setup, mode, simState) {
   $("auth-help").textContent = setup ? "First start: choose a username and a password of at least 12 characters." : "";
   $("auth-btn").textContent = setup ? "Create account" : "Sign in";
   $("auth-pass2-wrap").classList.toggle("hidden", !setup);
-  if (setup && !sessionStorage.getItem("dure_setup")) showCodeField(mode);
+  if (setup && CODE_NEEDED && !sessionStorage.getItem("dure_setup")) showCodeField(mode);
   document.querySelectorAll("#modepick button").forEach(b => {
     b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
     if (b.dataset.mode === "sim" && simState) {
@@ -224,7 +225,7 @@ function showAuth(setup, mode, simState) {
         const code = $("auth-code").value.trim() || sessionStorage.getItem("dure_setup") || "";
         const r = await fetch("/api/setup", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ username, password, code }) });
-        if (!r.ok) { const d = await r.json(); if (r.status === 403) showCodeField(mode); throw new Error(typeof d.detail === "string" ? d.detail : d.detail?.[0]?.msg || "Setup failed"); }
+        if (!r.ok) { const d = await r.json(); if (r.status === 403 && CODE_NEEDED) showCodeField(mode); throw new Error(typeof d.detail === "string" ? d.detail : d.detail?.[0]?.msg || "Setup failed"); }
         sessionStorage.removeItem("dure_setup");
       }
       const r = await fetch("/api/login", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },

@@ -378,7 +378,10 @@ def main() -> None:
             rt.db.x("INSERT OR IGNORE INTO users(username,pw_hash,role,created_at) VALUES(?,?,?,?)",
                     (u["username"], u["pw_hash"], u["role"], u["created_at"]))
     from .web.server import create_app
-    live_app = create_app(rt, live_dir, a.port, loop=loop, sim=None, no_window=a.no_window)
+    # In a GitHub Codespace the demo is reached through a private forwarded port and nobody can open the data
+    # folder to read the setup code, so the first account is made without it. Everywhere else it stays required.
+    open_setup = bool(a.demo and a.no_window and os.environ.get("CODESPACES") == "true")
+    live_app = create_app(rt, live_dir, a.port, loop=loop, sim=None, no_window=a.no_window, open_setup=open_setup)
 
     # ---- the simulation: prepared in the background, five past weeks, then live at the operator's pace
     def make_sim(report):
@@ -410,7 +413,7 @@ def main() -> None:
     live_app.state.show_window = lambda: SHOW[0] and SHOW[0]()
 
     def make_sim_app(sim):
-        sa = create_app(sim.rt, sim_dir, a.port, loop=None, sim=sim, no_window=a.no_window)
+        sa = create_app(sim.rt, sim_dir, a.port, loop=None, sim=sim, no_window=a.no_window, open_setup=open_setup)
         sa.state.instance_token = live_app.state.instance_token
         sa.state.show_window = live_app.state.show_window
         return sa
@@ -430,7 +433,7 @@ def main() -> None:
         restrict_file(inst)
     except OSError:
         pass
-    if rt.db.val("SELECT COUNT(*) FROM users") == 0:
+    if rt.db.val("SELECT COUNT(*) FROM users") == 0 and not open_setup:
         from .web.server import setup_code
         # A query string survives Windows' browser launch (a #fragment can be dropped). The code is
         # single-use, access logging is off, and the page removes it from the address bar at once.
