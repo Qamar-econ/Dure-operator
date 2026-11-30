@@ -1059,7 +1059,7 @@ async function PAGES_deals(args) {
   let id = args[0] || (all.find(d => d.stage < 8) || all[0] || {}).id;
   // a tab on the border between the list and the deal: it slides the list away to the left and back
   const railBtn = el("button", { class: "dl-tab", "aria-controls": "deal-weeks", onclick: () => {
-    railOff = !railOff; layout.classList.toggle("rail-off", railOff); dealsPrefSet(DEALS_RAIL, railOff); railState(); } }, el("i", { "aria-hidden": "true" }));
+    railOff = !railOff; layout.classList.toggle("rail-off", railOff); dealsPrefSet(DEALS_RAIL, railOff); railState(); } }, dkIcon("list"), el("i", { "aria-hidden": "true" }));
   const railState = () => {
     railBtn.title = railOff ? "Show the week list" : "Hide the week list to give the deal more room";
     railBtn.setAttribute("aria-label", railBtn.title); railBtn.setAttribute("aria-expanded", String(!railOff));

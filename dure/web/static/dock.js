@@ -3,7 +3,7 @@
 "use strict";
 const WINKIND = new URLSearchParams(location.search).get("win");      // null | "page" | "inbox": this window was popped out
 const DK_KEY = "dure-dock";
-const DK_STRIP = 32;                                                  // width of the folded panel: a slim rail flush with the edge it is docked to
+const DK_STRIP = 28, DK_HANDLE_H = 76;      // the folded panel is a pill handle, the same size and look as the Deals list handle                                                  // width of the folded panel: a slim rail flush with the edge it is docked to
 const DK = { open: true, min: false, split: null, view: "both", snap: "right", v: 2, x: null, y: null, w: 400, h: 600, el: null, body: null, last: 0, busy: false, pop: null, drag: false, seen: 0 };
 const POP = {};                                                       // pop-out windows opened from here, by name
 (function () {
@@ -26,6 +26,7 @@ function dkIcon(name) {
     unfoldr: ["M12.5 5l-5 5 5 5"],
     foldl: ["M12.5 5l-5 5 5 5"],
     unfoldl: ["M7.5 5l5 5-5 5"],
+    list: ["M4.5 5.5h11", "M4.5 10h11", "M4.5 14.5h7"],
     out: ["M8 4.5H4.5v11h11V12", "M11.5 3.5h5v5", "M16.5 3.5l-7 7"],
     snapr: ["M3.5 4.5h13v11h-13z", "M12 4.5v11"],
     free: ["M3.5 6.5h9v8h-9z", "M7.5 6.5V4h9v8h-4"],
@@ -149,18 +150,17 @@ function dkPush() {
   document.body.classList.toggle("dk-push-r", !!on && side === "right");
   document.body.classList.toggle("dk-push-l", !!on && side === "left");
   document.body.classList.toggle("dk-folded", !!on && DK.min);
-  document.body.style.setProperty("--dk-push", on ? (DK.min ? DK_STRIP : DK.w + 24) + "px" : "0px");
+  document.body.style.setProperty("--dk-push", on ? (DK.min ? 0 : DK.w + 24) + "px" : "0px");
 }
 function dkPlace() {
   if (!DK.el) return;
   dkRect(); dkPush();
   const left = DK.snap === "left", top = HEAD_H() + 8;
-  // folded: a rail glued to the edge, from the top bar to the bottom of the window (beside the page's scrollbar, not over it)
+  // folded: a handle tab on the edge, halfway down the window (like a drawer's pull tab), not a bar
   const cw = document.documentElement.clientWidth, rtop = HEAD_H();
-  if (DK.min) Object.assign(DK.el.style, { left: (left ? 0 : cw - DK_STRIP) + "px", top: rtop + "px", width: DK_STRIP + "px", height: innerHeight - rtop + "px" });
+  if (DK.min) Object.assign(DK.el.style, { left: (left ? 6 : cw - DK_STRIP - 6) + "px", top: Math.round((innerHeight + rtop - DK_HANDLE_H) / 2) + "px", width: DK_STRIP + "px", height: DK_HANDLE_H + "px" });
   else Object.assign(DK.el.style, { left: DK.x + "px", top: DK.y + "px", width: DK.w + "px", height: DK.h + "px" });
   DK.el.classList.toggle("min", DK.min);
-  const ch = DK.el.querySelector(".dk-chev"); if (ch) ch.replaceChildren(dkIcon(left ? "unfoldl" : "unfoldr"));
   const fb = DK.el.querySelector("[data-fold]"); if (fb) { const d = left ? "l" : "r"; fb.replaceChildren(dkIcon(DK.min ? "bell" : "fold" + d)); fb.title = DK.min ? "Open the inbox (I)" : "Fold the inbox to the side"; fb.setAttribute("aria-label", fb.title); fb.setAttribute("aria-expanded", String(!DK.min)); }
   dkSplitApply();
   DK.el.classList.toggle("snapped", !!DK.snap); DK.el.classList.toggle("snap-r", DK.snap === "right"); DK.el.classList.toggle("snap-l", DK.snap === "left");
@@ -172,7 +172,7 @@ function dkBuild() {
     el("span", { class: "dk-t" }, el("span", { class: "dk-tx" }, "Inbox"), el("span", { class: "count", id: "dk-n", hidden: true })),
     el("div", { class: "dk-seg", role: "tablist", "aria-label": "What to show" }, seg("both", "Both"), seg("alerts", "Alerts"), seg("feed", "Messages")),
     el("button", { class: "ghost iconbtn", "data-fold": "1", onclick: (e) => { e.stopPropagation(); dkFold(); } }),
-    el("span", { class: "dk-chev", "aria-hidden": "true" }),     // its icon is replaced while the event bubbles, so stop it here
+    el("i", { class: "hnd-chev", "aria-hidden": "true" }),     // its icon is replaced while the event bubbles, so stop it here
     el("button", { class: "ghost iconbtn", "data-snap": "1", onclick: () => { DK.snap = DK.snap ? null : "right"; dkSave(); dkPlace(); } }),
     el("button", { class: "ghost iconbtn", title: "Open in its own window, for a second monitor", "aria-label": "Open in its own window", onclick: (e) => popInbox(e.screenX - 160, e.screenY + 40) }, dkIcon("out")),
     el("button", { class: "ghost iconbtn", title: "Close (I)", "aria-label": "Close the inbox panel", onclick: () => dkClose() }, dkIcon("close")));
