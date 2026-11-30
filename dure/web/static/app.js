@@ -1690,16 +1690,11 @@ function tvDefs() {
       svg("rect", { width: 6, height: 6, fill: "var(--tv-hover)" }), svg("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: "#7d8aa3", "stroke-width": 1.6 })));
 }
 const uFill = (u, m) => u.st === "sold" ? (m.bcol[(u.buyers[0] || [])[0]] || TV.ink) : u.st === "no" ? "url(#tvNo)" : u.st === "carried" ? "url(#tvNext)" : "var(--paper)";
+const LC_RED = "#d93025";
 const uStroke = (u) => ({ sold: "none", unsold: "#c3cbd8", carried: "#7d8aa3", no: TV.red })[u.st];
 
 // last call: a thin white ring just inside the block. It keeps the buyer's colour and the number readable, takes no
 // extra room in the grid, and cannot be mistaken for the red "farmer said no" hatch.
-function lcRing(x, y, w, h) {
-  if (h < 20) return svg("circle", { cx: x + 9, cy: y + h / 2, r: 2.3, fill: "#fff", "fill-opacity": .95, "pointer-events": "none" });   // too thin for a ring: a dot
-  const d = Math.min(3, (h - 5) / 2);
-  return svg("rect", { x: x + d, y: y + d, width: w - 2 * d, height: h - 2 * d, rx: Math.max(2, 7 - d), fill: "none", stroke: "#fff", "stroke-opacity": .9, "stroke-width": 1.5, "pointer-events": "none" });
-}
-
 function turnGrid(m, width, maxH) {
   const fs = m.farmers, us = m.units, turns = us.map(u => u.turn);
   const mt = Math.min(1, ...turns), nt = Math.max(1, ...turns);   // an 'Ahead' row only when coffee was carried in
@@ -1718,19 +1713,19 @@ function turnGrid(m, width, maxH) {
   for (const u of us) {
     const x = left + u.fi * (cw + gx), y = 8 + (nt - u.turn) * (ch + gy), h = Math.max(8, ch * Math.min(1, u.kg / m.unit));
     const gg = svg("g", { class: "tu", "data-tip": unitTip(u), onclick: () => openPerson(u.fid) },
-      svg("rect", { x, y: y + ch - h, width: cw, height: h, rx: 7, fill: uFill(u, m), stroke: uStroke(u), "stroke-width": 1.4, "stroke-dasharray": u.st === "unsold" ? "3 3" : null }),
-      u.lastCall ? lcRing(x, y + ch - h, cw, h) : null);
+      svg("rect", { x, y: y + ch - h, width: cw, height: h, rx: 7, fill: uFill(u, m), stroke: u.lastCall ? LC_RED : uStroke(u), "stroke-width": u.lastCall ? 2.4 : 1.4, "stroke-dasharray": u.st === "unsold" ? "3 3" : null }));
     if (u.st === "sold") gg.append(svg("text", { x: x + cw / 2, y: y + ch - h / 2 + 4, "font-size": 11 * big, "font-weight": 600, "text-anchor": "middle", fill: "#fff" }, u.seq));
     g.append(gg);
   }
   const by = 8 + gh + 8;
+  const widest = Math.max(5, ...fs.map(f => `${n0(f.sold)}/${n0(f.kg)}`.length)), tf = Math.max(8, Math.min(11 * big, cw / (widest * 0.6)));   // narrow columns: smaller type, never overlapping
   fs.forEach((f, i) => {
     const x = left + i * (cw + gx) + cw / 2;
     g.append(svg("g", { class: "tu", "data-tip": `${f.name}${f.fresh ? " (new to Dure: first in each turn)" : f.poor ? " (poor record: last in each turn)" : ""}\nrecord ${n0(f.rep)} · minimum ${f.ask ? money(f.ask) : "any price"}\nsold ${n0(f.sold)} of ${n0(f.kg)} kg`, onclick: () => openPerson(f.id) },
       svg("circle", { cx: x, cy: by + 14 * big, r: 14 * big, fill: f.poor ? "var(--tv-bad)" : f.fresh ? "var(--tv-fresh)" : TV.soft }),
       svg("text", { x, y: by + 18 * big, "font-size": 11 * big, "font-weight": 700, "text-anchor": "middle", fill: f.poor ? TV.red : TV.ink }, initials(f.name)),
-      svg("text", { x, y: by + 46 * big, "font-size": 11 * big, "text-anchor": "middle", fill: TV.ink2 }, f.ask ? money(f.ask) : "any"),
-      svg("text", { x, y: by + 62 * big, "font-size": 11 * big, "text-anchor": "middle", fill: TV.muted }, `${n0(f.sold)}/${n0(f.kg)}`)));
+      svg("text", { x, y: by + 46 * big, "font-size": tf, "text-anchor": "middle", fill: TV.ink2 }, f.ask ? money(f.ask) : "any"),
+      svg("text", { x, y: by + 62 * big, "font-size": tf, "text-anchor": "middle", fill: TV.muted }, `${n0(f.sold)}/${n0(f.kg)}`)));
   });
   g.append(svg("text", { x: 10, y: by + 18 * big, "font-size": 11, fill: TV.muted }, "Farmer"), svg("text", { x: 10, y: by + 46 * big, "font-size": 11, fill: TV.muted }, "Minimum"),
     svg("text", { x: 10, y: by + 62 * big, "font-size": 11, fill: TV.muted }, "Sold kg"));
@@ -1750,8 +1745,7 @@ function turnRings(m, size) {
     const a0 = a0s + u.fi / n * span + gap / 2, a1 = a0s + (u.fi + 1) / n * span - gap / 2;
     const ri = r0 + (u.turn - mt) * rw + 3, ro = ri + Math.max(6, (rw - 6) * Math.min(1, u.kg / m.unit));
     const gg = svg("g", { class: "tu", "data-tip": unitTip(u), onclick: () => openPerson(u.fid) },
-      svg("path", { d: arc(a0, a1, ro, ri), fill: uFill(u, m), stroke: u.st === "sold" ? "#fff" : uStroke(u), "stroke-width": u.st === "sold" ? 1.5 : 1.2, "stroke-dasharray": u.st === "unsold" ? "3 3" : null }));
-    if (u.lastCall && ro - ri > 7) { const rm = (ri + ro) / 2, da = 3 / rm; if (a1 - a0 > 2 * da) gg.append(svg("path", { d: arc(a0 + da, a1 - da, ro - 3, ri + 3), fill: "none", stroke: "#fff", "stroke-opacity": .9, "stroke-width": 1.5, "pointer-events": "none" })); }
+      svg("path", { d: arc(a0, a1, ro, ri), fill: uFill(u, m), stroke: u.lastCall ? LC_RED : u.st === "sold" ? "#fff" : uStroke(u), "stroke-width": u.lastCall ? 2.2 : u.st === "sold" ? 1.5 : 1.2, "stroke-dasharray": u.st === "unsold" ? "3 3" : null }));
     const mid = (a0 + a1) / 2, rr = (ri + ro) / 2;
     if (u.st === "sold" && (a1 - a0) * rr > 20) gg.append(svg("text", { x: c + rr * Math.cos(mid), y: c + rr * Math.sin(mid) + 4, "font-size": 10, "font-weight": 700, "text-anchor": "middle", fill: "#fff" }, u.seq));
     g.append(gg);
@@ -1785,13 +1779,13 @@ function turnRings(m, size) {
 
 // the four figures of a product, small, as pastel tiles: two by two in the Overview's side rail, three in a row on the Deal page
 // (the ring there already says how much was sold)
-function tvGlance(m, noSold) {
+function tvGlance(m, noSold, wide) {
   const soldF = m.farmers.filter(f => f.sold > 0).length, pct = m.total ? Math.round(m.sold / m.total * 100) : 0;
   const k = (cls, l, v, u, s) => el("div", { class: "tg " + cls }, el("span", { class: "l" }, l), el("b", {}, v, u ? el("small", {}, u) : null), el("span", { class: "s" }, s));
   const items = [noSold ? null : k("p1", "Sold", n0(m.sold), " kg", `${pct}% of ${n0(m.total)} kg`),
-    (m.sold > 0 && m.price ? k("p2", "Pool price", money(m.price), " /kg", "same for every farmer") : k("p2", "Pool price", "No sale", null, "no buyer took it")),
+    (m.sold > 0 && m.price ? k("p2", "Pool price", money(m.price), " /kg", "same for all") : k("p2", "Pool price", "No sale", null, "no buyer took it")),
     k("p3", "Farmers who sold", String(soldF), ` of ${m.farmers.length}`, `turn size ${n0(m.unit)} kg`), k("p4", "Buyers", String(m.buyers.length), null, `${m.bids} sealed bids`)].filter(Boolean);
-  return el("div", { class: "tv-glance n" + items.length }, items);
+  return el("div", { class: "tv-glance n" + items.length + (wide ? " wide" : "") }, items);
 }
 function tvSwitch(models, cur, pick) {
   return el("div", { class: "tv-switch", role: "tablist", "aria-label": "Products" }, models.map((m, i) => {
@@ -1872,25 +1866,18 @@ function overviewTurns(d) {
   const box = el("div", { class: "tv" });
   const st = TV_STATE["ov:" + d.summary.id] = TV_STATE["ov:" + d.summary.id] || { cur: 0 };
   let cur = Math.min(st.cur, ms.length - 1);
-  const draw = (fresh) => {
+  const draw = () => {
     st.cur = cur;
-    // the page is rebuilt every few seconds while the market runs: the buyers list keeps its scroll position through that
-    const keepTop = !fresh && box.querySelector(".tv-rail .tv-buyers") ? box.querySelector(".tv-rail .tv-buyers").scrollTop : 0;
-    // fits the left column of the Overview (alerts and messages keep the right): the products across the top, then the grid
-    // with thin rows on the left and a slim rail on the right (the four figures, the buyers), so the card stays short.
-    // Too narrow for a rail (a docked Inbox, a small window): the rail goes under the grid.
-    const m = ms[cur], bw = box.clientWidth || st.w || 900, two = bw >= 900, RAIL = 300;
+    // fits the left column of the Overview (alerts and messages keep the right): the products across the top, the four figures
+    // in one row, the turn grid at the full width, then the buyers.
+    const m = ms[cur], bw = box.clientWidth || st.w || 900;
     if (box.clientWidth) st.w = box.clientWidth;          // a rebuilt card draws at the width the last one had, so it does not jump when it is attached
-    const w = Math.max(480, bw - 26 - (two ? RAIL + 18 : 0));
+    const w = Math.max(480, bw - 26);
     const hBudget = Math.max(240, Math.min(360, window.innerHeight - 520));
     box.className = "tv tv-ov";
-    box.replaceChildren(tvSwitch(ms, cur, (i) => { cur = i; draw(true); }),
-      el("div", { class: "tv-split" + (two ? "" : " one") },
-        el("div", { class: "tv-split-l" },
-          el("div", { class: "tv-gridbox" }, el("div", { class: "h" }, el("span", {}, "Turn grid · one column per farmer, in priority order"), el("span", {}, "Tile height = kg · number = place in line")),
-            el("div", { class: "c" }, turnGrid(m, w, hBudget))), tvLegend()),
-        el("div", { class: "tv-rail" }, el("div", { class: "tv-rail-in" }, tvGlance(m), tvBuyerRows(m)))));
-    const nb = box.querySelector(".tv-rail .tv-buyers"); if (nb && keepTop) nb.scrollTop = keepTop;
+    box.replaceChildren(tvSwitch(ms, cur, (i) => { cur = i; draw(); }), tvGlance(m, false, true),
+      el("div", { class: "tv-gridbox" }, el("div", { class: "h" }, el("span", {}, "Turn grid · one column per farmer, in priority order"), el("span", {}, "Tile height = kg · number = place in line")),
+        el("div", { class: "c" }, turnGrid(m, w, hBudget))), tvLegend(), tvBuyerRows(m));
   };
   draw();
   requestAnimationFrame(() => draw());      // once the card has its width

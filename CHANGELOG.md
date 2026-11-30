@@ -5,6 +5,9 @@ history for developers.
 
 ## Unreleased
 
+- Dashboard no longer drifts or jumps by itself while the market runs: the browser's scroll anchoring is switched off for the page, which keeps its own scroll position through refreshes (it was nudging the page down about 70 px on every update).
+- Overview auction card: the four figures are back across the top in one low row with larger numbers, the turn grid has the full width again (grid footer text scales down instead of overlapping), and the buyers are listed in columns beneath it.
+- Auction views: a tile or ring segment bought at the last call now has a red border (no inner ring or dot); the legend swatch matches.
 - Data sheets: click a column heading to sort ascending or descending (again to reverse), as in the Registry lists; blanks always sort last and the choice is remembered per sheet.
 - Overview: "Coffee offered this cycle" now spans the offer window (open to close) instead of the whole week, with hourly ticks and the day shown at midnight; coffee carried over from the last cycle is the starting level of the line, labelled, and the line runs on to now.
 - Overview: "This week" has a slimmer day header and all-day lane, with the freed room given to the hour grid.
