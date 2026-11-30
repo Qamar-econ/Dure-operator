@@ -443,6 +443,18 @@ def test_first_setup_needs_the_local_setup_code(tmp_path):
     assert not (tmp_path / "setup-code.txt").exists()          # used once, then gone
 
 
+def test_open_setup_skips_the_code_only_when_asked(tmp_path):
+    # the Codespace demo passes open_setup=True; the default app still demands the code
+    rt = build(Settings(), tmp_path / "d.db", SimClock(datetime(2026, 11, 9, 7, 0)), SimGateway())
+    c = TestClient(create_app(rt, tmp_path, PORT, open_setup=True), base_url=BASE)
+    assert c.get("/api/auth").json()["code_needed"] is False
+    assert c.post("/api/setup", json={"username": "operator1", "password": "the real long pass", "code": ""}).status_code == 200
+    assert c.post("/api/setup", json={"username": "second", "password": "another long pass", "code": ""}).status_code == 403  # only once
+    (tmp_path / "x").mkdir()
+    _, c2, _ = make(tmp_path / "x")
+    assert c2.get("/api/auth").json()["code_needed"] is True
+
+
 def test_password_spraying_is_throttled(tmp_path):
     rt, c, _ = make(tmp_path)
     setup(c, "operator1", "a long enough pass")

@@ -153,7 +153,11 @@ class Reauth(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
-def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_window: bool = False) -> FastAPI:
+def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_window: bool = False,
+               open_setup: bool = False) -> FastAPI:
+    """`open_setup` skips the first-account setup code. Only a demo started inside a GitHub Codespace sets it
+    (see `__main__`): there nobody can read the data folder from a notepad, and the forwarded port is private
+    to the signed-in GitHub account."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.data_dir = str(data_dir)
     db, m, op = rt.db, rt.market, rt.operator
@@ -221,9 +225,9 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
         need_setup = db.val("SELECT COUNT(*) FROM users") == 0
         try:
             s = session(request)
-            return {"setup": need_setup, "user": s["username"], "csrf": s["csrf"]}
+            return {"setup": need_setup, "user": s["username"], "csrf": s["csrf"], "code_needed": not open_setup}
         except HTTPException:
-            return {"setup": need_setup, "user": None, "mode": "demo" if sim else "live"}
+            return {"setup": need_setup, "user": None, "mode": "demo" if sim else "live", "code_needed": not open_setup}
 
     @app.post("/api/setup")
     def setup(body: Setup):
@@ -231,7 +235,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
         with db.lock:
             if db.val("SELECT COUNT(*) FROM users"):
                 raise HTTPException(403, "already set up")
-            if not hmac.compare_digest(body.code, setup_code(data_dir)):
+            if not open_setup and not hmac.compare_digest(body.code, setup_code(data_dir)):
                 raise HTTPException(403, "The setup code is missing or wrong. Enter it below.")
             db.x("INSERT INTO users(username,pw_hash,role,created_at) VALUES(?,?,?,?)",
                  (body.username, hash_secret(body.password), "admin", iso(real_now())))

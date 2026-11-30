@@ -3,6 +3,13 @@
 Release pages carry the operator-facing notes (`packaging/RELEASE_NOTES.md`). This file keeps the
 history for developers.
 
+## Unreleased
+
+- A demo started in a GitHub Codespace (`python -m dure --demo --no-window` with `CODESPACES=true`) creates its
+  first account without the setup code, since nobody can open the data folder there and the forwarded port is
+  private to the signed-in GitHub account. Normal runs still need the code.
+- Release builds attach the installer to the release instead of a 780 MB artifact; build artifacts live one day.
+
 ## v3.2.1 (2026-11-25)
 
 Small AI v5.1
