@@ -1869,24 +1869,28 @@ function overviewTurns(d) {
   const box = el("div", { class: "tv" });
   const st = TV_STATE["ov:" + d.summary.id] = TV_STATE["ov:" + d.summary.id] || { cur: 0 };
   let cur = Math.min(st.cur, ms.length - 1);
-  const draw = () => {
+  const draw = (fresh) => {
     st.cur = cur;
+    // the page is rebuilt every few seconds while the market runs: the buyers list keeps its scroll position through that
+    const keepTop = !fresh && box.querySelector(".tv-rail .tv-buyers") ? box.querySelector(".tv-rail .tv-buyers").scrollTop : 0;
     // fits the left column of the Overview (alerts and messages keep the right): the products across the top, then the grid
     // with thin rows on the left and a slim rail on the right (the four figures, the buyers), so the card stays short.
     // Too narrow for a rail (a docked Inbox, a small window): the rail goes under the grid.
-    const m = ms[cur], bw = box.clientWidth || 900, two = bw >= 900, RAIL = 300;
+    const m = ms[cur], bw = box.clientWidth || st.w || 900, two = bw >= 900, RAIL = 300;
+    if (box.clientWidth) st.w = box.clientWidth;          // a rebuilt card draws at the width the last one had, so it does not jump when it is attached
     const w = Math.max(480, bw - 26 - (two ? RAIL + 18 : 0));
     const hBudget = Math.max(240, Math.min(360, window.innerHeight - 520));
     box.className = "tv tv-ov";
-    box.replaceChildren(tvSwitch(ms, cur, (i) => { cur = i; draw(); }),
+    box.replaceChildren(tvSwitch(ms, cur, (i) => { cur = i; draw(true); }),
       el("div", { class: "tv-split" + (two ? "" : " one") },
         el("div", { class: "tv-split-l" },
           el("div", { class: "tv-gridbox" }, el("div", { class: "h" }, el("span", {}, "Turn grid · one column per farmer, in priority order"), el("span", {}, "Tile height = kg · number = place in line")),
             el("div", { class: "c" }, turnGrid(m, w, hBudget))), tvLegend()),
         el("div", { class: "tv-rail" }, el("div", { class: "tv-rail-in" }, tvGlance(m), tvBuyerRows(m)))));
+    const nb = box.querySelector(".tv-rail .tv-buyers"); if (nb && keepTop) nb.scrollTop = keepTop;
   };
   draw();
-  requestAnimationFrame(draw);              // once the card has its width
+  requestAnimationFrame(() => draw());      // once the card has its width
   window.addEventListener("resize", () => { if (box.isConnected) draw(); });
   return box;
 }
