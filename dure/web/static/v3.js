@@ -263,7 +263,7 @@ function feedRow(m) {
       onkeydown: m.pid ? (e) => { if (e.key === "Enter") openPerson(m.pid); } : null },
     el("div", { class: "fh" }, el("b", {}, m.direction === "in" ? who : "Dure → " + who), el("span", { class: "muted" }, hm(m.created_at))),
     m.media ? el("img", { class: "thumb", src: "/api/photos/" + m.media, alt: "photo the farmer sent", loading: "lazy" }) : null,
-    el("div", { class: "fx" }, m.text.length > 150 ? m.text.slice(0, 150) + "…" : m.text),
+    el("div", { class: "fxt" }, m.text.length > 150 ? m.text.slice(0, 150) + "…" : m.text),
     m.direction === "in" && m.parser ? el("div", { class: "fr" }, "read by " + m.parser) : null);
 }
 function gradeRows(gr, price) {
@@ -1200,6 +1200,6 @@ async function pricesStudio() {
       el("label", {}, "Date", p.date), el("label", {}, "Source", p.source), el("label", {}, "Price per kg", p.price), el("button", { class: "primary", type: "submit" }, "Add")),
     table([{ h: "Date", f: r => r.date }, { h: "Source", f: r => r.source }, { h: "Price", num: 1, f: r => money(r.price) }], prices, { max: 260 }));
   changed();
-  return el("div", { class: "page fx" }, head, el("div", { class: "grid2" }, weights, effects), dict,
+  return el("div", { class: "page fxs" }, head, el("div", { class: "grid2" }, weights, effects), dict,
     el("div", { class: "grid2" }, refs, panel("Changes to the formula", "newest first; load one to try it again", logBox)));
 }

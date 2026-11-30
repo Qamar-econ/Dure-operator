@@ -1577,8 +1577,8 @@ function moneyFlow(m) {
 // the turn grid (Overview: a column per farmer, a row per turn) and the turn rings (Deals: a slice per farmer, a ring
 // per turn). In both, colour is the buyer who took the share, a dashed outline a share whose turn did not come,
 // grey stripes coffee moved to the next pool, red stripes a farmer's NO.
-const TV = { buyers: ["#1d3461", "#3f8fa3", "#d39a2f", "#9a4b6e", "#5e8c55", "#c4693f", "#7d8bb0", "#6b4f9e", "#2f7d6d", "#a3743c", "#c25b7a", "#4c5a6e"], soft: "#f6f8fb", out: "#e3e8ef",
-  ink: "#14233f", ink2: "#3f4c63", muted: "#6a7488", red: "#a8452a" };
+const TV = { buyers: ["#1d3461", "#3f8fa3", "#d39a2f", "#9a4b6e", "#5e8c55", "#c4693f", "#7d8bb0", "#6b4f9e", "#2f7d6d", "#a3743c", "#c25b7a", "#4c5a6e"], soft: "var(--tv-soft)", out: "var(--tv-out)",
+  ink: "var(--ink)", ink2: "var(--ink2)", muted: "var(--muted)", red: "#a8452a" };
 const SOLD_ST = ["yes", "picked", "inspected", "settled"];
 const BOOK_ORDER = ["grade-A", "grade-B", "grade-C", "blended"];
 const BOOK_TITLE = (b) => b === "blended" ? "Mixed lot" : "Grade " + b.slice(-1);
@@ -1682,11 +1682,11 @@ function unitTip(u) {
 function tvDefs() {
   return svg("defs", {},
     svg("pattern", { id: "tvNo", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" },
-      svg("rect", { width: 6, height: 6, fill: "#fbeee9" }), svg("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: TV.red, "stroke-width": 1.6 })),
+      svg("rect", { width: 6, height: 6, fill: "var(--tv-bad)" }), svg("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: TV.red, "stroke-width": 1.6 })),
     svg("pattern", { id: "tvNext", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(-45)" },
-      svg("rect", { width: 6, height: 6, fill: "#f3f5f9" }), svg("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: "#7d8aa3", "stroke-width": 1.6 })));
+      svg("rect", { width: 6, height: 6, fill: "var(--tv-hover)" }), svg("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: "#7d8aa3", "stroke-width": 1.6 })));
 }
-const uFill = (u, m) => u.st === "sold" ? (m.bcol[(u.buyers[0] || [])[0]] || TV.ink) : u.st === "no" ? "url(#tvNo)" : u.st === "carried" ? "url(#tvNext)" : "#fff";
+const uFill = (u, m) => u.st === "sold" ? (m.bcol[(u.buyers[0] || [])[0]] || TV.ink) : u.st === "no" ? "url(#tvNo)" : u.st === "carried" ? "url(#tvNext)" : "var(--paper)";
 const uStroke = (u) => ({ sold: "none", unsold: "#c3cbd8", carried: "#7d8aa3", no: TV.red })[u.st];
 
 // last call: a thin white ring just inside the block. It keeps the buyer's colour and the number readable, takes no
@@ -1709,7 +1709,7 @@ function turnGrid(m, width, maxH) {
   const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: "tgrid", role: "img", "aria-label": `${BOOK_TITLE(m.book)}: turn grid` }, tvDefs());
   for (let t = mt; t <= nt; t++) {
     const y = 8 + (nt - t) * (ch + gy);
-    g.append(svg("rect", { x: 0, y: y - 2, width: W, height: ch + 4, rx: 8, fill: (t - mt) % 2 ? "#fff" : TV.soft }),
+    g.append(svg("rect", { x: 0, y: y - 2, width: W, height: ch + 4, rx: 8, fill: (t - mt) % 2 ? "var(--paper)" : TV.soft }),
       svg("text", { x: 10, y: y + ch / 2 + 4, "font-size": 12 * big, "font-weight": 600, fill: TV.ink2 }, t === 0 ? "Ahead" : `Turn ${t}`));
   }
   for (const u of us) {
@@ -1724,7 +1724,7 @@ function turnGrid(m, width, maxH) {
   fs.forEach((f, i) => {
     const x = left + i * (cw + gx) + cw / 2;
     g.append(svg("g", { class: "tu", "data-tip": `${f.name}${f.fresh ? " (new to Dure: first in each turn)" : f.poor ? " (poor record: last in each turn)" : ""}\nrecord ${n0(f.rep)} · minimum ${f.ask ? money(f.ask) : "any price"}\nsold ${n0(f.sold)} of ${n0(f.kg)} kg`, onclick: () => openPerson(f.id) },
-      svg("circle", { cx: x, cy: by + 14 * big, r: 14 * big, fill: f.poor ? "#fbeee9" : f.fresh ? "#e3eefb" : TV.soft }),
+      svg("circle", { cx: x, cy: by + 14 * big, r: 14 * big, fill: f.poor ? "var(--tv-bad)" : f.fresh ? "var(--tv-fresh)" : TV.soft }),
       svg("text", { x, y: by + 18 * big, "font-size": 11 * big, "font-weight": 700, "text-anchor": "middle", fill: f.poor ? TV.red : TV.ink }, initials(f.name)),
       svg("text", { x, y: by + 46 * big, "font-size": 11 * big, "text-anchor": "middle", fill: TV.ink2 }, f.ask ? money(f.ask) : "any"),
       svg("text", { x, y: by + 62 * big, "font-size": 11 * big, "text-anchor": "middle", fill: TV.muted }, `${n0(f.sold)}/${n0(f.kg)}`)));
@@ -1763,7 +1763,7 @@ function turnRings(m, size) {
     const a = a0s + (i + 0.5) / n * span, rr = outer + 26, x = c + rr * Math.cos(a), y = c + rr * Math.sin(a);
     const ring = f.sold >= f.kg - 0.5 ? "#5e8c55" : f.sold > 0 ? "#d39a2f" : TV.out;
     g.append(svg("g", { class: "tu", "data-tip": `${f.name}${f.fresh ? " (new to Dure: first in each turn)" : f.poor ? " (poor record: last in each turn)" : ""}\nrecord ${n0(f.rep)} · minimum ${f.ask ? money(f.ask) : "any price"}\nsold ${n0(f.sold)} of ${n0(f.kg)} kg`, onclick: () => openPerson(f.id) },
-      svg("circle", { cx: x, cy: y, r: 17, fill: f.poor ? "#fbeee9" : f.fresh ? "#e3eefb" : TV.soft, stroke: ring, "stroke-width": 2.5 }),
+      svg("circle", { cx: x, cy: y, r: 17, fill: f.poor ? "var(--tv-bad)" : f.fresh ? "var(--tv-fresh)" : TV.soft, stroke: ring, "stroke-width": 2.5 }),
       svg("text", { x, y: y + 4, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: f.poor ? TV.red : TV.ink }, initials(f.name))));
   });
   let a = -Math.PI / 2;
@@ -2355,22 +2355,31 @@ async function PAGES_money(args) {
 }
 // ------------------------------------------------------------------ Settings
 // Two tabs: General holds what an operator uses week to week; Advanced holds what is set once or by an expert.
+// Advanced is sorted into four kinds of setting, one sub-tab each, so a price change is not scrolled past on the way to the AI models.
 const SET_TABS = [["general", "General"], ["advanced", "Advanced"]];
+const ADV_TABS = [["prices", "Prices", "How the fair price is worked out"], ["ai", "AI models", "How messages and photos are read"],
+  ["network", "Internet", "What Dure may contact"], ["audit", "Audit log", "Who changed what"]];
 const SET_OLD = { phones: "general", accounts: "general", safety: "general", prices: "advanced", ai: "advanced", network: "advanced" };
 async function PAGES_settings(args) {
   const tab = SET_OLD[args[0]] || (SET_TABS.find(t => t[0] === args[0]) ? args[0] : "general");
-  const sec = (title, sub, body) => el("section", { class: "setsec" }, el("h2", {}, title), sub ? el("p", { class: "small muted" }, sub) : null, body);
-  const body = tab === "general" ? [
+  const subKey = SET_OLD[args[0]] === "advanced" ? args[0] : args[1];       // old links such as #/settings/ai land on their sub-tab
+  const sub = (ADV_TABS.find(t => t[0] === subKey) || ADV_TABS[0])[0];
+  const sec = (title, subtitle, body) => el("section", { class: "setsec" }, el("h2", {}, title), subtitle ? el("p", { class: "small muted" }, subtitle) : null, body);
+  let body;
+  if (tab === "general") body = [
     sec("Phones", ST.mode === "sim" ? "" : "The two SMS phones of the market.", await setPhones()),
     sec("Accounts and appearance", "", await setAccounts()),
     sec("Backup and records", "", await setBackup()),
-  ] : [
-    el("div", { class: "alert info" }, "These settings change how Dure reads SMS and sets prices. Change them only if you know why; every change is recorded in the audit log."),
-    sec("Price formula", "How the fair price is worked out.", await setPrices()),
-    sec("AI models", "", await setAI()),
-    sec("Internet", "Off by default. Dure works without it.", await setNetwork()),
-    sec("Audit log", "Who changed what.", await setAudit()),
   ];
+  else {
+    const pane = { prices: () => setPrices(), ai: () => setAI(), network: () => setNetwork(), audit: () => setAudit() }[sub];
+    body = [
+      el("div", { class: "alert info" }, "These settings change how Dure reads SMS and sets prices. Change them only if you know why; every change is recorded in the audit log."),
+      el("div", { class: "subtabs", role: "tablist", "aria-label": "Kinds of advanced setting" }, ADV_TABS.map(([k, l, hint]) =>
+        el("button", { role: "tab", "aria-selected": String(k === sub), title: hint, onclick: () => go("settings", "advanced", k) }, l))),
+      await pane(),
+    ];
+  }
   return el("div", { class: "page" }, el("div", { class: "seg" }, SET_TABS.map(([k, l]) => el("button", { "aria-pressed": String(k === tab), onclick: () => go("settings", k) }, l))), ...body);
 }
 async function setPrices() { return pricesStudio(); }

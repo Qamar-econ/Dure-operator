@@ -11,6 +11,9 @@ history for developers.
 - The sign-in screen no longer shows "Preparing… 0%" on the Simulation card; the progress is shown after sign-in.
 - Turn grid and rings: a unit bought at the last call now carries a thin white ring inside its block instead of a red outline (a dot when the block is too thin), so it no longer looks like the red "farmer said no" hatch.
 - The Inbox panel starts docked to the right edge, and folding it leaves a slim strip down that edge (count and a sideways "Inbox"; click it to open) instead of a title bar. A panel saved as floating by an earlier version is docked once.
+- Advanced settings are sorted into sub-tabs under General / Advanced: Prices, AI models, Internet, Audit log. Old links such as `#/settings/ai` still open the right one.
+- Dark theme: the price formula page, the Live messages and the auction visuals (figure tiles, turn grid rows, buyer and farmer lists, legend) no longer force light-theme colours; selected chips, primary buttons and toasts have readable text. The cause was a class name (`fx`) shared with the spreadsheet formula bar.
+- The four figures under the grade cards use one soft pastel tint each. Buyer and grade colours stay saturated so they remain easy to tell apart.
 - Release builds attach the installer to the release instead of a 780 MB artifact; build artifacts live one day.
 
 ## v3.2.1 (2026-11-25)
