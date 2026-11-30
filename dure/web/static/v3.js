@@ -595,6 +595,32 @@ async function railCards(o, opt = {}) {
     list);
   return { alerts, feed };
 }
+// The tiles sit at the top right of the briefing while the card is wide enough, and drop below the text when it is not (a docked
+// Inbox, a small window). The switch glides: each tile travels from where it was to where it goes, and the card grows or shrinks
+// with it, so the page under it follows instead of jumping.
+function glideBrief(brief) {
+  const wg = brief.querySelector(".widgets"), NEED = 1180, HYS = 24, EASE = "cubic-bezier(.22, 1, .36, 1)";
+  const calm = !window.matchMedia || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let stk = null;
+  const fit = () => {
+    const w = brief.clientWidth; if (!w) return;
+    const want = stk === null ? w < NEED : stk ? w < NEED + HYS : w < NEED - HYS;
+    if (want === stk) return;
+    if (stk === null || calm || !brief.animate) { stk = want; brief.classList.toggle("stk", want); return; }
+    const tiles = [...wg.children], first = tiles.map(t => t.getBoundingClientRect()), h0 = parseFloat(getComputedStyle(brief).height);
+    brief.getAnimations().forEach(a => a.cancel()); tiles.forEach(t => t.getAnimations().forEach(a => a.cancel()));
+    stk = want; brief.classList.toggle("stk", want);
+    const h1 = parseFloat(getComputedStyle(brief).height);
+    tiles.forEach((t, i) => {
+      const r = t.getBoundingClientRect(), dx = first[i].left - r.left, dy = first[i].top - r.top;
+      if (Math.abs(dx) + Math.abs(dy) < 1) return;
+      t.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: 620, delay: (want ? i : tiles.length - 1 - i) * 32, easing: EASE, fill: "backwards" });
+    });
+    if (Math.abs(h1 - h0) > 1) brief.animate([{ height: h0 + "px" }, { height: h1 + "px" }], { duration: 560, easing: EASE });
+  };
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(brief);
+  fit();
+}
 const PAGES_overview = async function () {
   const o = await api("/api/glance");
   const k = o.kpi;
@@ -605,6 +631,7 @@ const PAGES_overview = async function () {
       o.brief.length ? el("div", { class: "sub small muted" }, o.brief[0]) : null,
       cycleSteps(o.stage)),
     widgets(o));
+  glideBrief(brief);
   const ser = o.series;
   const a0 = ser.this.length ? tOf(ser.this[0].t) : 0;
   const lastShift = ser.last.length ? a0 - tOf(ser.last[0].t) : 0;
