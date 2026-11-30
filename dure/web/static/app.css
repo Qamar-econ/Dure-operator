@@ -1485,3 +1485,22 @@ html[data-theme="dark"] * { scrollbar-color: #5d667b transparent; }
 .dk:not(.min) .dk-h { min-width: 0; overflow: hidden; }
 .dk-seg { min-width: 0; flex: 0 1 auto; }
 @container (max-width: 389px) { .dk:not(.min) .dk-tx { display: none; } .dk-seg { margin: 0 2px; } .dk-seg button { padding: 4px 8px; } .dk-h { padding-left: 10px; } }
+
+/* Data sheet: sortable column headings (same arrows as the Registry lists) */
+.sheet table.sortable thead th.sk { cursor: pointer; user-select: none; }
+.sheet table.sortable thead th.sk:hover { background: #e9edf3 !important; }
+.sheet table.sortable thead th .arr { display: inline-block; width: 10px; margin-left: 5px; opacity: .35; }
+.sheet table.sortable thead th .arr::after { content: "↕"; font-style: normal; font-size: 11px; }
+.sheet table.sortable thead th.on .arr { opacity: 1; }
+.sheet table.sortable thead th.on.asc .arr::after { content: "↑"; }
+.sheet table.sortable thead th.on.desc .arr::after { content: "↓"; }
+
+svg.tv .ax.nt { fill: var(--ink); font-weight: 600; font-size: 12px; }
+
+/* Overview "This week": a slimmer header and all-day lane, so the hours below get the room */
+.card.wk .gc-dh { flex-direction: row; justify-content: center; align-items: center; gap: 6px; padding-bottom: 2px; }
+.card.wk .gc-dh .dw { font-size: 11px; }
+.card.wk .gc-dh .dn { font-size: 13px; width: 22px; height: 22px; font-weight: 600; }
+.card.wk .gc-lane { gap: 2px 0; padding: 2px 0; }
+.card.wk .gc-bar { padding: 0 8px; font-size: 11px; line-height: 17px; }
+.card.wk .gc-body.compact { max-height: 340px; }

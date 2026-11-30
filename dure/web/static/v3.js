@@ -49,11 +49,13 @@ function tvDraw(o) {
   }
   // time ticks
   const span = t1 - t0, step = span > 20 * DAY ? 7 * DAY : span > 3 * DAY ? DAY : span > 18 * HOUR ? 6 * HOUR : HOUR * 3;
-  const first = Math.ceil(t0 / step) * step;
+  const off = -new Date(t0).getTimezoneOffset() * 60000;     // ticks fall on the clock the labels show, not on UTC
+  const first = Math.ceil((t0 - off) / step) * step + off;
   for (let t = first; t <= t1; t += step) {
     const d = new Date(t);
     g.append(svg("line", { x1: X(t), x2: X(t), y1: T, y2: H - B, class: "grid v" }),
-      svg("text", { x: X(t), y: H - 6, class: "ax", "text-anchor": "middle" }, step >= DAY ? dshort(d) : hhmm(d)));
+      svg("text", { x: X(t), y: H - 6, class: "ax", "text-anchor": X(t) < L + 22 ? "start" : "middle" },
+        step >= DAY || (d.getHours() === 0 && d.getMinutes() === 0) ? dshort(d) : hhmm(d)));     // midnight shows the day, so hours never read as another day's
   }
   (o.bands || []).forEach(h => g.append(svg("line", { x1: L, x2: W - R, y1: Y(h.y), y2: Y(h.y), class: "mark", "stroke-dasharray": "4 4" }),
     svg("text", { x: L + (W - R - L) / 2, y: Y(h.y) - 4, class: "ax", "text-anchor": "middle" }, h.label)));
@@ -84,6 +86,11 @@ function tvDraw(o) {
       g.append(svg("rect", { x: W - R + 2, y: Y(lq.v) - 9, width: R - 4, height: 18, rx: 4, fill: s.color }),
         svg("text", { x: W - R + 8, y: Y(lq.v) + 4, class: "ax tagv" }, o.fmt(lq.v)));
     }
+  });
+  (o.notes || []).forEach(n => {              // a labelled starting level, e.g. coffee carried over from the last cycle
+    if (n.t < t0 || n.t > t1) return;
+    g.append(svg("circle", { cx: X(n.t), cy: Y(n.v), r: 4, fill: n.color || INK, stroke: SURF, "stroke-width": 2 }),
+      svg("text", { x: X(n.t) + 9, y: Y(n.v) - 14, class: "ax nt" }, n.label));
   });
   // legend that reads out the values at the cursor
   const legend = svg("text", { x: L + 2, y: 14, class: "legend-t" });
@@ -183,7 +190,7 @@ function gcal(cal, o = {}) {
     cal.days.map((d, i) => { const dd = dt(d.date); return el("div", { class: "gc-dh" + (i === today ? " today" : "") + (dd.getDay() % 6 === 0 ? " closed" : ""), title: dd.getDay() % 6 === 0 ? "Dure is closed at weekends" : "" },
       el("span", { class: "dw" }, DAYS[(dd.getDay() + 6) % 7] + (cal.rolling && (i === 0 || dd.getDate() === 1) ? " " + dd.toLocaleString("en-GB", { month: "short" }) : "")),
       el("span", { class: "dn" }, dd.getDate())); }));
-  const lane = el("div", { class: "gc-lane", style: `grid-template-rows: repeat(${Math.max(1, rows.length)}, 22px)` }, el("div", { class: "gc-gut small muted" }, ""),
+  const lane = el("div", { class: "gc-lane", style: `grid-template-rows: repeat(${Math.max(1, rows.length)}, ${o.compact ? 19 : 22}px)` }, el("div", { class: "gc-gut small muted" }, ""),
     multi.map(b => el("button", { class: "gc-bar " + (KCOL[b.kind] || "") + (b.e <= now ? " past" : b.s <= now ? " now" : ""),
       style: `grid-column: ${b.ds + 2} / ${b.de + 3}; grid-row: ${b.row + 1}`, onclick: (e) => gcPop(e, b, cal) },
       el("b", {}, b.label), ` ${dayhm(b.start)} – ${dayhm(b.end)}`)));
@@ -633,15 +640,25 @@ const PAGES_overview = async function () {
     widgets(o));
   glideBrief(brief);
   const ser = o.series;
-  const a0 = ser.this.length ? tOf(ser.this[0].t) : 0;
+  // the horizontal axis is the offer window itself (Farmers offer: open to close), not the whole week
+  const pw = (o.calendar.blocks || []).filter(b => b.kind === "pool").sort((x, y) => tOf(x.start) - tOf(y.start))[0];
+  const a0 = pw ? tOf(pw.start) : ser.this.length ? tOf(ser.this[0].t) : 0;
+  const a1 = pw ? tOf(pw.end) : a0 + 7 * DAY;
   const lastShift = ser.last.length ? a0 - tOf(ser.last[0].t) : 0;
+  const nowT = tOf(o.now), carr = ser.carried || 0;
+  const thisPts = ser.this.map(p => ({ t: tOf(p.t), v: p.kg + carr })).filter(p => p.t <= a1);
+  if (thisPts.length && nowT > thisPts[thisPts.length - 1].t) thisPts.push({ t: Math.min(nowT, a1), v: thisPts[thisPts.length - 1].v });   // the line runs on to now
+  const lastPts = ser.last.map(p => ({ t: tOf(p.t) + lastShift, v: p.kg })).filter(p => p.t <= a1);
+  if (lastPts.length && lastPts[lastPts.length - 1].t < a1) lastPts.push({ t: a1, v: lastPts[lastPts.length - 1].v });
   const offered = el("section", { class: "card" },
     el("div", { class: "ch" }, el("h3", {}, "Coffee offered this cycle"), el("span", { class: "muted small" },
-      "new offers · dashed: last cycle" + (ser.carried ? ` · +${ser.carried.toLocaleString("en")} kg carried over` : ""))),
-    tvChart({ series: [{ name: "this cycle", color: ACCENT, area: true, step: true, pts: ser.this.map(p => ({ t: tOf(p.t), v: p.kg })) },
-      { name: "last cycle", color: MUTED, dash: true, step: true, pts: ser.last.map(p => ({ t: tOf(p.t) + lastShift, v: p.kg })) }],
-      fmt: (v) => compact(Math.max(0, v)) + " kg", zero: true, floor: 400, h: 240, t0: a0, t1: a0 + 7 * DAY,
-      marks: [{ t: tOf(o.now), label: "now", kind: "now" }], empty: "Offers will appear here as they come in." }));
+      "new offers · dashed: last cycle" + (ser.carried ? ` · starts from ${ser.carried.toLocaleString("en")} kg carried over` : ""))),
+    tvChart({ series: [{ name: "this cycle", color: ACCENT, area: true, step: true, pts: thisPts },
+      { name: "last cycle", color: MUTED, dash: true, step: true, pts: lastPts }],
+      fmt: (v) => compact(Math.max(0, v)) + " kg", zero: true, floor: 400, h: 240, t0: a0, t1: a1,
+      marks: [{ t: tOf(o.now), label: "now", kind: "now" }],
+      notes: ser.carried && ser.this.length ? [{ t: a0, v: ser.carried, color: ACCENT, label: `${ser.carried.toLocaleString("en")} kg carried over` }] : [],
+      empty: "Offers will appear here as they come in." }));
   const pool = el("section", { class: "card" },
     el("div", { class: "ch" }, el("h3", {}, "Pool against demand"), el("a", { href: "#/price", class: "small" }, "How prices are worked out")),
     gradeRows(o.grades, o.price),
@@ -650,7 +667,7 @@ const PAGES_overview = async function () {
   const week = el("section", { class: "card wk" },
     el("div", { class: "ch" }, el("h3", {}, "This week"),
       el("div", { class: "row" }, el("a", { class: "btn small", href: "/api/calendar.ics", download: `dure-${o.week}.ics` }, "Export .ics"))),
-    gcal(o.calendar, { compact: true, h0: 6, h1: 21, hpx: 13, fit: true }));
+    gcal(o.calendar, { compact: true, h0: 6, h1: 21, hpx: 17, fit: true }));
   const { alerts, feed } = await railCards(o, { rail: true });
   // the latest auction once it has a result: who sold, in what order, to whom
   let turns = null;
