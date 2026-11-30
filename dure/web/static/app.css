@@ -1340,16 +1340,18 @@ html[data-theme="dark"] .aicn.warn { background: #43350f; color: #f3dc9c; } html
 /* room between the approval cards and the notices under them */
 .card.alerts > .stack + .stack { margin-top: 16px; }
 .card.alerts .stack.probs { padding-top: 2px; }
-/* folded: a rail glued to the edge with one bell icon (and the count on it); click anywhere on it to open */
+/* folded: a narrow rail glued to the edge; a bell with a small arrow under it sits in the middle, the count on the bell; click anywhere to open */
 .dk.min { min-width: 0; border-radius: 0; border-width: 0 0 0 1px; box-shadow: -1px 0 0 var(--line2); background: var(--paper); }
 .dk.min .dk-body, .dk.min .rz, .dk.min .dk-seg, .dk.min .dk-tx, .dk.min .dk-h .iconbtn:not([data-fold]) { display: none; }
-.dk.min .dk-h { flex: 1 1 auto; flex-direction: column; align-items: center; justify-content: flex-start; gap: 0; padding: 12px 0; border-bottom: 0; border-radius: 0; background: transparent; cursor: pointer; }
+.dk-chev { display: none; }
+.dk.min .dk-chev { display: grid; place-items: center; color: var(--muted); margin-top: -2px; }
+.dk.min .dk-h { flex: 1 1 auto; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 0 0 8vh; border-bottom: 0; border-radius: 0; background: transparent; cursor: pointer; }
 .dk-h .iconbtn { color: var(--ink2) !important; }              /* the global .iconbtn colour is for the dark top bar; this header is light */
-.dk.min .dk-h button.iconbtn[data-fold] { width: 36px; height: 36px; color: var(--ink) !important; opacity: 1; background: transparent; }
-.dk.min .dk-h button.iconbtn[data-fold] svg { width: 20px; height: 20px; }
+.dk.min .dk-h button.iconbtn[data-fold] { width: 28px; height: 28px; padding: 4px !important; color: var(--ink) !important; opacity: 1; background: transparent; }
+.dk.min .dk-h button.iconbtn[data-fold] svg { width: 18px; height: 18px; }
 .dk.min .dk-h:hover button.iconbtn[data-fold] { background: var(--line2); }
-.dk.min .dk-t { position: absolute; top: 8px; left: 50%; margin: 0; padding-left: 8px; pointer-events: none; }
-.dk.min .dk-t .count { min-width: 16px; height: 16px; padding: 0 4px; font: 600 10.5px/16px var(--head); text-align: center; box-shadow: 0 0 0 2px var(--paper); }
+.dk.min .dk-t { position: absolute; top: calc(50% - 8vh / 2 - 34px); left: 50%; margin: 0; padding-left: 2px; pointer-events: none; }
+.dk.min .dk-t .count { min-width: 15px; height: 15px; padding: 0 3px; font: 600 10px/15px var(--head); text-align: center; box-shadow: 0 0 0 2px var(--paper); }
 .dk.ping .dk-t .count { animation: dkping 1.4s ease-in-out infinite; }
 @keyframes dkping { 0%, 100% { box-shadow: 0 0 0 0 rgba(176,58,36,.5); } 50% { box-shadow: 0 0 0 6px rgba(176,58,36,0); } }
 @media (prefers-reduced-motion: reduce) { .dk.ping .dk-t .count { animation: none; } }
@@ -1386,7 +1388,7 @@ body.win-inbox .page { padding: 0; }
 .dkw { display: flex; flex-direction: column; height: calc(100vh - 56px); background: var(--bg); }
 .dkw-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; background: var(--paper); border-bottom: 1px solid var(--line); }
 .dkw .dk-body { padding: 12px; }
-@media (max-width: 760px) { .dk { left: 6px !important; right: 6px; width: auto !important; } .dk .rz { display: none; } .dk.min { left: auto !important; right: 0; width: 44px !important; } }
+@media (max-width: 760px) { .dk { left: 6px !important; right: 6px; width: auto !important; } .dk .rz { display: none; } .dk.min { left: auto !important; right: 0; width: 32px !important; } }
 body.dk-push-r #main, body.dk-push-r #banners { margin-right: var(--dk-push); }
 body.dk-push-l #main, body.dk-push-l #banners { margin-left: var(--dk-push); }
 body:not(.dk-dragging) #main, body:not(.dk-dragging) #banners { transition: margin .18s ease-out; }
@@ -1432,3 +1434,6 @@ html[data-theme="dark"] .stepper li.now, html[data-theme="dark"] .toast, html[da
    cannot be told apart reliably (checked with the palette validator), so the tints go on surfaces only. */
 .tv-kpis .tv-kpi:nth-child(1) { background: var(--pa-1); } .tv-kpis .tv-kpi:nth-child(2) { background: var(--pa-2); }
 .tv-kpis .tv-kpi:nth-child(3) { background: var(--pa-3); } .tv-kpis .tv-kpi:nth-child(4) { background: var(--pa-4); }
+
+/* a folded rail takes little room: keep the page close to it */
+body.dk-folded #main { padding-right: 10px; }
