@@ -1051,8 +1051,8 @@ ol.ready li .ok { color: var(--leaf, #4e8b5c); font-weight: 700; }
 .tv-kpi b { font-size: 38px; line-height: 46px; font-weight: 700; letter-spacing: -.8px; margin-top: 6px; white-space: nowrap; }
 .tv-kpi b small { font-size: 18px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
 .tv-kpi .s { font-size: 13px; color: var(--muted); margin-top: 2px; }
-.tv .tu { cursor: pointer; transition: opacity .15s, filter .15s; }
-.tv svg:hover .tu { opacity: .55; } .tv svg .tu:hover { opacity: 1; filter: brightness(1.06) saturate(1.1); }
+.tv .tu { cursor: pointer; transition: filter .12s; }
+.tv svg .tu:hover { filter: brightness(1.08) saturate(1.15); }      /* only the tile under the pointer reacts: dimming all the others made the grid flash between tiles */
 .tv-gridbox { border: 1px solid var(--tv-out); border-radius: 20px; padding: 16px 16px 8px; }
 .tv-gridbox .h, .tv-strip .h, .tv-ringbar > span, .tv-buyers .h, .tv-farmers .h { font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: .4px; text-transform: uppercase; }
 .tv-gridbox .h { display: flex; justify-content: space-between; margin: 0 4px 10px; }

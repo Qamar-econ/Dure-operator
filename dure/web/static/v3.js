@@ -73,7 +73,7 @@ function tvDraw(o) {
     if (!p.length) return;
     const pts = s.step ? p.flatMap((q, i) => i ? [[X(q.t), Y(p[i - 1].v)], [X(q.t), Y(q.v)]] : [[X(q.t), Y(q.v)]]) : p.map(q => [X(q.t), Y(q.v)]);
     if (s.area) {
-      const id = "ga" + Math.random().toString(36).slice(2, 8);
+      const id = "ga" + String(s.color).replace(/\W/g, "") + si;     // a fixed id, so an unchanged chart serialises the same and is not replaced on every refresh
       g.append(svg("defs", {}, svg("linearGradient", { id, x1: 0, x2: 0, y1: 0, y2: 1 },
         svg("stop", { offset: "0%", "stop-color": s.color, "stop-opacity": 0.22 }), svg("stop", { offset: "100%", "stop-color": s.color, "stop-opacity": 0.02 }))),
         svg("path", { d: `M${pts[0][0]},${Y(Math.max(lo, 0))}L` + pts.map(q => q.join(",")).join("L") + `L${pts[pts.length - 1][0]},${Y(Math.max(lo, 0))}Z`, fill: `url(#${id})` }));
@@ -689,11 +689,16 @@ const PAGES_overview = async function () {
 };
 
 // the right column always ends at the bottom of the window: its height follows the scroll (it grows while it sticks to the top)
+let fitQueued = false;
 function fitRail() {
-  const r = document.querySelector(".ov-r");
-  if (!r) return;
-  const top = Math.max(r.parentElement.getBoundingClientRect().top, 64);
-  r.style.height = Math.max(380, window.innerHeight - top - 12) + "px";
+  if (fitQueued) return; fitQueued = true;                // at most once a frame, and only written when it changes, so scrolling stays cheap
+  requestAnimationFrame(() => {
+    fitQueued = false;
+    const r = document.querySelector(".ov-r");
+    if (!r) return;
+    const top = Math.max(r.parentElement.getBoundingClientRect().top, 64), h = Math.max(380, window.innerHeight - top - 12);
+    if (Math.abs(h - (parseFloat(r.style.height) || 0)) >= 1) r.style.height = h + "px";
+  });
 }
 if (!window.__ovFit) { window.__ovFit = true; window.addEventListener("scroll", fitRail, { passive: true }); window.addEventListener("resize", fitRail); }
 // ------------------------------------------------------------------ Price: the baseline, worked out in the open
