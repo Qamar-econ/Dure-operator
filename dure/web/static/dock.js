@@ -3,7 +3,7 @@
 "use strict";
 const WINKIND = new URLSearchParams(location.search).get("win");      // null | "page" | "inbox": this window was popped out
 const DK_KEY = "dure-dock";
-const DK_STRIP = 28, DK_HANDLE_H = 100;      // the folded panel is a pill handle, the same size and look as the Deals list handle                                                  // width of the folded panel: a slim rail flush with the edge it is docked to
+const DK_STRIP = 18, DK_HANDLE_H = 120, DK_EDGE = 6;      // folded: a slim handle flush with the screen edge, like the Galaxy edge-panel handle; docked open: DK_EDGE from the edge and DK_EDGE from the page                                                  // width of the folded panel: a slim rail flush with the edge it is docked to
 const DK = { open: true, min: false, split: null, view: "both", snap: "right", v: 2, x: null, y: null, w: 400, h: 600, el: null, body: null, last: 0, busy: false, pop: null, drag: false, seen: 0 };
 const POP = {};                                                       // pop-out windows opened from here, by name
 (function () {
@@ -134,7 +134,7 @@ function dragOut(ev, { label, inside, dropped, moved, ended }) {
 function dkRect() {
   const W = innerWidth, top = HEAD_H() + 8, H = innerHeight - top - 12;
   DK.w = Math.max(320, Math.min(DK.w || 400, Math.min(W - 24, 760)));
-  if (DK.snap) { DK.h = H; DK.y = top; DK.x = DK.snap === "right" ? W - DK.w - 12 : 12; }
+  if (DK.snap) { DK.h = H; DK.y = top; DK.x = DK.snap === "right" ? W - DK.w - DK_EDGE : DK_EDGE; }
   else {
     DK.h = Math.max(280, Math.min(DK.h || 600, innerHeight - 24));
     if (DK.x == null || DK.y == null) { DK.x = W - DK.w - 16; DK.y = top + 4; DK.h = Math.min(DK.h, H - 4); }
@@ -150,7 +150,7 @@ function dkPush() {
   document.body.classList.toggle("dk-push-r", !!on && side === "right");
   document.body.classList.toggle("dk-push-l", !!on && side === "left");
   document.body.classList.toggle("dk-folded", !!on && DK.min);
-  document.body.style.setProperty("--dk-push", on ? (DK.min ? 0 : DK.w + 24) + "px" : "0px");
+  document.body.style.setProperty("--dk-push", on ? (DK.min ? 0 : DK.w + 2 * DK_EDGE) + "px" : "0px");
 }
 function dkPlace() {
   if (!DK.el) return;
@@ -158,7 +158,7 @@ function dkPlace() {
   const left = DK.snap === "left", top = HEAD_H() + 8;
   // folded: a handle tab on the edge, halfway down the window (like a drawer's pull tab), not a bar
   const cw = document.documentElement.clientWidth, rtop = HEAD_H();
-  if (DK.min) Object.assign(DK.el.style, { left: (left ? 6 : cw - DK_STRIP - 6) + "px", top: Math.round((innerHeight + rtop - DK_HANDLE_H) / 2) + "px", width: DK_STRIP + "px", height: DK_HANDLE_H + "px" });
+  if (DK.min) Object.assign(DK.el.style, { left: (left ? 0 : cw - DK_STRIP) + "px", top: Math.round((innerHeight + rtop - DK_HANDLE_H) / 2) + "px", width: DK_STRIP + "px", height: DK_HANDLE_H + "px" });
   else Object.assign(DK.el.style, { left: DK.x + "px", top: DK.y + "px", width: DK.w + "px", height: DK.h + "px" });
   DK.el.classList.toggle("min", DK.min);
   const fb = DK.el.querySelector("[data-fold]"); if (fb) { const d = left ? "l" : "r"; fb.replaceChildren(dkIcon(DK.min ? "bell" : "fold" + d)); fb.title = DK.min ? "Open the inbox (I)" : "Fold the inbox to the side"; fb.setAttribute("aria-label", fb.title); fb.setAttribute("aria-expanded", String(!DK.min)); }
@@ -265,7 +265,7 @@ function dkMove(ev) {
       if (out) snapTo = null;
       if (!prev) { prev = el("div", { class: "dk-snap" }); document.body.append(prev); }
       prev.style.display = snapTo ? "block" : "none";
-      if (snapTo) { const top = HEAD_H() + 8; Object.assign(prev.style, { left: (snapTo === "left" ? 12 : W() - DK.w - 12) + "px", top: top + "px", width: DK.w + "px", height: innerHeight - top - 12 + "px" }); }
+      if (snapTo) { const top = HEAD_H() + 8; Object.assign(prev.style, { left: (snapTo === "left" ? DK_EDGE : W() - DK.w - DK_EDGE) + "px", top: top + "px", width: DK.w + "px", height: innerHeight - top - 12 + "px" }); }
       DK.el.classList.add("moving"); if (DK.snap === null) document.body.classList.remove("dk-push-r", "dk-push-l"); dkPlaceFree();
     },
     ended: (e, out) => { if (prev) prev.remove(); DK.el.classList.remove("moving"); if (!out && snapTo) DK.snap = snapTo; dkPlace(); dkSave(); },
@@ -284,7 +284,7 @@ function dkResize(ev, d) {
     if (d.includes("w")) { const w = Math.max(MINW, Math.min(s.W - dx, 760)); DK.x = s.X + (s.W - w); DK.w = w; }
     if (d.includes("s")) DK.h = Math.max(MINH, s.H + dy);
     if (d.includes("n")) { const h = Math.max(MINH, s.H - dy); DK.y = s.Y + (s.H - h); DK.h = h; }
-    if (DK.snap) { DK.x = DK.snap === "right" ? innerWidth - DK.w - 12 : 12; document.body.style.setProperty("--dk-push", DK.w + 24 + "px"); }
+    if (DK.snap) { DK.x = DK.snap === "right" ? innerWidth - DK.w - DK_EDGE : DK_EDGE; document.body.style.setProperty("--dk-push", DK.w + 2 * DK_EDGE + "px"); }
     Object.assign(DK.el.style, { left: DK.x + "px", top: DK.y + "px", width: DK.w + "px", height: DK.h + "px" });
   };
   const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); DK.el.classList.remove("moving"); dkPlace(); dkSave(); };
