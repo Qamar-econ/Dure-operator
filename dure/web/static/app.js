@@ -412,7 +412,15 @@ function patchOverview(nOv) {
     if (o.classList.contains("ov-main") && n.classList.contains("ov-main")) {
       const oc = [...o.children], nc = [...n.children];
       if (oc.length !== nc.length) { o.replaceWith(n); return; }
-      oc.forEach((x, j) => { if (x.classList.contains("ov-r")) return; if (!same(x, nc[j])) { const kept = innerScroll(); x.replaceWith(nc[j]); innerScroll(kept); } });
+      // down into the left column and its card row, so one moving figure replaces one card, not the turn grid beside it
+      // (a card that is replaced under the pointer flickers, and loses its tooltip and hover)
+      const patch = (x, y) => {
+        if (same(x, y)) return;
+        const xs = [...x.children], ys = [...y.children];
+        if ((x.classList.contains("ov-l") || x.classList.contains("ov-row")) && xs.length === ys.length) { xs.forEach((c, k) => patch(c, ys[k])); return; }
+        const kept = innerScroll(); x.replaceWith(y); innerScroll(kept);
+      };
+      oc.forEach((x, j) => { if (!x.classList.contains("ov-r")) patch(x, nc[j]); });
     } else if (!same(o, n)) o.replaceWith(n);
   });
   patchRailKids(oR, nR);
@@ -1882,8 +1890,9 @@ function overviewTurns(d) {
         el("div", { class: "c" }, turnGrid(m, w, hBudget))), tvLegend(), tvBuyerRows(m));
   };
   draw();
-  requestAnimationFrame(() => draw());      // once the card has its width
-  window.addEventListener("resize", () => { if (box.isConnected) draw(); });
+  requestAnimationFrame(() => { if (box.clientWidth && Math.abs(box.clientWidth - (st.w || 0)) > 2) draw(); });      // once the card has its width, if that differs from the one it was drawn at
+  const onResize = () => { if (!box.isConnected) { if (box._seen) window.removeEventListener("resize", onResize); return; } box._seen = true; draw(); };
+  window.addEventListener("resize", onResize);
   return box;
 }
 
@@ -2161,7 +2170,10 @@ function chatPane(pid, p) {
     input, el("div", { class: "row", style: "justify-content:space-between" }, count, el("button", { class: "primary", type: "submit" }, "Send")));
   async function load() {
     const rows = await api(`/api/people/${pid}/sms`);
-    const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 60;
+    const sig = JSON.stringify(rows);
+    if (sig === thread._sig) return;                       // nothing new: leave the thread (and its scroll) alone
+    thread._sig = sig;
+    const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 60, keep = thread.scrollTop;
     let lastDay = "";
     thread.replaceChildren(...(rows.length ? rows.flatMap(r => {
       const day = (r.created_at || "").slice(0, 10), out = [];
@@ -2171,7 +2183,7 @@ function chatPane(pid, p) {
       out.push(msgBubble(r, pr, fromDure));
       return out;
     }) : [el("p", { class: "muted small" }, "No messages yet.")]));
-    if (atBottom) thread.scrollTop = thread.scrollHeight;
+    thread.scrollTop = atBottom ? thread.scrollHeight : keep;
   }
   const pane = el("section", { class: "chat" },
     el("header", {}, el("div", {}, el("b", {}, "SMS with " + p.name), el("div", { class: "small muted" }, fmtPhone(p.phone) + (ST.mode === "sim" ? ", simulated phone" : ""))),

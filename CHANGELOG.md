@@ -5,6 +5,7 @@ history for developers.
 
 ## Unreleased
 
+- Smoother scrolling and no flicker: the SMS thread is only redrawn when a message changes and keeps its scroll position (it was rebuilt every 2.5 s); the right-hand column no longer recalculates its height on every scroll event (once a frame, only when it changes); a chart is no longer replaced on every refresh (its gradient had a random id); the Overview swaps one card instead of the whole left column, so the turn grid and buyers are not redrawn under the pointer; the grid no longer dims every other tile while hovering one.
 - Person view (Farmers, buyers, drivers): the page behind no longer scrolls while it is open, and the details on the left and the SMS conversation on the right are separate scroll areas, each with its scrollbar at its own edge, so a wheel over one never moves the other.
 - Dashboard no longer drifts or jumps by itself while the market runs: the browser's scroll anchoring is switched off for the page, which keeps its own scroll position through refreshes (it was nudging the page down about 70 px on every update).
 - Overview auction card: the four figures are back across the top in one low row with larger numbers, the turn grid has the full width again (grid footer text scales down instead of overlapping), and the buyers are listed in columns beneath it.
