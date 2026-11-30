@@ -5,6 +5,7 @@ history for developers.
 
 ## Unreleased
 
+- The Inbox panel is at least 360px wide and its header can no longer run out of the panel: under 390px the word "Inbox" is dropped and the tabs tighten, and anything left over is clipped inside the rounded corner (the close buttons used to stick out of a narrow panel).
 - Auction views are shorter: the four figures are small pastel tiles. On the Overview they sit in a side rail beside the turn grid, with the buyers as a list under them (the full-width figure row and buyer cards are gone; the rail drops under the grid on a narrow card). On the Deal page they are three tiles on top of the right column (the ring already shows how much sold).
 - Scrollbars are slim without arrow buttons, so they no longer stick out of rounded cards. With the Deals week list folded, its handle is flush with the left edge of the screen and takes no room.
 - The Deals list handle uses the same edge-handle design as the Inbox handle (grey, flush with the divider), and the Inbox's fold button in its header is the same grey so it reads as a button.

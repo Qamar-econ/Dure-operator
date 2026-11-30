@@ -1478,3 +1478,10 @@ html[data-theme="dark"] * { scrollbar-color: #5d667b transparent; }
 .tv-right .tv-buyers .row { padding: 3px 8px; row-gap: 3px; } .tv-right .tv-buyers .p { font-size: 19px; }
 .tv-right .tv-farmers { max-height: 240px; }
 .tv-legend { gap: 6px 14px; font-size: 11.5px; }
+
+/* the Inbox header never runs out of its panel: below 390px the word "Inbox" goes (the bell and count stay), the tabs get tighter,
+   and nothing is allowed to poke out of the rounded corner */
+.dk { container-type: inline-size; }
+.dk:not(.min) .dk-h { min-width: 0; overflow: hidden; }
+.dk-seg { min-width: 0; flex: 0 1 auto; }
+@container (max-width: 389px) { .dk:not(.min) .dk-tx { display: none; } .dk-seg { margin: 0 2px; } .dk-seg button { padding: 4px 8px; } .dk-h { padding-left: 10px; } }
