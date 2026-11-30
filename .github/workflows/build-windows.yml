@@ -130,9 +130,14 @@ jobs:
           }
 
       - uses: actions/upload-artifact@v4
+        # A release build attaches the installer to the release (release assets do not count against the
+        # artifact storage quota). The ~780 MB artifact is therefore only for dry runs, and it lives one day:
+        # on a Free plan the whole account gets 500 MB of artifact storage, accrued hour by hour per month,
+        # and deleting artifacts does not give back what has already accrued.
+        if: github.ref_type != 'tag' && inputs.version == ''
         with:
           name: Dure-Setup
-          retention-days: 3   # release builds also attach the installer to the release; keep the artifact short
+          retention-days: 1
           path: |
             dist/Dure-Setup-*.exe
             dist/*.apk
