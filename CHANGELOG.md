@@ -5,6 +5,10 @@ history for developers.
 
 ## Unreleased
 
+- Data sheets: click a column heading to sort ascending or descending (again to reverse), as in the Registry lists; blanks always sort last and the choice is remembered per sheet.
+- Overview: "Coffee offered this cycle" now spans the offer window (open to close) instead of the whole week, with hourly ticks and the day shown at midnight; coffee carried over from the last cycle is the starting level of the line, labelled, and the line runs on to now.
+- Overview: "This week" has a slimmer day header and all-day lane, with the freed room given to the hour grid.
+- Overview: the page no longer jumps up when a section is swapped during a refresh (the page height is held for a moment so the scroll position is not clamped).
 - Overview auction card: the buyers list in the side rail keeps its scroll position while the market runs (it jumped back to the top every few seconds), and a rebuilt card draws at the previous width instead of redrawing at a default one.
 - The Inbox panel is at least 360px wide and its header can no longer run out of the panel: under 390px the word "Inbox" is dropped and the tabs tighten, and anything left over is clipped inside the rounded corner (the close buttons used to stick out of a narrow panel).
 - Auction views are shorter: the four figures are small pastel tiles. On the Overview they sit in a side rail beside the turn grid, with the buyers as a list under them (the full-width figure row and buyer cards are gone; the rail drops under the grid on a narrow card). On the Deal page they are three tiles on top of the right column (the ring already shows how much sold).

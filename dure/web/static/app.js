@@ -427,8 +427,11 @@ async function render(fresh) {
     const y = window.scrollY;
     const kept = fresh ? null : innerScroll();       // a refresh keeps every inner list where the reader left it
     const content = await page(ROUTE.slice(1));
+    // While parts are swapped (charts draw a frame later) the page can be briefly shorter, and the browser would then clamp
+    // the scroll position up and never bring it back. Hold the height for a moment so a reader at the bottom stays put.
+    const mainEl = $("main"); if (!fresh) { mainEl.style.minHeight = mainEl.offsetHeight + "px"; setTimeout(() => { mainEl.style.minHeight = ""; }, 700); }
     // an unchanged page is left alone: rebuilding it would restart charts, photos and animations (a visible blink)
-    if (!fresh && patchOverview(content)) { requestAnimationFrame(syncWx); if (typeof feedDot === "function") feedDot(); return; }
+    if (!fresh && patchOverview(content)) { if (window.scrollY !== y) window.scrollTo(0, y); requestAnimationFrame(syncWx); if (typeof feedDot === "function") feedDot(); return; }
     if (!swapIfChanged($("main"), [el("div", { class: "page" }, content)]) && !fresh) return;
     requestAnimationFrame(syncWx);
     if (!fresh) { window.scrollTo(0, y); innerScroll(kept); } else window.scrollTo(0, 0);
@@ -2216,11 +2219,22 @@ async function PAGES_registry(args) {
     [...new Set(rows.map(r => r[k]).filter(Boolean))].sort().map(v => el("option", { value: v, selected: filt[k] === String(v) }, v))); s.dataset.k = k; return s; });
   const holder = el("div");
   const colName = (i) => { let n = "", x = i + 1; while (x) { const r = (x - 1) % 26; n = String.fromCharCode(65 + r) + n; x = Math.floor((x - 1) / 26); } return n; };
+  const skey = "dure-sort-sheet-" + tab;
+  let st = (() => { try { return JSON.parse(localStorage.getItem(skey)) || {}; } catch (e) { return {}; } })();
   function draw() {
     const f = Object.fromEntries(sels.map(s => [s.dataset.k, s.value]));
-    const shown = rows.filter(r => Object.entries(f).every(([k, v]) => !v || String(r[k]) === v));
-    holder.replaceChildren(shown.length ? el("div", { class: "sheet" }, el("table", {},
-      el("thead", {}, el("tr", {}, el("th", { class: "rn" }, ""), cols.map((c, i) => el("th", {}, el("span", { class: "cl" }, colName(i)), words(c))))),
+    let shown = rows.filter(r => Object.entries(f).every(([k, v]) => !v || String(r[k]) === v));
+    if (st.h && cols.includes(st.h)) shown = [...shown].sort((p, q) => {
+      const x = p[st.h], y = q[st.h], nx = x === null || x === undefined || x === "", ny = y === null || y === undefined || y === "";
+      if (nx && ny) return 0; if (nx) return 1; if (ny) return -1;      // blanks always last
+      return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * (st.dir === "desc" ? -1 : 1); });
+    const pick = (c, num) => { st = { h: c, dir: st.h === c ? (st.dir === "asc" ? "desc" : "asc") : (num ? "desc" : "asc") };
+      try { localStorage.setItem(skey, JSON.stringify(st)); } catch (e) { } draw(); };
+    holder.replaceChildren(shown.length ? el("div", { class: "sheet" }, el("table", { class: "sortable" },
+      el("thead", {}, el("tr", {}, el("th", { class: "rn" }, ""), cols.map((c, i) => el("th", { class: "sk" + (st.h === c ? " on " + st.dir : ""), tabindex: 0,
+        "aria-sort": st.h === c ? (st.dir === "desc" ? "descending" : "ascending") : null, title: "Click to sort; click again to reverse",
+        onclick: () => pick(c, typeof rows.find(r => typeof r[c] === "number") !== "undefined"), onkeydown: (e) => { if (e.key === "Enter") e.target.click(); } },
+        el("span", { class: "cl" }, colName(i)), words(c), el("i", { class: "arr" }))))),
       el("tbody", {}, shown.map((r, ri) => el("tr", {}, el("td", { class: "rn" }, ri + 1),
         cols.map((c, ci) => el("td", { class: typeof r[c] === "number" ? "num" : "", onclick: (e) => {
           holder.querySelectorAll("td.sel").forEach(x => x.classList.remove("sel")); e.currentTarget.classList.add("sel");
