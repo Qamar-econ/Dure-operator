@@ -1040,11 +1040,13 @@ function drawer(content, onclose) {
     el("button", { class: "ghost close", onclick: () => closeDrawer(), "aria-label": "Close" }, "Close"), content);
   d._onclose = onclose;
   document.body.append(scrim, d);
+  document.documentElement.classList.add("has-drawer");       // the page behind does not scroll while a drawer is open
   d.querySelector("button, a, input")?.focus();
 }
 function closeDrawer() {
   document.querySelectorAll(".drawer").forEach(d => { if (d._onclose) d._onclose(); d.remove(); });
   document.querySelectorAll(".scrim").forEach(s => s.remove());
+  document.documentElement.classList.remove("has-drawer");
 }
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
 

@@ -5,6 +5,7 @@ history for developers.
 
 ## Unreleased
 
+- Person view (Farmers, buyers, drivers): the page behind no longer scrolls while it is open, and the details on the left and the SMS conversation on the right are separate scroll areas, each with its scrollbar at its own edge, so a wheel over one never moves the other.
 - Dashboard no longer drifts or jumps by itself while the market runs: the browser's scroll anchoring is switched off for the page, which keeps its own scroll position through refreshes (it was nudging the page down about 70 px on every update).
 - Overview auction card: the four figures are back across the top in one low row with larger numbers, the turn grid has the full width again (grid footer text scales down instead of overlapping), and the buyers are listed in columns beneath it.
 - Auction views: a tile or ring segment bought at the last call now has a red border (no inner ring or dot); the legend swatch matches.
