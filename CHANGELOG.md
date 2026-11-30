@@ -5,6 +5,8 @@ history for developers.
 
 ## Unreleased
 
+- Auction views are shorter: the four figures are small pastel tiles. On the Overview they sit in a side rail beside the turn grid, with the buyers as a list under them (the full-width figure row and buyer cards are gone; the rail drops under the grid on a narrow card). On the Deal page they are three tiles on top of the right column (the ring already shows how much sold).
+- Scrollbars are slim without arrow buttons, so they no longer stick out of rounded cards. With the Deals week list folded, its handle is flush with the left edge of the screen and takes no room.
 - The Deals list handle uses the same edge-handle design as the Inbox handle (grey, flush with the divider), and the Inbox's fold button in its header is the same grey so it reads as a button.
 - Overview: the six tiles sit at the top right of the briefing while the card is wide, and glide below the text (card height following) when a docked Inbox or a small window narrows it, and back when it widens. Reduced-motion settings skip the glide.
 - A folded Inbox is a slim handle flush with the screen edge (rounded on the side that faces the page, with the bell on it), like the Galaxy edge-panel handle. A docked, open Inbox sits closer to the page and to the screen edge. The Deals list handle is taller and has no arrow.

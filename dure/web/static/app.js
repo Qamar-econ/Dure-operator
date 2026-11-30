@@ -1780,12 +1780,15 @@ function turnRings(m, size) {
   return g;
 }
 
-function tvKpis(m) {
+// the four figures of a product, small, as pastel tiles: two by two in the Overview's side rail, three in a row on the Deal page
+// (the ring there already says how much was sold)
+function tvGlance(m, noSold) {
   const soldF = m.farmers.filter(f => f.sold > 0).length, pct = m.total ? Math.round(m.sold / m.total * 100) : 0;
-  const k = (l, v, u, s) => el("div", { class: "tv-kpi" }, el("span", { class: "l" }, l), el("b", {}, v, u ? el("small", {}, u) : null), el("span", { class: "s" }, s));
-  return el("div", { class: "tv-kpis" }, k("Sold", `${n0(m.sold)} kg`, null, `${pct}% of ${n0(m.total)} kg offered`),
-    (m.sold > 0 && m.price ? k("Pool price", money(m.price), " /kg", "same for every farmer") : k("Pool price", "No sale", null, "no buyer took this grade")),
-    k("Farmers who sold", String(soldF), ` of ${m.farmers.length}`, `turn size ${n0(m.unit)} kg`), k("Buyers", String(m.buyers.length), null, `${m.bids} sealed bids`));
+  const k = (cls, l, v, u, s) => el("div", { class: "tg " + cls }, el("span", { class: "l" }, l), el("b", {}, v, u ? el("small", {}, u) : null), el("span", { class: "s" }, s));
+  const items = [noSold ? null : k("p1", "Sold", n0(m.sold), " kg", `${pct}% of ${n0(m.total)} kg`),
+    (m.sold > 0 && m.price ? k("p2", "Pool price", money(m.price), " /kg", "same for every farmer") : k("p2", "Pool price", "No sale", null, "no buyer took it")),
+    k("p3", "Farmers who sold", String(soldF), ` of ${m.farmers.length}`, `turn size ${n0(m.unit)} kg`), k("p4", "Buyers", String(m.buyers.length), null, `${m.bids} sealed bids`)].filter(Boolean);
+  return el("div", { class: "tv-glance n" + items.length }, items);
 }
 function tvSwitch(models, cur, pick) {
   return el("div", { class: "tv-switch", role: "tablist", "aria-label": "Products" }, models.map((m, i) => {
@@ -1810,15 +1813,6 @@ function tvBuyerRows(m) {
       el("span", { class: "n" }, el("b", {}, b.name), el("small", {}, `${n0(b.kg)} kg`)),
       el("b", { class: "p" }, money(b.val / b.kg), el("small", {}, "/kg")),
       el("i", { class: "bar" }, el("u", { style: `width:${b.kg / mx * 100}%;background:${m.bcol[b.name]}` })))) : el("p", { class: "muted small" }, "No buyer took this coffee."));
-}
-function tvBuyerStrip(m) {
-  const mx = Math.max(1, ...m.buyers.map(b => b.kg));
-  return el("div", { class: "tv-strip" }, el("div", { class: "h" }, "Buyers · highest bid first"),
-    el("div", { class: "cards", style: `grid-template-columns:repeat(${Math.max(1, m.buyers.length)},minmax(0,1fr))` }, m.buyers.map((b, i) =>
-      el("button", { type: "button", onclick: () => openPerson(b.id), title: "Open their messages" },
-        el("span", { class: "nm" }, el("i", { class: "rk", style: `background:${m.bcol[b.name]}` }, i + 1), el("b", {}, b.name)),
-        el("span", { class: "pr" }, el("b", {}, money(b.val / b.kg), el("small", {}, "/kg")), el("span", {}, `${n0(b.kg)} kg`)),
-        el("i", { class: "bar" }, el("u", { style: `width:${b.kg / mx * 100}%;background:${m.bcol[b.name]}` }))))));
 }
 function tvFarmers(m) {
   return el("div", { class: "tv-farmers" }, el("div", { class: "h" }, el("span", {}), el("span", {}, "Farmer"), el("span", {}, term("Minimum")), el("span", {}, "Sold / kg"), el("span", {}, term("Record"))),
@@ -1850,7 +1844,7 @@ function dealTurns(d) {
     const m = ms[cur];
     const ring = el("div", { class: "tv-zoomed", style: `width:${RB * zoom}px;height:${RB * zoom}px` }, turnRings(m, 640));
     const zb = (t, lab, f) => el("button", { type: "button", class: "tv-zb", "aria-label": lab, onclick: f }, t);
-    box.replaceChildren(tvSwitch(ms, cur, (i) => { cur = i; draw(); }), tvKpis(m),
+    box.replaceChildren(tvSwitch(ms, cur, (i) => { cur = i; draw(); }),
       el("div", { class: "tv-main" }, el("div", { class: "tv-left" }, el("div", { class: "tv-ringbar" }, el("span", {}, "Turn rings · Ctrl + scroll, or the buttons, to zoom"),
         el("div", {}, zb("−", "Zoom out", () => { zoom = Math.max(1, zoom - 0.5); draw(); }), el("button", { type: "button", class: "tv-zb z", "aria-label": "Reset zoom", onclick: () => { zoom = 1; draw(); } }, Math.round(zoom * 100) + "%"),
           zb("+", "Zoom in", () => { zoom = Math.min(3, zoom + 0.5); draw(); }))),
@@ -1863,7 +1857,7 @@ function dealTurns(d) {
         zoom = nz; st.zoom = nz; const inner = bx.firstChild; inner.style.width = inner.style.height = RB * zoom + "px";
         bx.parentElement.querySelector(".tv-zb.z").textContent = Math.round(zoom * 100) + "%";
         bx.scrollLeft = fx * bx.scrollWidth - (e.clientX - r.left); bx.scrollTop = fy * bx.scrollHeight - (e.clientY - r.top);
-      } }, ring)), el("div", { class: "tv-right" }, tvBuyerRows(m), tvFarmers(m))), tvLegend());
+      } }, ring)), el("div", { class: "tv-right" }, tvGlance(m, true), tvBuyerRows(m), tvFarmers(m))), tvLegend());
   };
   draw();
   return box;
@@ -1877,14 +1871,19 @@ function overviewTurns(d) {
   let cur = Math.min(st.cur, ms.length - 1);
   const draw = () => {
     st.cur = cur;
-    // fits the left column of the Overview (alerts and messages keep the right): products, figures, buyers in one
-    // row, then the grid with thin rows so the card stays about one screen tall
-    const m = ms[cur], w = Math.max(520, (box.clientWidth || 900) - 26);
-    const hBudget = Math.max(220, Math.min(330, window.innerHeight - 560));
+    // fits the left column of the Overview (alerts and messages keep the right): the products across the top, then the grid
+    // with thin rows on the left and a slim rail on the right (the four figures, the buyers), so the card stays short.
+    // Too narrow for a rail (a docked Inbox, a small window): the rail goes under the grid.
+    const m = ms[cur], bw = box.clientWidth || 900, two = bw >= 900, RAIL = 300;
+    const w = Math.max(480, bw - 26 - (two ? RAIL + 18 : 0));
+    const hBudget = Math.max(240, Math.min(360, window.innerHeight - 520));
     box.className = "tv tv-ov";
-    box.replaceChildren(tvSwitch(ms, cur, (i) => { cur = i; draw(); }), tvKpis(m), tvBuyerStrip(m),
-      el("div", { class: "tv-gridbox" }, el("div", { class: "h" }, el("span", {}, "Turn grid · one column per farmer, in priority order"), el("span", {}, "Tile height = kg · number = place in line")),
-        el("div", { class: "c" }, turnGrid(m, w, hBudget))), tvLegend());
+    box.replaceChildren(tvSwitch(ms, cur, (i) => { cur = i; draw(); }),
+      el("div", { class: "tv-split" + (two ? "" : " one") },
+        el("div", { class: "tv-split-l" },
+          el("div", { class: "tv-gridbox" }, el("div", { class: "h" }, el("span", {}, "Turn grid · one column per farmer, in priority order"), el("span", {}, "Tile height = kg · number = place in line")),
+            el("div", { class: "c" }, turnGrid(m, w, hBudget))), tvLegend()),
+        el("div", { class: "tv-rail" }, el("div", { class: "tv-rail-in" }, tvGlance(m), tvBuyerRows(m)))));
   };
   draw();
   requestAnimationFrame(draw);              // once the card has its width
