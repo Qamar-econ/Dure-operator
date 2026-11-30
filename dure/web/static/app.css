@@ -182,16 +182,17 @@ svg text { font-family: var(--head); }
 .wk.folded .dcard:not([aria-current="true"]) { display: none; }
 .deal-rail { position: relative; align-self: stretch; border-right: 1px solid var(--line); min-width: 0; }
 .deal-rail .deal-list { padding-right: 14px; }
-.dl-tabwrap { position: absolute; top: 0; bottom: 0; right: -13px; width: 26px; pointer-events: none; }
-.dl-tab { pointer-events: auto; position: sticky; top: 92px; display: grid; place-items: center; width: 26px; height: 100px; padding: 0; border: 1px solid var(--line); border-radius: 13px; background: var(--paper); color: var(--ink2); cursor: pointer; box-shadow: 0 1px 4px rgba(15,25,45,.14); transition: background .15s, color .15s; }
+.dl-tabwrap { position: absolute; top: 0; bottom: 0; left: 100%; width: 18px; pointer-events: none; }
+.dl-tab { pointer-events: auto; position: sticky; top: 92px; display: grid; place-items: center; width: 18px; height: 120px; padding: 0; border: 1px solid #c3cad8; border-left: 0; border-radius: 0 10px 10px 0; background: #d7dce5; color: #46536b; cursor: pointer; box-shadow: 1px 1px 5px rgba(15,25,45,.16); transition: background .15s, color .15s, border-color .15s; }
 .dl-tab:hover, .dl-tab:focus-visible { background: var(--accent, #1D3461); color: #fff; border-color: var(--accent, #1D3461); outline: none; }
-html[data-theme="dark"] .dl-tab:hover, html[data-theme="dark"] .dl-tab:focus-visible { color: #152238; }
-.dl-tab svg { width: 17px; height: 17px; }
+html[data-theme="dark"] .dl-tab { background: #4b5366; color: #dfe5f1; border-color: #5d667b; }
+html[data-theme="dark"] .dl-tab:hover, html[data-theme="dark"] .dl-tab:focus-visible { color: #152238; background: var(--leaf, #9fc4ff); border-color: var(--leaf, #9fc4ff); }
+.dl-tab svg { width: 13px; height: 13px; }
 .deals-layout { transition: grid-template-columns .22s ease; }
-.deals-layout.rail-off { grid-template-columns: 26px minmax(0, 1fr); gap: 16px; }
+.deals-layout.rail-off { grid-template-columns: 18px minmax(0, 1fr); gap: 16px; }
 .deals-layout.rail-off .deal-list { display: none; }
 .deals-layout.rail-off .deal-rail { border-right-color: transparent; }
-.deals-layout.rail-off .dl-tabwrap { right: 0; }
+.deals-layout.rail-off .dl-tabwrap { left: 0; }
 @media (prefers-reduced-motion: reduce) { .deals-layout { transition: none; } }
 .dcard { text-align: left; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
 .dcard:hover { border-color: #b9c6bb; }
@@ -737,7 +738,7 @@ html[data-theme="dark"] .spd button { color: var(--ink); } html[data-theme="dark
 .slide.s5 { background-image: url("/static/slide-5.jpg"); }
 
 /* ---- Overview widgets (v3): small square tiles beside the briefing */
-.card.brief { display: grid !important; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 18px; text-align: left; }
+.card.brief { display: grid !important; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 18px; text-align: left; }
 .widgets { display: flex; gap: 10px; }
 .wdg { position: relative; width: 132px; height: 132px; border-radius: 26px; padding: 14px 15px; display: flex; flex-direction: column; flex: none;
   background: var(--paper); box-shadow: 0 0 0 1px var(--line), 0 2px 6px #14233f0d; overflow: hidden; gap: 1px; }
@@ -773,7 +774,8 @@ html[data-theme="dark"] .spd button { color: var(--ink); } html[data-theme="dark
 .sky-rainy { background: linear-gradient(165deg, #6f819c, #3f5070); }
 .sky-night { background: linear-gradient(165deg, #2b3a6b, #141d3d); }
 html[data-theme="dark"] .w-farms, html[data-theme="dark"] .w-owed.level, html[data-theme="dark"] .w-esc { background: var(--paper); box-shadow: 0 0 0 1px var(--line); }
-@media (max-width: 1100px) { .card.brief { grid-template-columns: minmax(0, 1fr); } .widgets { flex-wrap: wrap; } .card.brief .widgets { justify-self: start; } }
+.card.brief.stk { grid-template-columns: minmax(0, 1fr); } .card.brief.stk .widgets { justify-self: start; flex-wrap: wrap; }
+@media (max-width: 700px) { .card.brief { grid-template-columns: minmax(0, 1fr); } .widgets { flex-wrap: wrap; } .card.brief .widgets { justify-self: start; } }
 .card.brief .widgets { justify-self: end; align-self: start; }
 /* ---- Registry: sorting, quick filters, trends */
 table.sortable th.sk { cursor: pointer; user-select: none; white-space: nowrap; }
@@ -1347,6 +1349,10 @@ html[data-theme="dark"] .aicn.warn { background: #43350f; color: #f3dc9c; } html
 html[data-theme="dark"] .dk.min { background: #4b5366; color: #dfe5f1; border-color: #5d667b; }
 .dk.min:hover { background: var(--accent, #1D3461); color: #fff; border-color: var(--accent, #1D3461); }
 html[data-theme="dark"] .dk.min:hover { color: #152238; background: var(--leaf, #9fc4ff); border-color: var(--leaf, #9fc4ff); }
+.dk:not(.min) .dk-h button.iconbtn[data-fold] { background: #d7dce5 !important; color: #46536b !important; border: 1px solid #c3cad8; border-radius: 9px; transition: background .15s, color .15s, border-color .15s; }
+.dk:not(.min) .dk-h button.iconbtn[data-fold]:hover { background: var(--accent, #1D3461) !important; color: #fff !important; border-color: var(--accent, #1D3461); }
+html[data-theme="dark"] .dk:not(.min) .dk-h button.iconbtn[data-fold] { background: #4b5366 !important; color: #dfe5f1 !important; border-color: #5d667b; }
+html[data-theme="dark"] .dk:not(.min) .dk-h button.iconbtn[data-fold]:hover { background: var(--leaf, #9fc4ff) !important; color: #152238 !important; border-color: var(--leaf, #9fc4ff); }
 .dk.min .dk-body, .dk.min .rz, .dk.min .dk-seg, .dk.min .dk-tx, .dk.min .dk-h .iconbtn:not([data-fold]) { display: none; }
 .dk.min .dk-h { flex: 1 1 auto; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 0; border-bottom: 0; border-radius: inherit; background: transparent; cursor: pointer; }
 .dk-h .iconbtn { color: var(--ink2) !important; }              /* the global .iconbtn colour is for the dark top bar; this header is light */
@@ -1396,15 +1402,9 @@ body.dk-push-l #main, body.dk-push-l #banners { margin-left: var(--dk-push); }
 /* docked open: the page runs close to the panel, a small gap like the one the folded handle leaves */
 body.dk-push-r:not(.dk-folded) #main { padding-right: 8px; }
 body.dk-push-l:not(.dk-folded) #main { padding-left: 8px; }
-body:not(.dk-dragging) #main, body:not(.dk-dragging) #banners { transition: margin .18s ease-out; }
+body:not(.dk-dragging) #main, body:not(.dk-dragging) #banners { transition: margin .34s cubic-bezier(.22, 1, .36, 1), padding .34s cubic-bezier(.22, 1, .36, 1); }
 @media (prefers-reduced-motion: reduce) { #main, #banners { transition: none !important; } }
 body.win-inbox #clock .spd, body.win-inbox #clock .nx { display: none; }
-/* a docked panel narrows the page: the Overview's briefing stacks as it does on a narrow window */
-@media (max-width: 1800px) {
-  body.dk-push-r .card.brief, body.dk-push-l .card.brief { grid-template-columns: minmax(0, 1fr); }
-  body.dk-push-r .widgets, body.dk-push-l .widgets { flex-wrap: wrap; }
-  body.dk-push-r .card.brief .widgets, body.dk-push-l .card.brief .widgets { justify-self: start; }
-}
 /* a tab in its own window is often narrower than the app: drop the parts of the bar that repeat what is on the main screen */
 body.win-page .top .brand { display: none; }
 @media (max-width: 1200px) { body.win-page #clock .nx, body.win-page #help { display: none; } }

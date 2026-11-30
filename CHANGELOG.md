@@ -5,6 +5,8 @@ history for developers.
 
 ## Unreleased
 
+- The Deals list handle uses the same edge-handle design as the Inbox handle (grey, flush with the divider), and the Inbox's fold button in its header is the same grey so it reads as a button.
+- Overview: the six tiles sit at the top right of the briefing while the card is wide, and glide below the text (card height following) when a docked Inbox or a small window narrows it, and back when it widens. Reduced-motion settings skip the glide.
 - A folded Inbox is a slim handle flush with the screen edge (rounded on the side that faces the page, with the bell on it), like the Galaxy edge-panel handle. A docked, open Inbox sits closer to the page and to the screen edge. The Deals list handle is taller and has no arrow.
 - A demo started in a GitHub Codespace (`python -m dure --demo --no-window` with `CODESPACES=true`) creates its
   first account without the setup code, since nobody can open the data folder there and the forwarded port is
