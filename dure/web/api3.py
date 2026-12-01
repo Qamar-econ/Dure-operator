@@ -20,6 +20,12 @@ from . import views
 from ..market import money
 
 
+class WindowIn(BaseModel):
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    prev: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    take: bool = False
+
+
 class External(BaseModel):
     url: str = Field(min_length=10, max_length=2000)
 
@@ -64,6 +70,27 @@ def register(app, ctx: dict) -> None:
     rt, session, audit = ctx["rt"], ctx["session"], ctx["audit"]
     db, m, op = rt.db, rt.market, rt.operator
     write_lock = ctx["write_lock"]
+
+    # ---------------------------------------------------------------- one Dure window at a time
+    from .instance import WINDOWS
+
+    @app.post("/api/client/claim")
+    def client_claim(body: WindowIn, s=Depends(session)):
+        return {"owner": WINDOWS.claim(body.id, body.prev, body.take)}
+
+    @app.post("/api/client/beat")
+    def client_beat(body: WindowIn, s=Depends(session)):
+        return {"owner": WINDOWS.beat(body.id)}
+
+    @app.post("/api/client/release")
+    def client_release(body: WindowIn, s=Depends(session)):
+        WINDOWS.release(body.id)
+        return {"ok": True}
+
+    @app.get("/api/instance")
+    def instance_state():
+        """Whether a Dure page is open right now (no sign-in: a second launch of the program asks before it opens another)."""
+        return {"active": WINDOWS.active()}
 
     # ---------------------------------------------------------------- where the cycle is, and what to show for it
     STEPS = [("offers", "Offers"), ("review", "Plan review"), ("auction", "Auction"), ("decide", "Farmers decide"),

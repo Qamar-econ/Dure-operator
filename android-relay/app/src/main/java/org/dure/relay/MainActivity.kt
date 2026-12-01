@@ -37,7 +37,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val perms = mutableListOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_SMS,
-            Manifest.permission.READ_PHONE_STATE)
+            Manifest.permission.READ_PHONE_STATE, Manifest.permission.CALL_PHONE)
         if (Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
         val missing = perms.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 1)
@@ -83,6 +83,10 @@ class MainActivity : Activity() {
         val photosOk = checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
         status.addView(row(if (photosOk) "Photos (MMS) are passed on" else "Photos are not passed on", if (photosOk) "#4E8B5C" else "#C98A2B",
             if (photosOk) "farmers can send a photo of their beans" else "allow 'SMS' permission for this app"))
+        val callsOk = checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+        status.addView(row(if (callsOk) "Calls from the laptop are on" else "Calls from the laptop need a tap",
+            if (callsOk) "#4E8B5C" else "#C98A2B",
+            if (callsOk) "the phone button in Dure rings people from this phone" else "allow 'Phone' permission; until then the call waits as a notification to tap"))
         ui.postDelayed({ tick() }, 2000)
     }
 

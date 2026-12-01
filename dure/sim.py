@@ -735,6 +735,69 @@ class Simulator:
         if operator:
             self.operator_step()
 
+    # ------------------------------------------------------------------ skipping the hours when nothing can happen
+    NIGHT_FROM, DAWN = 21, (5, 45)          # the calendar shows 06:00-21:00: nothing is planned outside it
+
+    def _due_times(self, now: datetime) -> list[datetime]:
+        """Every moment after `now` at which something is due: a person's planned text, a cycle's step, an auction's or truck's deadline."""
+        db, m, out = self.rt.db, self.m, []
+        for p in self.people:
+            if p.pid not in self.held:
+                out += [x[0] for x in p.plans if x[0] > now]
+        for w in db.q("SELECT * FROM weeks WHERE phase NOT IN ('closed','cancelled','postponed','draft','idle')"):
+            t = m.times(w)
+            out += list(t.values()) + [t["pickup"] + timedelta(days=1, hours=18), t["intake_close"] - timedelta(hours=24)]
+        for a in db.q("SELECT round1_close, round2_close, confirm_close, result FROM auctions WHERE status<>'done'"):
+            out += [parse(a[k]) for k in ("round1_close", "round2_close", "confirm_close") if a[k]]
+            try:
+                vc = (json.loads(a["result"] or "{}").get("_pricing") or {}).get("vote_close")
+                out += [parse(vc)] if vc else []
+            except (ValueError, TypeError):
+                pass
+        out += [parse(j["accept_deadline"]) for j in db.q("SELECT accept_deadline FROM truck_jobs WHERE accept_deadline IS NOT NULL AND status NOT IN ('delivered','failed')")]
+        hours = timedelta(hours=self.m.s.guardrails.change_mind_hours)
+        out += [parse(l["updated_at"]) + hours for l in db.q("SELECT updated_at FROM lots WHERE status IN ('yes','no') AND updated_at IS NOT NULL")]
+        return [t for t in out if t > now]
+
+    def skip_quiet(self, limit: datetime | None = None) -> int:
+        """Jump over a stretch of time in which nothing can happen: the weekend (Dure is closed) and the night outside the calendar
+        (21:00 to 05:45, Monday 04:45 so the buyers' Monday price still comes at 05:00). It stops before anything that is due, and
+        weekend texts from the simulated people arrive on Monday morning, when Dure answers them. Returns the minutes skipped."""
+        now = self.clock.now()
+        wd, hm = now.weekday(), (now.hour, now.minute)
+        if wd >= 5 or (wd == 4 and now.hour >= self.NIGHT_FROM):
+            land = (now + timedelta(days=(7 - wd) % 7 or 7)).replace(hour=4, minute=45)       # Monday dawn
+            if wd == 4:
+                land = (now + timedelta(days=3)).replace(hour=4, minute=45)
+            weekend = True
+        elif now.hour >= self.NIGHT_FROM or hm < self.DAWN:
+            nxt = now + timedelta(days=1) if now.hour >= self.NIGHT_FROM else now
+            land = nxt.replace(hour=self.DAWN[0], minute=self.DAWN[1])
+            if nxt.weekday() == 0:
+                land = land.replace(hour=4, minute=45)
+            weekend, land = False, land
+        else:
+            return 0
+        if limit is not None:
+            land = min(land, limit)
+        if land - now < timedelta(minutes=60):
+            return 0
+        if self.rt.db.val("SELECT COUNT(*) FROM messages WHERE direction='out' AND status IN ('queued','retry')"):
+            return 0                                     # a text is still being sent: let the minutes run
+        if weekend:                                      # what the people would have texted on Saturday or Sunday arrives on Monday morning
+            for p in self.people:
+                p.plans = [((land + timedelta(minutes=75 + p.rng.randint(0, 150)), ch, txt) if when.weekday() >= 5 and when >= now else (when, ch, txt))
+                           for when, ch, txt in p.plans]
+        due = self._due_times(now)
+        if due:
+            land = min(land, min(due))
+        land = land.replace(minute=land.minute - land.minute % 15, second=0, microsecond=0)    # stop on a quarter hour, before the due moment
+        if land - now < timedelta(minutes=60):
+            return 0
+        minutes = int((land - now).total_seconds() // 60)
+        self.clock.advance(minutes)
+        return minutes
+
     def run_until(self, t: datetime, minutes: int = 15, operator: bool = True) -> None:
         while self.clock.now() < t:
             self.step(minutes, operator)

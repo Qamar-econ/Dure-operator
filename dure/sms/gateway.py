@@ -10,6 +10,9 @@ must carry the header X-Dure-Token with the secret set during pairing):
   GET  /health                     -> {"ok": true, "sim": "...", "battery": 87}
   GET  /inbox?after=<id>           -> [{"id": 12, "from": "+260...", "text": "...", "ts": "..."}]
   POST /send {"to": "...", "text": "..."} -> {"id": 5, "status": "sent"|"failed"}
+  POST /call {"to": "..."}         -> {"status": "dialing"|"tap_phone"|"failed"}
+                                      (the phone places the call itself; "tap_phone" = it needs the user to tap a
+                                      notification, because the call permission is not granted yet)
 """
 from __future__ import annotations
 
@@ -41,6 +44,10 @@ class Gateway:
     def receive(self) -> list[Inbound]:
         raise NotImplementedError
 
+    def call(self, channel: str, phone: str) -> str:
+        """Ring `phone` from the channel's phone. "dialing", "tap_phone", "simulated" or "unavailable"."""
+        return "unavailable"
+
     def status(self) -> dict:
         return {}
 
@@ -51,6 +58,7 @@ class SimGateway(Gateway):
     inbox_of: dict = field(default_factory=dict)
     _incoming: list = field(default_factory=list)
     fail_next: int = 0
+    calls: list = field(default_factory=list)
 
     def send(self, channel, phone, text):
         if self.fail_next > 0:
@@ -62,6 +70,10 @@ class SimGateway(Gateway):
     def receive(self):
         out, self._incoming = self._incoming, []
         return out
+
+    def call(self, channel, phone):
+        self.calls.append((channel, phone))
+        return "simulated"
 
     def inject(self, channel, phone, text):
         self._incoming.append(Inbound(channel, phone, text))
@@ -128,6 +140,18 @@ class RelayGateway(Gateway):
         except Exception:
             self.connected[channel] = False
             return False
+
+    def call(self, channel, phone):
+        """The relay phone places the call (the operator talks on the phone). Nothing is dialled by the laptop."""
+        if channel not in self.phones:
+            return "unavailable"
+        try:
+            r = self._call(channel, "/call", {"to": phone})
+        except Exception:
+            self.connected[channel] = False
+            return "unavailable"
+        st = r.get("status")
+        return st if st in ("dialing", "tap_phone") else "unavailable"
 
     def receive(self):
         out = []

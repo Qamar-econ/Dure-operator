@@ -27,9 +27,9 @@ Source: "..\dist\Dure\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Source: "dure.ico"; DestDir: "{app}"; DestName: "Dure-icon.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Dure Market Operator"; Filename: "{app}\Dure.exe"; IconFilename: "{app}\Dure-icon.ico"
-Name: "{group}\Dure demo (simulated market)"; Filename: "{app}\Dure.exe"; Parameters: "--demo"; IconFilename: "{app}\Dure-icon.ico"
-Name: "{autodesktop}\Dure Market Operator"; Filename: "{app}\Dure.exe"; IconFilename: "{app}\Dure-icon.ico"
+Name: "{group}\Dure Market Operator"; Filename: "{app}\Dure.exe"; IconFilename: "{app}\Dure-icon.ico"; AppUserModelID: "Dure.MarketOperator.3"
+Name: "{group}\Dure demo (simulated market)"; Filename: "{app}\Dure.exe"; Parameters: "--demo"; IconFilename: "{app}\Dure-icon.ico"; AppUserModelID: "Dure.MarketOperator.3"
+Name: "{autodesktop}\Dure Market Operator"; Filename: "{app}\Dure.exe"; IconFilename: "{app}\Dure-icon.ico"; AppUserModelID: "Dure.MarketOperator.3"
 
 [Run]
 Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden skipifdoesntexist

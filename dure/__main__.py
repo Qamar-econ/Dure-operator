@@ -46,6 +46,21 @@ def hard_exit(grace: float = 4.0, code: int = 0) -> None:
     threading.Thread(target=kill, daemon=True, name="hard-exit").start()
 
 
+# Windows files taskbar, tray and notification identity under this id, with the icon of the Start-menu shortcut that carries it
+# (packaging/installer.iss). A new id for the new look: notifications no longer show the icon Windows remembered for the old Dure.exe.
+APP_ID = "Dure.MarketOperator.3"
+
+
+def set_app_id() -> None:
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+    except Exception:
+        pass
+
+
 SHOW = [None]          # set while the window exists: brings it back to the front (tray, second launch)
 
 
@@ -208,6 +223,47 @@ def ask_running_to_show(data_dir: Path, port: int) -> bool:
         return False
 
 
+_LOCKS: list = []      # held for the life of the process
+
+
+def take_instance_lock(data_dir: Path) -> bool:
+    """One Dure per data folder, decided by the operating system at the very first moment. The port check alone is too late: Dure
+    binds its port only after it has loaded its database, so two quick launches both saw the port free and both opened a window
+    and a tray icon. A named mutex (Windows) or a file lock (elsewhere) is taken at once and released by the system when the
+    process ends, even if it crashes."""
+    import hashlib
+    data_dir.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        import ctypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateMutexW.restype = ctypes.c_void_p
+        name = "Local\\Dure.Operator." + hashlib.sha256(str(data_dir.resolve()).lower().encode()).hexdigest()[:24]
+        h = k.CreateMutexW(None, False, name)
+        if not h or ctypes.get_last_error() == 183:        # ERROR_ALREADY_EXISTS
+            return False
+        _LOCKS.append(h)
+        return True
+    import fcntl
+    f = open(data_dir / "dure.lock", "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return False
+    _LOCKS.append(f)
+    return True
+
+
+def dure_page_open(port: int) -> bool:
+    """Is a Dure page already open on this port? (a second launch must not put another window next to it)"""
+    import json, urllib.request
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f"http://{HOST}:{port}/api/instance", headers={"Host": f"{HOST}:{port}"}), timeout=2) as r:
+            return bool(json.loads(r.read().decode()).get("active"))
+    except Exception:
+        return False
+
+
 def notify(msg: str) -> None:
     if os.name == "nt" and getattr(sys, "frozen", False):
         import ctypes
@@ -251,6 +307,9 @@ class OfflineGateway:
 
     def receive(self):
         return []
+
+    def call(self, channel, phone):
+        return "unavailable"
 
     def status(self):
         return {"sell": {"connected": False, "kind": "not configured"}, "buy": {"connected": False, "kind": "not configured"}}
@@ -297,6 +356,7 @@ def load_settings(data: Path, profile: str, demo: bool):
 
 
 def main() -> None:
+    set_app_id()
     if len(sys.argv) > 1 and sys.argv[1] == "pair":
         from .pair import main as pair_main
         return pair_main(sys.argv[2:], default_data_dir() / "live")
@@ -323,6 +383,20 @@ def main() -> None:
             out.write_text(traceback.format_exc())
             return 1
 
+    # A second Dure on the same data: wait for the first to finish starting, ask it to come to the front, and leave. After an update
+    # or a mode switch the previous Dure is closing, so wait for it to let go of the lock instead.
+    for i in range(60 if a.wait_port else 1):
+        if take_instance_lock(a.data_dir):
+            break
+        time.sleep(0.5)
+    else:
+        for _ in range(30):                           # the first one may still be starting: its window-show address appears a moment later
+            if ask_running_to_show(a.data_dir, a.port):
+                return
+            time.sleep(0.5)
+        notify("Dure is already running. Find its icon in the taskbar tray (next to the clock) and choose Open Dure.")
+        return
+
     from .config import Settings
     from .security import restrict_file
 
@@ -341,6 +415,9 @@ def main() -> None:
     if not port_free(a.port):
         if ask_running_to_show(a.data_dir, a.port):
             return                        # the running Dure came to the front; nothing else to do
+        if dure_page_open(a.port):
+            notify("Dure is already open. Find its window in the taskbar or the tray icon.")
+            return                        # one Dure window at a time: do not open a second one on top
         code_file = live_dir / "setup-code.txt"
         if code_file.exists():
             url += f"?setup={code_file.read_text(encoding="utf-8").strip()}"
