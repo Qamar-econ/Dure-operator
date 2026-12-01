@@ -263,8 +263,8 @@ def load_settings(data: Path, profile: str, demo: bool):
     cfg = data / "settings.json"
     settings = Settings.load(cfg, profile)
     if getattr(settings, "migrated_from", ""):
-        # Settings from a crop profile Dure no longer ships (the soybean pilot in kwacha). The market's records are
-        # in that crop and currency, so they are kept aside, not mixed with coffee in dollars; accounts carry over.
+        # Settings from a profile Dure does not ship. The market's records are
+        # in another crop or currency, so they are kept aside, not mixed with coffee in dollars; accounts carry over.
         import time as _t
         dbf = data / ("demo.db" if demo else "dure.db")
         if dbf.exists():

@@ -165,7 +165,7 @@ def deal_detail(m, deal_id) -> dict | None:
     for j in jobs:
         d = m.participant(j["driver_id"]) if j["driver_id"] else None
         j["driver"] = d["name"] if d else None
-    insp = db.q(f"SELECT i.*, l.code FROM inspections i JOIN lots l ON l.id=i.lot_id WHERE l.auction_id=? ORDER BY i.id",
+    insp = db.q("SELECT i.*, l.code FROM inspections i JOIN lots l ON l.id=i.lot_id WHERE l.auction_id=? ORDER BY i.id",
                 (au["id"],))
     times = {"round1_close": au["round1_close"], "round2_close": au["round2_close"], "confirm_close": au["confirm_close"],
              "vote_close": (result.get("_pricing") or {}).get("vote_close")}

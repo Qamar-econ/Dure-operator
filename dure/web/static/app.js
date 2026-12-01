@@ -1729,6 +1729,14 @@ function tvDefs() {
     svg("pattern", { id: "tvNext", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(-45)" },
       svg("rect", { width: 6, height: 6, fill: "var(--tv-hover)" }), svg("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: "#7d8aa3", "stroke-width": 1.6 })));
 }
+// text colour that reads on a given fill: dark ink on light fills, white on dark ones
+function inkOn(c) {
+  const h = /^#([0-9a-f]{6})$/i.exec(String(c || ""));
+  if (!h) return "#fff";
+  const v = [0, 2, 4].map(i => parseInt(h[1].slice(i, i + 2), 16) / 255).map(x => x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4));
+  const L = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  return L > 0.3 ? "#121b2e" : "#fff";
+}
 const uFill = (u, m) => u.st === "sold" ? (m.bcol[(u.buyers[0] || [])[0]] || TV.ink) : u.st === "no" ? "url(#tvNo)" : u.st === "carried" ? "url(#tvNext)" : "var(--paper)";
 const LC_RED = "#d93025";
 const uStroke = (u) => ({ sold: "none", unsold: "#c3cbd8", carried: "#7d8aa3", no: TV.red })[u.st];
@@ -1846,7 +1854,7 @@ function tvBuyerRows(m) {
   const mx = Math.max(1, ...m.buyers.map(b => b.kg));
   return el("div", { class: "tv-buyers" }, el("div", { class: "h" }, el("span", {}, "Buyers · highest bid first"), el("span", {}, "Price")),
     m.buyers.length ? m.buyers.map((b, i) => el("button", { type: "button", class: "row", onclick: () => openPerson(b.id), title: "Open their messages" },
-      el("i", { class: "rk", style: `background:${m.bcol[b.name]}` }, i + 1),
+      el("i", { class: "rk", style: `background:${m.bcol[b.name]};color:${inkOn(m.bcol[b.name])}` }, i + 1),
       el("span", { class: "n" }, el("b", {}, b.name), el("small", {}, `${n0(b.kg)} kg`)),
       el("b", { class: "p" }, money(b.val / b.kg), el("small", {}, "/kg")),
       el("i", { class: "bar" }, el("u", { style: `width:${b.kg / mx * 100}%;background:${m.bcol[b.name]}` })))) : el("p", { class: "muted small" }, "No buyer took this coffee."));

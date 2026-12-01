@@ -370,7 +370,7 @@ class Talk:
                 con.append(f"this week's estimate is below your recent average of {money(avg)}")
         rd = self.rain_days()
         if rd:
-            pro.append(f"rain is coming, and wet beans can lose a grade")
+            pro.append("rain is coming, and wet beans can lose a grade")
         else:
             con.append("the weather is dry, so well-dried beans keep fine")
         ask = self._my_ask(p)
@@ -406,7 +406,7 @@ class Talk:
             if top:
                 extra = f" Over past auctions {top['name']} paid the highest average ({money(top['ap'])}/kg), but each auction is new."
         elif any(w in low for w in ("few", "only", "less")):
-            extra = (f" Fewer buyers usually means less competition in the auction." if len(b) < 3 else
+            extra = (" Fewer buyers usually means less competition in the auction." if len(b) < 3 else
                      " That's a normal number for this market.")
         return f"{len(b)} buyer{'s' if len(b) != 1 else ''} asked for coffee this week: {names}.{extra} The auction decides who buys."
 

@@ -1551,7 +1551,7 @@ html.has-drawer { overflow: hidden; scrollbar-gutter: stable; }
 /* ---- dark mode: pieces whose light-mode colours (white text on a light accent, hard-coded light fills) did not read on the dark
    theme. Found by checking the contrast of every text on every page in both themes. */
 .gdot.gB { color: #2a1d05; }
-.tv .rk { text-shadow: 0 1px 1px rgba(0, 0, 0, .35); }
+.tv .rk { text-shadow: none; }
 html[data-theme="dark"] .tv-switch button.on { color: #152238; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
 html[data-theme="dark"] .tv-switch .on .s { color: #2f4468; }
 html[data-theme="dark"] .tv-switch .on i { background: rgba(21, 34, 56, .25); }
@@ -1562,3 +1562,9 @@ html[data-theme="dark"] .tvk.fresh { background: var(--tv-fresh); color: var(--l
 html[data-theme="dark"] .repc .down, html[data-theme="dark"] b.down, html[data-theme="dark"] span.down { color: var(--cherry); }
 html[data-theme="dark"] .repc .up, html[data-theme="dark"] b.up, html[data-theme="dark"] span.up { color: var(--green); }
 html[data-theme="dark"] .repmini.pur { color: #b9a5f0; } html[data-theme="dark"] .repmini.pur b { background: #9b82e6; }
+
+/* dark mode, second contrast pass: labels and badges that kept their light-mode colours */
+html[data-theme="dark"] .stack.decide > .lbl { color: var(--ink); }
+html[data-theme="dark"] .count, html[data-theme="dark"] .nav .count, html[data-theme="dark"] .top #inboxbtn .k { color: #1b0f0a; }
+html[data-theme="dark"] .small.up { color: var(--green); }
+html[data-theme="dark"] .small.down { color: var(--cherry); }

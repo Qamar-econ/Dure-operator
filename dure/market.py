@@ -144,10 +144,10 @@ class Market:
         self.db.x("UPDATE participants SET subscription_until=? WHERE id=?", (iso(until), pid))
         return iso(until)
 
-    def issue_pin(self, pid: int) -> str:
+    def issue_pin(self, pid: int, iterations: int | None = None) -> str:
         """Create a new PIN for a buyer, driver or inspector. Shown once to the operator; only a hash is kept."""
         pin = new_pin(6)
-        self.db.x("UPDATE participants SET pin_hash=?, pin_failures=0, locked_until=NULL WHERE id=?", (hash_secret(pin), pid))
+        self.db.x("UPDATE participants SET pin_hash=?, pin_failures=0, locked_until=NULL WHERE id=?", (hash_secret(pin, iterations) if iterations else hash_secret(pin), pid))
         return pin
 
     def check_pin(self, p: dict, pin: str | None) -> str:

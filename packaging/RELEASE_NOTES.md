@@ -1,13 +1,15 @@
 Dure Market Operator for Windows, with its AI built in (offline). SMS in and out are English only for now.
 
-**What's new in v3.2.2**
+**What's new in v3.2.1**
 - **The simulation no longer has empty weeks.** A settings file saved by an older version could keep an old 5,000 kg minimum auction size, so a small coffee week was postponed and its coffee piled up in the next one (a pool that started with thousands of kg carried over). The market rules now always come from the crop profile; your phones, security, AI and network choices are kept. If you had changed the market limits yourself in Settings, set them again once.
-- **Dollars and coffee everywhere.** Prices that still showed "K" and an auction called "soybean" came from the same old file. They now read in US dollars and coffee.
+- **Dollars and coffee everywhere.** Prices that still showed "K" and an auction of another crop came from an old settings file. They now read in US dollars and coffee.
 - **Restart the simulation.** Settings, General, Simulation: "Reset and run the simulation again" clears the practice market and plays five new weeks. You stay signed in; the live market is not touched.
 - **Bidding view.** While buyers bid, the turn grid (Overview) and the turn rings (Deals) fill in as bids arrive, as if bidding closed now. The separate bid chart is gone; the Bid board stays.
 - **Alerts keep their place.** The Alerts panel no longer jumps back to the top when it updates, and keeps the height you gave it. The Alerts and Messages tabs of the Inbox are icons.
 - **Dark mode.** The calendar's events are readable again, and low-contrast text elsewhere was fixed.
 - **Preparing the simulation** no longer shows a time estimate (it was not accurate).
+- **Realistic volumes in the simulation.** 100 smallholder farms with harvest-season supply (offers of about 25 to 100 kg, about one tonne a week at the peak) and exporters, traders, roasters and cafés asking for 50 to 340 kg each, a little more than the farms offer. The minimum auction is now 600 kg.
+- **Faster simulation start.** Preparing the practice market takes about half as long.
 - **Desktop icon.** The installer makes Windows redraw icons, so the new Dure icon replaces the old red one on the desktop shortcut.
 
 **What was new in v3.2.1**

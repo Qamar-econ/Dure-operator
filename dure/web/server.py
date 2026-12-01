@@ -547,7 +547,7 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
             try:
                 p = NewParticipant(role="farmer", name=r[0], phone=(r[1] if len(r) > 1 else "").replace(" ", ""),
                                    pickup_point=(r[2] if len(r) > 2 and r[2] else None))
-            except (ValidationError, IndexError) as e:
+            except (ValidationError, IndexError):
                 skipped.append({"row": i, "why": "name, phone or village is not valid"})
                 continue
             if db.one("SELECT id FROM participants WHERE phone=?", (p.phone,)):

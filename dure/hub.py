@@ -20,7 +20,7 @@ from .clock import parse
 from .security import token_hash
 
 SIM_WEEKS = 5
-SIM_FARMERS = 60
+SIM_FARMERS = 100
 
 
 class Hub:

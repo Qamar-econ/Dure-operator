@@ -17,10 +17,12 @@ E164_RE = re.compile(r"^\+?[0-9]{6,15}$")
 
 
 # ------------------------------------------------------------------ secrets and hashing
-def hash_secret(secret: str) -> str:
+def hash_secret(secret: str, iterations: int = PBKDF2_ITERATIONS) -> str:
+    """Salted PBKDF2 hash; the iteration count is stored with it, so verify_secret works for any count.
+    Only the simulation passes a smaller count (its players are made-up and a practice market has no secrets)."""
     salt = os.urandom(16)
-    dk = hashlib.pbkdf2_hmac("sha256", secret.encode(), salt, PBKDF2_ITERATIONS)
-    return "pbkdf2${}${}${}".format(PBKDF2_ITERATIONS, base64.b64encode(salt).decode(), base64.b64encode(dk).decode())
+    dk = hashlib.pbkdf2_hmac("sha256", secret.encode(), salt, iterations)
+    return "pbkdf2${}${}${}".format(iterations, base64.b64encode(salt).decode(), base64.b64encode(dk).decode())
 
 
 def verify_secret(secret: str, stored: str | None) -> bool:

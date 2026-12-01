@@ -9,7 +9,7 @@ const POP = {};                                                       // pop-out
 (function () {
   let first = true;
   try { const o = JSON.parse(localStorage.getItem(DK_KEY) || "null"); if (o) { first = false; Object.assign(DK, o); } } catch (e) { }
-  if (DK.v !== 2) { DK.v = 2; DK.snap = "right"; }                    // 3.2.2: the panel starts docked to the right edge (earlier versions floated it)
+  if (DK.v !== 2) { DK.v = 2; DK.snap = "right"; }                    // 3.2.1: the panel starts docked to the right edge (earlier versions floated it)
   if (first && innerWidth < 900) DK.min = true;                       // a small screen starts with the panel folded to its side strip
   DK.el = DK.body = null; DK.busy = false; DK.drag = false; DK.pop = null; DK.seen = 0;
 })();

@@ -8,7 +8,7 @@ def _stale(tmp_path, **over):
     s = Settings.for_profile("coffee-tl")
     j = json.loads(s.to_json())
     j.pop("rev")
-    j["currency"], j["crop"] = "K", "soybean"
+    j["currency"], j["crop"] = "K", "maize"
     j["guardrails"]["min_auction_kg"] = 5000.0
     j["phones"] = {"sell": {"serial": "abc", "port": 18765, "token": "t"}}
     j.update(over)
@@ -20,7 +20,7 @@ def _stale(tmp_path, **over):
 def test_old_file_gets_current_rules_and_keeps_phones(tmp_path):
     s = Settings.load(_stale(tmp_path))
     assert s.currency == "$" and s.crop == "coffee"
-    assert s.guardrails.min_auction_kg == 1500.0
+    assert s.guardrails.min_auction_kg == 600.0
     assert s.phones["sell"]["serial"] == "abc"
     assert s.rules_reset and s.rev == SETTINGS_REV
 

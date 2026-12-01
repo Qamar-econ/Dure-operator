@@ -49,6 +49,5 @@ re-test of the sealed sample.
 ## Later
 
 - Other crops. Dure runs coffee in US dollars only; a crop is added as a profile in `dure/config.py`
-  (`PROFILES`) and in `dure/planning.py` (`CROPS`). The earlier Zambian soybean pilot is kept only as a
-  git history (removed in 3.2.1).
+  (`PROFILES`) and in `dure/planning.py` (`CROPS`). 
 - An operator brain with more authority, one action type at a time, after shadow-mode scoring.
