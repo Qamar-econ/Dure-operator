@@ -41,7 +41,7 @@ class Hub:
         self.want = start_mode if start_mode in ("live", "sim") else "live"
         self.mode = "live"
         self.mode_file = mode_file
-        self.progress = {"state": "idle", "pct": 0.0, "eta_s": None, "weeks": SIM_WEEKS, "sim_now": None, "error": None}
+        self.progress = {"state": "idle", "pct": 0.0, "weeks": SIM_WEEKS, "sim_now": None, "error": None}
         live_app.state.hub = self
 
     # ------------------------------------------------------------------ the simulation, prepared in the background
@@ -53,7 +53,6 @@ class Hub:
         def report(frac: float, sim_now: datetime) -> None:
             el = time.time() - self.progress["started"]
             self.progress.update(pct=round(min(0.999, frac) * 100, 1), sim_now=sim_now.isoformat(timespec="minutes"),
-                                 eta_s=round(el / frac * (1 - frac)) if frac > 0.02 else None,
                                  week=min(SIM_WEEKS, int(frac * SIM_WEEKS) + 1))
 
         def run():
@@ -67,7 +66,8 @@ class Hub:
                 app.state.hub = self
                 self.sim, self.rts["sim"], self.apps["sim"] = sim, sim.rt, app
                 self.sync_users()
-                self.progress.update(state="ready", pct=100.0, eta_s=0,
+                self._restore_session(sim.rt)
+                self.progress.update(state="ready", pct=100.0,
                                      took_s=round(time.time() - self.progress["started"]))
             except Exception as e:                                       # shown on the progress screen
                 import traceback
@@ -75,6 +75,39 @@ class Hub:
                 self.rts["live"].market.alert(f"The simulation could not be prepared: {e!r}", "critical")
                 traceback.print_exc()
         threading.Thread(target=run, daemon=True, name="sim-warmup").start()
+
+    def reset_sim(self, token: str | None, csrf: str | None) -> dict:
+        """Throw the simulation away and prepare a new one from the real date and time. The operator who asked stays
+        signed in: the session moves to the new simulation once it is ready."""
+        import hmac
+        if self.progress["state"] == "warming":
+            return {"error": "The simulation is already being prepared."}
+        rt = self.rts.get("sim")
+        if rt is None or not token:
+            return {"error": "Sign in to the simulation first."}
+        s = rt.db.one("SELECT s.csrf, s.expires_at, u.username FROM sessions s JOIN users u ON u.id=s.user_id "
+                      "WHERE s.token_hash=?", (token_hash(token),))
+        if not s or not csrf or not hmac.compare_digest(csrf, s["csrf"]):
+            return {"error": "bad CSRF token"}
+        self._keep = (token_hash(token), s["csrf"], s["expires_at"], s["username"])
+        self.apps["sim"], self.rts["sim"], self.sim = None, None, None      # requests now meet the preparation screen
+        try:
+            rt.db.close()
+        except Exception:
+            pass
+        self.progress.update(state="idle", pct=0.0, sim_now=None, error=None)
+        self.warm()
+        return {"mode": self.mode, "preparing": self.progress}
+
+    def _restore_session(self, rt) -> None:
+        keep, self._keep = getattr(self, "_keep", None), None
+        if not keep:
+            return
+        th, csrf, expires, username = keep
+        u = rt.db.one("SELECT id FROM users WHERE username=?", (username,))
+        if u:
+            rt.db.x("DELETE FROM sessions WHERE token_hash=?", (th,))
+            rt.db.x("INSERT INTO sessions(token_hash,user_id,csrf,expires_at) VALUES(?,?,?,?)", (th, u["id"], csrf, expires))
 
     # ------------------------------------------------------------------ accounts and sign-in across the two
     def sync_users(self, src: str = "live") -> None:
@@ -170,15 +203,17 @@ class Hub:
                 try:
                     req = json.loads(body or b"{}")
                     want, after = req.get("mode"), bool(req.get("after_signin"))
+                    reset = bool(req.get("reset_sim"))
                 except (ValueError, AttributeError):
-                    want, after = None, False
+                    want, after, reset = None, False, False
                 want = {"demo": "sim", "simulation": "sim"}.get(want, want)
                 tok = None
                 for part in headers.get("cookie", "").split(";"):
                     k, _, v = part.strip().partition("=")
                     if k == "dure_session" and len(v) <= 100:
                         tok = v
-                res = self.switch(want, tok, headers.get("x-csrf"), after)
+                res = self.reset_sim(tok, headers.get("x-csrf")) if reset and self.mode == "sim" \
+                    else self.switch(want, tok, headers.get("x-csrf"), after)
                 return await self._json(send, res, 400 if "error" in res else 200)
         app = self.apps.get(self.mode)
         if app is None:                                  # simulation still being prepared

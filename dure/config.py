@@ -134,6 +134,12 @@ class Network:
 # Crop profiles: what the market trades, where, in which money and language, and how the intake
 # check grades it. A new market starts from one profile; every value can then be edited.
 DEFAULT_PROFILE = "coffee-tl"
+# Version of the market rules the profiles define (grades, guardrails, schedule, money). A settings file saved under an
+# older version is not allowed to override them: its old limits (a 5,000 kg minimum auction from the soybean pilot, say)
+# made weeks of a small coffee market fall through. Phones, security, AI and network choices are always kept.
+SETTINGS_REV = 4
+PROFILE_OWNED = ("guardrails", "grades", "schedule", "measures", "currency", "currency_name", "example_offer", "bag_kg",
+                 "timezone", "timezone_label", "languages", "market_name", "crop")
 PROFILES = {
     # Timor-Leste parchment coffee (the hackathon build): Tetum and English SMS, photo grading,
     # fine-tuned SMS reader. Grades follow the SCA green coffee defect count per 350 g sample.
@@ -157,6 +163,7 @@ PROFILES = {
 @dataclass
 class Settings:
     profile: str = "coffee-tl"
+    rev: int = SETTINGS_REV
     market_name: str = "Dure"
     crop: str = "coffee"
     currency: str = "$"                     # US dollars (Timor-Leste's currency)
@@ -216,11 +223,17 @@ class Settings:
         """Settings from path; a new market (no file yet) starts from `profile`."""
         s = cls.for_profile(profile if profile in PROFILES else DEFAULT_PROFILE)
         s.migrated_from = ""
+        s.rules_reset = False
         if path.exists():
             raw = json.loads(path.read_text(encoding="utf-8"))
             if raw.get("profile") in PROFILES:
                 s = cls.for_profile(raw["profile"])
-                s.migrated_from = ""
+                s.migrated_from, s.rules_reset = "", False
+                if int(raw.get("rev") or 0) < SETTINGS_REV:
+                    for k in PROFILE_OWNED:          # an older file: the profile's current rules, not the saved ones
+                        raw.pop(k, None)
+                    s.rules_reset = True
+                raw.pop("rev", None)
             else:
                 # a profile Dure no longer ships (the soybean/kwacha pilot): start from coffee in US dollars and keep
                 # only what is not about the crop (phone pairing, security, AI choice, network switch)
@@ -240,6 +253,13 @@ class Settings:
             for k, v in raw.items():
                 if hasattr(s, k):
                     setattr(s, k, v)
+            # money is defined by the profile, not by a saved file: an older settings.json could still carry the
+            # kwacha of the soybean pilot (K) and show it on a coffee market that trades in US dollars
+            prof = PROFILES.get(s.profile)
+            if prof:
+                s.currency, s.currency_name = prof["currency"], prof["currency_name"]
+                if s.currency not in str(s.example_offer):
+                    s.example_offer = prof["example_offer"]
         return s
 
     def save(self, path: Path) -> None:

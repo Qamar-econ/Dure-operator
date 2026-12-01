@@ -3,7 +3,19 @@
 Release pages carry the operator-facing notes (`packaging/RELEASE_NOTES.md`). This file keeps the
 history for developers.
 
-## Unreleased
+## v3.2.2 (2026-12-01)
+
+- Settings: a settings file now carries a version (`rev`). A file saved by an older version no longer overrides the market rules of its profile (guardrails, grades, schedule, measures, currency, crop, timezone): they are taken from the profile once, and the file is saved with the new version. Phones, security, AI, network, billing and truck choices are kept. The old 5,000 kg `min_auction_kg` of the soybean pilot, kept in such a file, postponed every other small coffee week in the simulation (weeks 44, 46 and 48 empty, then a huge carry-over into the next pool). The currency also follows the profile (a file with `K` showed kwacha prices and "soybean" auctions).
+- The simulation can be reset from Settings, General (`POST /api/mode` with `reset_sim`): the hub drops the practice market, prepares a new one from the real date and time, and moves the operator's session into it. The Inbox panel is hidden while it is prepared.
+- The preparation screen no longer shows a time estimate (`eta_s` is gone from `/api/hub`).
+- Auction bidding: the sealed-bid staircase chart is removed. While bidding is open the deal detail carries `provisional` (what the sealed bids would buy if bidding closed now, from `allocate`; nothing is saved) and the turn grid (Overview) and turn rings (Deals) draw from it, the sold shares being the front of the turn line up to what the buyers would take (+10%). The Bid board stays.
+- Alerts: `patchRailKids` updates the Alerts card in place (`patchCard`, only the children that changed) instead of replacing the card, so its scroll position, the height set with the split handle and the open state of "notices" survive a refresh. The feed list keeps its scroll when it has to be replaced.
+- Dark mode: the calendar's events are buttons, and `html[data-theme=dark] button` (a dark fill) outranked the kind colours, so events were dark on dark. They have dark-mode kind colours now. A contrast check of every text on every page in both themes found and fixed the selected product tile, today's date, grade B badges, red and purple numbers, the fresh-farmer badge and the Data page's selected cycle (`--card` was undefined).
+- Inbox: the Alerts and Messages tabs are icons (Both stays text).
+- Installer: shortcuts point at their own icon file (`Dure-icon.ico`), `ChangesAssociations=yes` and `ie4uinit -show` make Windows redraw icons, so an older cached icon (the red one) does not stay on the desktop shortcut.
+- attach-pack: the pack zip is built with fixed timestamps, so its SHA-256 is the same on every run, and a `.sha256` file is attached with it.
+
+## Unreleased (folded into v3.2.2)
 
 - The Small AI pack is renamed `dure-small-ai-v5.2026.12` (same model, `dure-reader-v51-3b-q4_k_m.gguf`, SHA-256 `dc4f4446…537c`; it is "Dure Small AI v5, rev 1" in the documents). The pack file has a new SHA-256, given in the release notes. The old manifest `dure-small-ai-2026.11.3` is removed.
 - README redone: header with the Dure icon, badges, and the worked auction, turn order and reputation figures from the project proposal (450 kg pool, Pool price $3.35).

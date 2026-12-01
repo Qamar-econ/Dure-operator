@@ -66,12 +66,19 @@ jobs:
                       h.update(c)
               assert h.hexdigest() == f["sha256"], f"{f['file']}: fingerprint does not match the manifest"
           out = tmp / f"{name}.durepack"
+          # fixed timestamps and permissions: the same inputs give the same file, so its SHA-256 never changes between runs
+          def info(n):
+              i = zipfile.ZipInfo(n, date_time=(2026, 1, 1, 0, 0, 0))
+              i.compress_type, i.external_attr = zipfile.ZIP_STORED, 0o644 << 16
+              return i
           with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
-              z.writestr("manifest.json", man)
+              z.writestr(info("manifest.json"), man)
               for f in m["models"]:
-                  z.write(tmp / "m" / f["file"], f["file"])
+                  with open(tmp / "m" / f["file"], "rb") as src, z.open(info(f["file"]), "w", force_zip64=True) as dst:
+                      while c := src.read(1 << 20):
+                          dst.write(c)
           packs.read_manifest(out)          # the same check Dure runs when a pack is chosen
           print("pack ok:", out, out.stat().st_size)
           PY
-          sha256sum "$RUNNER_TEMP/$PACK.durepack"
-          gh release upload "$TAG" "$RUNNER_TEMP/$PACK.durepack" -R "$GITHUB_REPOSITORY" --clobber
+          (cd "$RUNNER_TEMP" && sha256sum "$PACK.durepack" | tee "$PACK.durepack.sha256")
+          gh release upload "$TAG" "$RUNNER_TEMP/$PACK.durepack" "$RUNNER_TEMP/$PACK.durepack.sha256" -R "$GITHUB_REPOSITORY" --clobber

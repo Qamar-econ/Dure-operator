@@ -290,8 +290,8 @@ def load_settings(data: Path, profile: str, demo: bool):
             settings.phones, settings.testphone = keep["phones"], keep["testphone"]
             settings.network.enabled = keep["network"].enabled
             settings.save(cfg)
-    if not cfg.exists():
-        settings.save(cfg)
+    if not cfg.exists() or getattr(settings, "rules_reset", False):
+        settings.save(cfg)               # also writes the settings version, so the market rules are reset only once
     restrict_file(cfg)
     return settings
 

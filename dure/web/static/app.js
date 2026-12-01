@@ -384,7 +384,7 @@ function patchRailKids(oR, nR) {
     if (o.classList.contains("feed") && n.classList.contains("feed")) {
       const ol = o.querySelector(".feed-list"), nl = n.querySelector(".feed-list");
       const rows = [...nl.children];
-      if (!ol || !rows.length || !rows.every(r => r.dataset.id) || ![...ol.children].every(r => r.dataset && r.dataset.id)) { if (ol) ol.replaceWith(nl); return; }
+      if (!ol || !rows.length || !rows.every(r => r.dataset.id) || ![...ol.children].every(r => r.dataset && r.dataset.id)) { if (ol) { const keep = ol.scrollTop; ol.replaceWith(nl); nl.scrollTop = keep; } return; }
       const have = new Set([...ol.children].map(r => r.dataset.id)), want = new Set(rows.map(r => r.dataset.id));
       const before = ol.scrollHeight, top = ol.scrollTop;
       [...ol.children].forEach(r => { if (!want.has(r.dataset.id)) r.remove(); });
@@ -393,9 +393,22 @@ function patchRailKids(oR, nR) {
       if (top > 4) ol.scrollTop = top + (ol.scrollHeight - before);     // keep what the reader is looking at where it is
       ol.dataset.top = nl.dataset.top;
     } else if (!same(o, n)) {
-      const st = o.scrollTop; o.replaceWith(n); n.scrollTop = st;
+      patchCard(o, n);
     }
   });
+}
+// Update a card (Alerts) inside the element that is already on the page, never by swapping the card itself. A swapped card
+// is a new box: it loses its scroll position (it jumped back to the top whenever an alert or a "3 min ago" changed), the
+// height the reader dragged it to, and the open or closed state of "notices". Only the children that changed are replaced.
+function patchCard(o, n) {
+  const st = o.scrollTop, ser = new XMLSerializer(), key = (x) => ser.serializeToString(x);
+  const open = [...o.querySelectorAll("details")].map(d => d.open);
+  const oc = [...o.children], nc = [...n.children];
+  if (o.className !== n.className) o.className = n.className;
+  if (oc.length !== nc.length) o.replaceChildren(...nc);
+  else oc.forEach((x, i) => { if (key(x) !== key(nc[i])) x.replaceWith(nc[i]); });
+  o.querySelectorAll("details").forEach((d, i) => { if (open[i] !== undefined) d.open = open[i]; });
+  if (st && o.scrollTop !== st) o.scrollTop = st;
 }
 function patchOverview(nOv) {
   const main = $("main"), oOv = main.querySelector(".ov");
@@ -1597,6 +1610,18 @@ const BOOK_ORDER = ["grade-A", "grade-B", "grade-C", "blended"];
 const BOOK_TITLE = (b) => b === "blended" ? "Mixed lot" : "Grade " + b.slice(-1);
 const initials = (n) => (n || "?").split(/\s+/).slice(0, 2).map(x => x[0]).join("").toUpperCase();
 
+// While buyers are still bidding the deal has no result yet. The server sends what the sealed bids would buy if bidding
+// closed now (d.provisional); the same line is drawn from it, with the sold shares taken from the front of the line.
+function provisionalDeal(d) {
+  if (!d || !d.provisional) return d;
+  const allocations = [...d.allocations], books = { ...d.books };
+  for (const [b, rows] of Object.entries(d.provisional)) {
+    const kgs = rows.reduce((s, r) => s + r.kg, 0), val = rows.reduce((s, r) => s + r.kg * r.price, 0);
+    for (const r of rows) allocations.push({ book: b, buyer: r.buyer, buyer_id: r.buyer_id, kg: r.kg, price: r.price, dropped: 0 });
+    books[b] = { ...books[b], clearing: kgs ? val / kgs : null, line: null };
+  }
+  return { ...d, allocations, books, preview: true };
+}
 function turnModel(d, book) {
   const b = d.books[book] || {}, price = b.clearing || 0, lots = d.lots.filter(l => l.book === book);
   const farm = new Map();
@@ -1625,6 +1650,11 @@ function turnModel(d, book) {
     for (const f of elig) { const n = Math.max(1, Math.round(f.kg / unit)); for (let k = 0; k < n; k++) line.push([f.id, k + 1 - (f.carryIn ? 1 : 0), f.kg / n]); }
     const kf = Object.fromEntries(fs.map(f => [f.id, f.key]));
     line.sort((p, q) => p[1] - q[1] || cmpKey(kf[p[0]], kf[q[0]]));
+  }
+  if (d.preview) {                  // not decided yet: the shares at the front of the line, up to what buyers would take (+10%), count as sold
+    for (const f of fs) { f.sold = 0; f.no = 0; f.carried = 0; }
+    let cum = 0;
+    for (const [fid, , skg] of line) { if (farm.has(fid) && cum + skg <= sold * 1.1 + 1e-6) { farm.get(fid).sold += skg; cum += skg; } }
   }
   // farmers whose minimum the price did not meet stand outside the line, one share each, so they still show
   const inLine = new Set(line.map(x => x[0]));
@@ -1840,6 +1870,7 @@ function tvModels(d) {
 // the chosen product and zoom survive the page's automatic refresh (every few seconds while the market runs)
 const TV_STATE = {};
 function dealTurns(d) {
+  d = provisionalDeal(d);
   const ms = tvModels(d);
   if (!ms.length) return el("p", { class: "muted" }, "Lots appear when offers close.");
   const box = el("div", { class: "tv" });
@@ -1871,6 +1902,7 @@ function dealTurns(d) {
 }
 // Overview: the turn grid of the latest auction, one product at a time; buyers along the bottom
 function overviewTurns(d) {
+  d = provisionalDeal(d);
   const ms = tvModels(d);
   if (!ms.length) return null;
   const box = el("div", { class: "tv" });
@@ -2388,6 +2420,7 @@ async function PAGES_settings(args) {
     sec("Phones", ST.mode === "sim" ? "" : "The two SMS phones of the market.", await setPhones()),
     sec("Accounts and appearance", "", await setAccounts()),
     sec("Backup and records", "", await setBackup()),
+    ST.mode === "sim" ? sec("Simulation", "", setSimReset()) : null,
   ];
   else {
     const pane = { prices: () => setPrices(), ai: () => setAI(), network: () => setNetwork(), audit: () => setAudit() }[sub];
@@ -2518,6 +2551,18 @@ async function setAccounts() {
     panel("Change my password", "other sessions are signed out", el("form", { class: "form", onsubmit: async (e) => { e.preventDefault();
       await act(() => api("/api/password", { current: cur.value, new: nw.value }), "Password changed"); cur.value = ""; nw.value = ""; } },
       el("label", {}, "Current password", cur), el("label", {}, "New password (12+)", nw), el("button", { class: "primary", type: "submit" }, "Change"))));
+}
+function setSimReset() {
+  const go_ = async () => {
+    if (!confirm("Reset the simulation? Everything in it (offers, auctions, messages, the five past weeks) is thrown away and a new simulation is prepared from today's date and time. It takes a few minutes. The live market is not touched.")) return;
+    try {
+      const r = await api("/api/mode", { reset_sim: true });
+      if (r && r.preparing) simWait(() => { location.hash = "#/overview"; location.reload(); });
+    } catch (e) { toast(e.message, true); }
+  };
+  return panel("Restart the simulation", "practice market only",
+    el("p", { class: "small muted" }, "Clears the practice market and plays five new past weeks, so you can start again from a clean state. You stay signed in. The live market and its records are not touched."),
+    el("button", { class: "ghost", style: "border-color:var(--cherry);color:var(--cherry)", onclick: go_ }, "Reset and run the simulation again"));
 }
 async function setBackup() {
   const pass = el("input", { type: "password", minlength: 12, maxlength: 256, required: true });
