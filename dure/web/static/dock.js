@@ -4,12 +4,14 @@
 const WINKIND = new URLSearchParams(location.search).get("win");      // null | "page" | "inbox": this window was popped out
 const DK_KEY = "dure-dock";
 const DK_MINW = 360, DK_STRIP = 18, DK_HANDLE_H = 120, DK_EDGE = 6;      // folded: a slim handle flush with the screen edge, like the Galaxy edge-panel handle; docked open: DK_EDGE from the edge and DK_EDGE from the page                                                  // width of the folded panel: a slim rail flush with the edge it is docked to
-const DK = { open: true, min: false, split: null, view: "both", snap: "right", v: 2, x: null, y: null, w: 400, h: 600, el: null, body: null, last: 0, busy: false, pop: null, drag: false, seen: 0 };
+const DK = { open: false, min: false, split: null, view: "both", snap: "right", v: 3, x: null, y: null, w: 400, h: 600, el: null, body: null, last: 0, busy: false, pop: null, drag: false, seen: 0 };
 const POP = {};                                                       // pop-out windows opened from here, by name
 (function () {
   let first = true;
   try { const o = JSON.parse(localStorage.getItem(DK_KEY) || "null"); if (o) { first = false; Object.assign(DK, o); } } catch (e) { }
-  if (DK.v !== 2) { DK.v = 2; DK.snap = "right"; }                    // 3.2.1: the panel starts docked to the right edge (earlier versions floated it)
+  // Alerts and Live messages are part of the Overview by default; the side panel is opt-in (the button on their card) and is
+  // closed again for everyone who still carries 3.2.1's "open at the right edge" setting.
+  if (DK.v !== 3) { DK.v = 3; DK.open = false; DK.snap = "right"; DK.min = false; }
   if (first && innerWidth < 900) DK.min = true;                       // a small screen starts with the panel folded to its side strip
   DK.el = DK.body = null; DK.busy = false; DK.drag = false; DK.pop = null; DK.seen = 0;
 })();
@@ -170,13 +172,13 @@ function dkPlace() {
 }
 function dkBuild() {
   const seg = (v, label, icon) => el("button", { "data-v": v, role: "tab", class: icon ? "ic" : null, title: icon ? label : null, "aria-label": label, onclick: () => dkView(v) }, icon ? dkIcon(icon) : label);
-  const head = el("div", { class: "dk-h", title: "Drag to move. Drag past the edge of the window to open it in its own window.", oncontextmenu: (e) => { e.preventDefault(); ctxMenu(e, [["Open in its own window", () => popInbox()], [DK.min ? "Open" : "Fold to the side", () => dkFold()], ["Close", () => dkClose()]]); } },
+  const head = el("div", { class: "dk-h", title: "Drag to move. Drag past the edge of the window to open it in its own window.", oncontextmenu: (e) => { e.preventDefault(); ctxMenu(e, [["Open in its own window", () => popInbox()], [DK.min ? "Open" : "Fold to the side", () => dkFold()], ["Close", () => dkShut()]]); } },
     el("span", { class: "dk-t" }, el("span", { class: "dk-tx" }, "Inbox"), el("span", { class: "count", id: "dk-n", hidden: true })),
     el("div", { class: "dk-seg", role: "tablist", "aria-label": "What to show" }, seg("both", "Both"), seg("alerts", "Alerts", "warn"), seg("feed", "Live messages", "chat")),
     el("button", { class: "ghost iconbtn", "data-fold": "1", onclick: (e) => { e.stopPropagation(); dkFold(); } }),   // its icon is replaced while the event bubbles, so stop it here
     el("button", { class: "ghost iconbtn", "data-snap": "1", onclick: () => { DK.snap = DK.snap ? null : "right"; dkSave(); dkPlace(); } }),
     el("button", { class: "ghost iconbtn", title: "Open in its own window, for a second monitor", "aria-label": "Open in its own window", onclick: (e) => popInbox(e.screenX - 160, e.screenY + 40) }, dkIcon("out")),
-    el("button", { class: "ghost iconbtn", title: "Close (I)", "aria-label": "Close the inbox panel", onclick: () => dkClose() }, dkIcon("close")));
+    el("button", { class: "ghost iconbtn", title: "Close (I)", "aria-label": "Close the inbox panel", onclick: () => dkShut() }, dkIcon("close")));
   const body = el("div", { class: "dk-body", "data-view": DK.view });
   const split = el("div", { class: "dk-split", role: "separator", "aria-orientation": "horizontal", tabindex: "0", hidden: true,
     title: "Drag to give Alerts or Live messages more room. Double-click to reset.", "aria-label": "Height of Alerts and Live messages" });
@@ -198,9 +200,10 @@ function dkView(v, quiet) {
   dkSplitApply();
   if (!quiet) dkSave();
 }
-function dkOpen() {
+function dkOpen(handle) {
   if (WINKIND) return;
   if (DK.pop && !DK.pop.closed) { DK.pop.focus(); return; }
+  DK.min = handle === "handle";                       // opened by hand: the whole panel; opened by the page: just the handle at the edge
   if (!DK.el) dkBuild(); else DK.el.hidden = false;
   DK.open = true; document.body.classList.add("dk-float"); dkSave(); dkPlace(); dkPush(); dkRefresh(true); dkBadge();
   DK.el.classList.add("in"); setTimeout(() => DK.el && DK.el.classList.remove("in"), 250);
@@ -250,8 +253,20 @@ function dkFold(to) {
   if (!DK.min && DK.el) { DK.el.classList.remove("ping"); DK.seen = ST && ST.tasks || 0; }
   dkSave(); dkPlace(); if (!DK.min) dkRefresh(true);
 }
-function dkToggle() { if (DK.pop && !DK.pop.closed) { DK.pop.focus(); return; } DK.open ? dkClose() : dkOpen(); }
-window.dockOpen = dkOpen;
+// Alerts and Live messages are part of the Overview. On every other page a slim handle at the screen edge stays available: pull
+// it to open the panel (the bell and I do the same), fold it to put it back. On the Overview the handle is not needed.
+const onOverview = () => (ROUTE && ROUTE[0] || "overview") === "overview";
+function dkRoute() {
+  if (WINKIND || (DK.pop && !DK.pop.closed)) return;
+  if (onOverview()) { if (DK.open && DK.min) dkClose(true); }                  // embedded there: no handle (an opened panel stays)
+  else if (!DK.open || (DK.el && DK.el.hidden)) dkOpen("handle");
+}
+function dkShut() { onOverview() ? dkClose() : dkFold(true); }                  // closing the panel leaves the handle where the page has one
+function dkToggle() {
+  if (DK.pop && !DK.pop.closed) { DK.pop.focus(); return; }
+  if (!DK.open) dkOpen(); else if (DK.min) dkFold(false); else dkShut();
+}
+window.dockOpen = () => dkOpen();
 
 function dkMove(ev) {
   if (ev.button !== 0) return;
@@ -322,7 +337,7 @@ function dkTitle() {
   const label = PAGE_LABEL[ROUTE && ROUTE[0]] || "Overview";
   document.title = `${ST && ST.tasks ? `(${ST.tasks}) ` : ""}Dure · ${label}`;
 }
-function dkSync() { dkBadge(); dkTitle(); if (DK.open || WINKIND === "inbox") dkRefresh(); }
+function dkSync() { dkRoute(); dkBadge(); dkTitle(); if (DK.open || WINKIND === "inbox") dkRefresh(); }
 
 // ---------------------------------------------------------------- wiring
 function dkInit() {
@@ -330,7 +345,7 @@ function dkInit() {
   // the bell: opens the panel on any page
   if (!WINKIND || WINKIND === "page") {
     const bell = el("button", { id: "inboxbtn", class: "ghost iconbtn bell", "aria-label": "Alerts and Live messages", onclick: dkToggle,
-      oncontextmenu: (e) => { e.preventDefault(); ctxMenu(e, [["Open the inbox panel", dkOpen], ["Open in its own window", () => popInbox()]]); } },
+      oncontextmenu: (e) => { e.preventDefault(); ctxMenu(e, [["Open the inbox panel", () => dkOpen()], ["Open in its own window", () => popInbox()]]); } },
       dkIcon("bell"), el("span", { class: "k", hidden: true }));
     document.getElementById("help").before(bell);
   }
@@ -374,7 +389,7 @@ function dkInit() {
   });
   addEventListener("resize", () => { if (DK.el && DK.open) dkPlace(); });
   setInterval(() => { if (DK.open || WINKIND === "inbox") dkRefresh(); }, 2500);
-  if (DK.open && !WINKIND) { DK.open = false; dkOpen(); }
+  if (DK.open && !WINKIND) { DK.open = false; dkOpen(DK.min ? "handle" : undefined); }
   dkSync();
 }
 

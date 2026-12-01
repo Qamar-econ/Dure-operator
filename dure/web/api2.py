@@ -182,6 +182,8 @@ def register(app, ctx: dict) -> None:
                 while acc >= step * 60 and time.monotonic() < t_end:
                     acc -= step * 60
                     try:
+                        if sp > 1:
+                            sim.skip_quiet()            # weekends and the night outside the calendar pass in one jump
                         sim.step(step, operator=False)  # the person at the dashboard makes the decisions
                     except Exception as e:      # keep running; the error is shown on the dashboard
                         m.alert(f"Simulation error: {e!r}", "critical")
@@ -313,7 +315,7 @@ def register(app, ctx: dict) -> None:
             person = p.get("farmer_id") or p.get("buyer_id") or p.get("driver_id")
             out.append({"id": a["id"], "action": a["action"], "category": cat, "title": title, "reason": a["reason"],
                         "created_at": a["created_at"], "status": a["status"], "resolved_by": a.get("resolved_by"),
-                        "deal_id": deal_id, "person_id": person, "params": p,
+                        "deal_id": deal_id, "person_id": person, "person_name": (m.participant(person) or {}).get("name") if person else None, "params": p,
                         "approve_label": APPROVE_LABEL.get(a["action"], "Approve"),
                         "reject_label": REJECT_LABEL.get(a["action"], "Reject"),
                         "money": a["action"] in ("pay_farmers", "pay_drivers", "refund_buyer", "buyer_not_prepaid"),
@@ -382,6 +384,19 @@ def register(app, ctx: dict) -> None:
             m.pump_outbox()
             audit(s["username"], "sms_to_person", {"id": pid})
         return {"ok": True}
+
+    @app.post("/api/people/{pid}/call")
+    def call_person(pid: int, s=Depends(session)):
+        """Ring this person from the relay phone: the laptop only asks, the phone dials and the operator talks on it."""
+        p = m.participant(pid)
+        if not p:
+            raise HTTPException(404)
+        if not p.get("phone"):
+            raise HTTPException(400, "this person has no phone number")
+        ch = m.channel_for(p)
+        status = rt.gateway.call(ch, p["phone"])
+        audit(s["username"], "call_person", {"id": pid, "status": status})
+        return {"status": status, "phone": p["phone"], "name": p["name"], "channel": ch}
 
     @app.post("/api/people/{pid}/verify")
     def verify(pid: int, s=Depends(session), _l=Depends(write_lock)):

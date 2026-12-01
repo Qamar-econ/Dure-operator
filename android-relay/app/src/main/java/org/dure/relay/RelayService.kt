@@ -129,6 +129,11 @@ class RelayService : Service() {
                             return reply(out, 400, "{\"status\":\"failed\"}", token)
                         reply(out, 200, JSONObject().put("status", if (send(to, text)) "sent" else "failed").toString(), token)
                     }
+                    method == "POST" && path == "/call" -> {
+                        val to = JSONObject(String(body, Charsets.UTF_8)).optString("to")
+                        if (!Regex("^\\+?[0-9]{6,15}$").matches(to)) return reply(out, 400, "{\"status\":\"failed\"}", token)
+                        reply(out, 200, JSONObject().put("status", dial(to)).toString(), token)
+                    }
                     else -> reply(out, 404, "{}", token)
                 }
             } catch (e: Exception) {
@@ -187,6 +192,29 @@ class RelayService : Service() {
         } finally {
             unregisterReceiver(rx)
         }
+    }
+
+    /**
+     * The operator clicked "call" in Dure: this phone rings the number and the operator talks on the phone.
+     * With the Phone permission the call is placed through Telecom (allowed from a foreground service). Without it, a
+     * notification waits: one tap opens the dialer with the number filled in, because Android only lets an app that
+     * is not on screen open another screen when the user taps.
+     */
+    private fun dial(to: String): String {
+        val uri = android.net.Uri.fromParts("tel", to, null)
+        if (checkSelfPermission(android.Manifest.permission.CALL_PHONE) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            try {
+                getSystemService(android.telecom.TelecomManager::class.java).placeCall(uri, android.os.Bundle())
+                Store(this).also { it.count("calls_out"); it.close() }
+                return "dialing"
+            } catch (e: SecurityException) { /* fall through to the notification */ }
+        }
+        val tap = PendingIntent.getActivity(this, 7, Intent(Intent.ACTION_DIAL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("calls", "Calls from Dure", NotificationManager.IMPORTANCE_HIGH))
+        nm.notify(2, Notification.Builder(this, "calls").setContentTitle("Call $to").setContentText("Tap to call from this phone")
+            .setSmallIcon(android.R.drawable.sym_action_call).setContentIntent(tap).setAutoCancel(true).build())
+        return "tap_phone"
     }
 
     private fun battery(): Int {

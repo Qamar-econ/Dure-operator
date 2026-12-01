@@ -104,7 +104,7 @@ function confirmPassword(why) {
 }
 function toast(msg, bad) {
   const t = el("div", { class: "toast" + (bad ? " bad" : ""), role: "status" }, msg);
-  document.body.append(t); setTimeout(() => t.remove(), 4200);
+  document.body.append(t); setTimeout(() => t.remove(), Math.max(4200, msg.length * 70));
 }
 async function act(fn, okMsg, after) {
   try { const r = await fn(); if (okMsg) toast(okMsg); if (after) await after(r); else await refresh(); return r; }
@@ -245,8 +245,45 @@ function readRoute() { ROUTE = (location.hash.replace(/^#\/?/, "") || "overview"
 function go(...parts) { location.hash = "#/" + parts.join("/"); }
 window.addEventListener("hashchange", () => { readRoute(); render(true); });
 
+// ------------------------------------------------------------------ one Dure window at a time
+// Each open page claims the market with its own id and keeps the claim with a heartbeat. A second page that opens while the
+// first is alive says so instead of showing the dashboard; its operator can take over with one click.
+const WIN_ID = ((window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Math.random().toString(36).slice(2) + Date.now().toString(36) + "xxxxxxxx")).replace(/[^\w-]/g, "");
+let winBeat = null;
+async function claimWindow(take) {
+  let prev = null; try { prev = sessionStorage.getItem("dure_win"); } catch (e) { }
+  if (prev && !/^[\w-]{8,64}$/.test(prev)) prev = null;
+  const r = await api("/api/client/claim", { id: WIN_ID, prev, take: !!take });
+  try { sessionStorage.setItem("dure_win", WIN_ID); } catch (e) { }
+  return r.owner;
+}
+function keepWindow() {
+  clearInterval(winBeat);
+  const beat = () => api("/api/client/beat", { id: WIN_ID }).then(r => { if (!r.owner) elsewhere(true); }).catch(() => { });
+  winBeat = setInterval(beat, 5000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !window.__dupe) beat(); });
+  addEventListener("pagehide", () => {         // closing or reloading frees the claim at once, so the next page does not wait for it to time out
+    try { fetch("/api/client/release", { method: "POST", keepalive: true, credentials: "same-origin", headers: { "Content-Type": "application/json", "X-CSRF": CSRF }, body: JSON.stringify({ id: WIN_ID }) }); } catch (e) { }
+  });
+}
+function elsewhere(lost) {
+  if (window.__dupe) return; window.__dupe = true;
+  clearInterval(winBeat); stopTimers();
+  $("app").classList.add("hidden"); $("auth").classList.add("hidden");
+  const box = el("div", { class: "simwait dupe", role: "alertdialog", "aria-labelledby": "dupe-h" }, el("div", { class: "card" },
+    el("h2", { id: "dupe-h" }, lost ? "Dure was opened in another window" : "Dure is already open"),
+    el("p", {}, lost ? "Only one Dure window works on the market at a time, and another one has taken over. Nothing was lost."
+      : "Dure is open in another window or browser tab. Only one works on the market at a time, so the two never act side by side by accident."),
+    el("div", { class: "row" },
+      el("button", { class: "primary", onclick: async () => { try { await claimWindow(true); location.reload(); } catch (e) { toast(e.message, true); } } }, "Use Dure in this window"),
+      el("button", { class: "ghost", onclick: () => { window.close(); toast("You can close this tab; Dure keeps running in the other window."); } }, "Close this window")),
+    el("p", { class: "muted small" }, "Using it here makes the other window show this same message.")));
+  document.body.append(box);
+}
+
 async function startApp() {
   $("auth").classList.add("hidden"); $("app").classList.remove("hidden");
+  try { if (!(await claimWindow(false))) { elsewhere(false); return; } keepWindow(); } catch (e) { /* the check itself failing must never lock the operator out */ }
   $("logout").onclick = async () => { try { await api("/api/logout", {}); } catch (e) { } location.reload(); };
   $("help").onclick = (e) => { e.stopPropagation(); glossary(); };
   $("pause").onclick = () => {
@@ -265,6 +302,9 @@ async function startApp() {
     location.hash = ""; location.reload();
   });
   readRoute();
+  // Start where the next step is: with the last cycle closed and nothing planned, the Overview says "Plan the next cycle", so
+  // a start on any other page (a saved link, a reload on a closed deal) is taken there.
+  try { await loadState(); if (ST.needs_plan && !["overview", "plan"].includes(ROUTE[0])) { history.replaceState(null, "", "#/overview"); readRoute(); } } catch (e) { }
   await render(true);
   let tick = 0;       // every 1.5 s while simulated time runs, every 4.5 s otherwise (also while a task holds it)
   timer = setInterval(() => { tick++; if ((ST && ST.mode === "sim" && ST.speed > 0 && !ST.hold) || tick % 3 === 0) refresh(); }, 1500);
@@ -329,7 +369,7 @@ function clockSync(mode, srv, sp) {
 // While the simulation runs, read the clock several times a second (a tiny request), so the header moves evenly
 // instead of waiting for the full page refresh; a task that stops the simulation shows at once.
 setInterval(async () => {
-  if (!ST || ST.mode !== "sim" || !ST.speed || document.hidden) return;
+  if (!ST || ST.mode !== "sim" || !ST.speed || document.hidden || window.__dupe) return;
   try {
     const c = await api("/api/clock");
     if (c.mode !== ST.mode) return;
@@ -440,10 +480,15 @@ function patchOverview(nOv) {
   return true;
 }
 let rendering = false;
+let prevNeeds = null;
 async function render(fresh) {
-  if (rendering) return; rendering = true;
+  if (rendering || window.__dupe) return; rendering = true;
   try {
     await loadState();
+    // the cycle you were watching has just closed and nothing is planned: show where to plan the next one (only from a deal page)
+    const closedNow = prevNeeds === false && !!ST.needs_plan;
+    prevNeeds = !!ST.needs_plan;
+    if (closedNow && ROUTE[0] === "deals" && !document.querySelector(".drawer")) { history.replaceState(null, "", "#/overview"); readRoute(); fresh = true; }
     const page = PAGES[ROUTE[0]] || PAGES.overview;
     const y = window.scrollY;
     const kept = fresh ? null : innerScroll();       // a refresh keeps every inner list where the reader left it
@@ -461,10 +506,34 @@ async function render(fresh) {
   finally { rendering = false; }
 }
 async function refresh() {
+  if (window.__dupe) return;
   // live pages refresh themselves; pages with forms only refresh the header strip
   if (document.activeElement && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) { await loadState().catch(() => { }); return; }
   if (["overview", "deals", "money", "price"].includes(ROUTE[0]) && !document.querySelector(".drawer")) return render(false);
   await loadState().catch(() => { });
+}
+
+// ------------------------------------------------------------------ calling a person from the relay phone
+function phoneIcon() {
+  return svg("svg", { viewBox: "0 0 20 20", width: 18, height: 18, "aria-hidden": "true", fill: "none", stroke: "currentColor", "stroke-width": 1.7, "stroke-linecap": "round", "stroke-linejoin": "round" },
+    svg("path", { d: "M5.2 3.5h2.6l1.2 3.3-1.6 1.1a8.6 8.6 0 004.2 4.2l1.1-1.6 3.3 1.2v2.6a1.6 1.6 0 01-1.7 1.6A11.9 11.9 0 013.6 5.2 1.6 1.6 0 015.2 3.5z" }));
+}
+// The laptop only asks; the relay phone dials and the operator talks on it. Without a connected relay phone the computer's own
+// phone app (Windows Phone Link and the like) is offered through a tel: link instead.
+let calling = false;
+async function callPerson(pid, name, phone) {
+  if (calling) return; calling = true; setTimeout(() => { calling = false; }, 2500);       // one click, one call
+  try {
+    const r = await api(`/api/people/${pid}/call`, {});
+    const who = `${name} (${fmtPhone(r.phone || phone)})`;
+    if (r.status === "dialing") toast(`Calling ${who}. Pick up the ${r.channel === "sell" ? "sell" : "buy"} phone.`);
+    else if (r.status === "tap_phone") toast(`Tap the "Call" notification on the ${r.channel === "sell" ? "sell" : "buy"} phone to call ${who}. Allow the Phone permission in Dure Relay to skip this tap.`);
+    else if (r.status === "simulated") toast(`Simulation: the ${r.channel === "sell" ? "sell" : "buy"} phone would ring ${who} now. No real call is made.`);
+    else {
+      toast(`The relay phone is not connected. Opening your computer's phone app for ${who}.`, true);
+      const a = el("a", { href: "tel:" + String(r.phone || phone).replace(/[^\d+]/g, ""), style: "display:none" }); document.body.append(a); a.click(); a.remove();
+    }
+  } catch (e) { toast(e.message, true); }
 }
 
 // ------------------------------------------------------------------ tasks (decisions the AI hands to a person)
@@ -534,6 +603,8 @@ function taskCard(t, compact) {
       t.remind ? el("button", { onclick: () => act(() => api(`/api/approvals/${t.id}/remind`, {}), null, r => { toast(r.result === "reminded" ? "Reminder sent by SMS" : r.result === "already reminded" ? "Already reminded in the last 6 hours" : "Nothing left to pay"); return refresh(); }) }, "Remind by SMS") : null,
       el("button", { onclick: () => decide(false) }, t.reject_label),
       el("button", { class: "ghost", onclick: () => openEvidence(t) }, "Evidence"),
+      t.action === "farmer_followup" && t.person_id ? el("button", { class: "ghost", onclick: () => openPerson(t.person_id, { write: true }) }, "Send SMS") : null,
+      t.action === "farmer_followup" && t.person_id ? el("button", { class: "ghost", onclick: () => callPerson(t.person_id, t.person_name || "the farmer", "") }, "Call") : null,
       t.deal_id ? el("button", { class: "ghost", onclick: () => go("deals", t.deal_id) }, "Open deal") : null,
       t.person_id && !compact ? el("button", { class: "ghost", onclick: () => openPerson(t.person_id) }, "Open person") : null));
 }
@@ -1057,12 +1128,15 @@ async function openTasks() {
 function drawer(content, onclose) {
   closeDrawer();
   const scrim = el("div", { class: "scrim", onclick: () => closeDrawer() });
+  // the close button is an X on a bar of its own above the content, so it never sits on top of a heading or a chat header
+  const x = svg("svg", { viewBox: "0 0 20 20", width: 18, height: 18, "aria-hidden": "true", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round" },
+    svg("path", { d: "M5 5l10 10M15 5L5 15" }));
   const d = el("aside", { class: "drawer" + (content.classList && content.classList.contains("person") ? " wide" : ""), role: "dialog", "aria-modal": "true" },
-    el("button", { class: "ghost close", onclick: () => closeDrawer(), "aria-label": "Close" }, "Close"), content);
+    el("div", { class: "dbar" }, el("button", { type: "button", class: "xbtn", onclick: () => closeDrawer(), "aria-label": "Close", title: "Close (Esc)" }, x)), content);
   d._onclose = onclose;
   document.body.append(scrim, d);
   document.documentElement.classList.add("has-drawer");       // the page behind does not scroll while a drawer is open
-  d.querySelector("button, a, input")?.focus();
+  (content.querySelector && content.querySelector("button, a, input, textarea") || d).focus?.({ preventScroll: true });
 }
 function closeDrawer() {
   document.querySelectorAll(".drawer").forEach(d => { if (d._onclose) d._onclose(); d.remove(); });
@@ -2102,7 +2176,7 @@ function importFarmers() {
   return el("details", { class: "stack" }, el("summary", {}, "Register many farmers from a list (CSV)"),
     el("p", { class: "small muted" }, "One farmer per line: name, phone with country code, village. Save a spreadsheet as CSV."), file, res);
 }
-async function openPerson(pid) {
+async function openPerson(pid, opt = {}) {
   const d = await api("/api/people/" + pid);
   const p = d.profile;
   const initials = p.name.split(" ").map(w => w[0]).join("").slice(0, 2);
@@ -2130,6 +2204,7 @@ async function openPerson(pid) {
       p.role === "driver" ? el("div", { class: "stack" }, truckProfileForm(pid, d.truck), el("h3", {}, "Jobs"), table([{ h: "Job", f: j => j.code }, { h: "Kg", num: 1, f: j => n0(j.total_kg) },
         { h: "Stops", num: 1, f: j => j.stops.length }, { h: "Price", num: 1, f: j => money(j.price) }, { h: "Status", f: j => tag(words(j.status)) }], d.jobs, { empty: "No jobs yet." })) : null;
   const chat = chatPane(pid, p);
+  if (opt.write) setTimeout(() => chat.querySelector("textarea")?.focus(), 60);          // from a complaint: straight to the text box
   drawer(el("div", { class: "person" }, el("div", { class: "stack" },
     el("div", { class: "idcard" }, el("div", { class: "avatar", style: `background:${{ farmer: "#4e8b5c", buyer: "#6b4226", driver: "#2c4f57", inspector: "#8a97ad" }[p.role]}` }, initials),
       el("div", {}, el("h2", {}, p.name), el("div", { class: "muted" }, [cap(p.role), p.code, p.village, fmtPhone(p.phone)].filter(Boolean).join(", ")),
@@ -2227,7 +2302,9 @@ function chatPane(pid, p) {
   }
   const pane = el("section", { class: "chat" },
     el("header", {}, el("div", {}, el("b", {}, "SMS with " + p.name), el("div", { class: "small muted" }, fmtPhone(p.phone) + (ST.mode === "sim" ? ", simulated phone" : ""))),
-      el("span", { class: "live-dot", title: "updates live" }, "live")),
+      el("div", { class: "chat-tools" }, el("span", { class: "live-dot", title: "updates live" }, "live"),
+        el("button", { type: "button", class: "callbtn", title: `Call ${p.name} from the ${p.role === "farmer" ? "sell" : "buy"} phone`, "aria-label": `Call ${p.name}`,
+          onclick: () => callPerson(pid, p.name, p.phone) }, phoneIcon()))),
     thread, who, form,
     el("div", { class: "small muted" }, ST.mode === "sim" ? "Test replies go into the simulation as if this person sent them. From then on, you answer for them." : "Messages go out from the Dure number through the relay phone. PINs are never shown."));
   const timer = setInterval(() => load().catch(() => { }), 2500);

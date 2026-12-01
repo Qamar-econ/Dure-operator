@@ -245,7 +245,12 @@ tr.click:hover td { background: var(--line2); }
   box-shadow: -18px 0 40px rgba(29,42,35,.12); z-index: 40; overflow: auto; padding: 22px; display: flex; flex-direction: column; gap: 16px;
   animation: slidein .18s ease-out; }
 @keyframes slidein { from { transform: translateX(30px); opacity: .4; } }
-.drawer .close { position: absolute; right: 16px; top: 14px; }
+.drawer .dbar { flex: 0 0 auto; display: flex; justify-content: flex-end; margin: -10px -6px -8px 0; }
+.xbtn { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: var(--paper); color: var(--ink2); display: grid; place-items: center; cursor: pointer; padding: 0; }
+.xbtn:hover { background: var(--ink); color: #fff; border-color: var(--ink); }
+.chat-tools { display: flex; align-items: center; gap: 10px; }
+.callbtn { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--paper); color: var(--ink); display: grid; place-items: center; cursor: pointer; padding: 0; }
+.callbtn:hover { background: var(--ink); color: #fff; border-color: var(--ink); }
 .scrim { position: fixed; inset: 0; background: rgba(29,42,35,.18); z-index: 39; }
 .idcard { display: grid; grid-template-columns: 64px 1fr; gap: 14px; align-items: center; }
 .avatar { width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center; font: 600 24px var(--head); color: #fff; background: var(--leaf); }
@@ -1546,7 +1551,6 @@ html.has-drawer { overflow: hidden; scrollbar-gutter: stable; }
   .drawer.wide .person > .stack { overflow: visible; padding: 0; }
   .drawer.wide .chat { height: 560px; }
 }
-.drawer.wide .chat header { padding-right: 78px; }      /* the Close button sits at the corner, not over "live" */
 
 /* ---- dark mode: pieces whose light-mode colours (white text on a light accent, hard-coded light fills) did not read on the dark
    theme. Found by checking the contrast of every text on every page in both themes. */

@@ -766,8 +766,11 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
     def sim_advance(body: Advance, s=Depends(session)):
         if sim is None:
             raise HTTPException(404, "not in simulation mode")
-        steps = int(body.hours * 4)
-        for _ in range(steps):
+        target = sim.clock.now() + timedelta(minutes=int(body.hours * 4) * 15)
+        while sim.clock.now() < target:
+            sim.skip_quiet(target)                      # "skip to the next step" does not crawl through a closed weekend or the night
+            if sim.clock.now() >= target:
+                break
             sim.step(15, operator=False)
         return {"now": m.nows()}
 
