@@ -21,7 +21,7 @@ From [Releases](../../releases) take the newest version:
 | File | What it is |
 | --- | --- |
 | `Dure-Setup-<version>.exe` | the program for the laptop (includes the SMS readers, the photo grader and both phone apps) |
-| `dure-small-ai-<date>.durepack` | the Small AI model pack (about 2 GB), optional but recommended |
+| `dure-small-ai-v5.<date>.durepack` | the Small AI model pack (about 2 GB), optional but recommended |
 | `DureRelay.apk` | for the two market phones with SIM cards |
 | `DureTestPhone.apk` | for practising with the simulation |
 | `SHA256SUMS.txt` | fingerprints of the files (checking them is optional in the prototype) |

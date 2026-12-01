@@ -5,6 +5,8 @@ history for developers.
 
 ## Unreleased
 
+- The Small AI pack is renamed `dure-small-ai-v5.2026.12` (same model, `dure-reader-v51-3b-q4_k_m.gguf`, SHA-256 `dc4f4446…537c`; it is "Dure Small AI v5, rev 1" in the documents). The pack file has a new SHA-256, given in the release notes. The old manifest `dure-small-ai-2026.11.3` is removed.
+- README redone: header with the Dure icon, badges, and the worked auction, turn order and reputation figures from the project proposal (450 kg pool, Pool price $3.35).
 - Smoother scrolling and no flicker: the SMS thread is only redrawn when a message changes and keeps its scroll position (it was rebuilt every 2.5 s); the right-hand column no longer recalculates its height on every scroll event (once a frame, only when it changes); a chart is no longer replaced on every refresh (its gradient had a random id); the Overview swaps one card instead of the whole left column, so the turn grid and buyers are not redrawn under the pointer; the grid no longer dims every other tile while hovering one.
 - Person view (Farmers, buyers, drivers): the page behind no longer scrolls while it is open, and the details on the left and the SMS conversation on the right are separate scroll areas, each with its scrollbar at its own edge, so a wheel over one never moves the other.
 - Dashboard no longer drifts or jumps by itself while the market runs: the browser's scroll anchoring is switched off for the page, which keeps its own scroll position through refreshes (it was nudging the page down about 70 px on every update).

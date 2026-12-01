@@ -1,4 +1,30 @@
-# Dure Market Operator
+<p align="center">
+  <img src="docs/images/dure-icon.png" alt="Dure" width="112">
+</p>
+
+<h1 align="center">Dure Market Operator</h1>
+
+<p align="center">
+  <b>A cooperative's work, done by text message.</b><br>
+  Offline market software for smallholder farmers: pooled sales, sealed-bid auctions, escrow and a Small AI that reads farmers' own words.
+</p>
+
+<p align="center">
+  <a href="../../releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v3.2.1-1D3461?style=flat-square"></a>
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11%20%C2%B7%20Android%208%2B-1D3461?style=flat-square">
+  <img alt="Small AI" src="https://img.shields.io/badge/Small%20AI-v5%20(Llama%203.2%203B)-A8741A?style=flat-square">
+  <img alt="Status" src="https://img.shields.io/badge/status-prototype%20%C2%B7%20simulation%20only-6B7280?style=flat-square">
+  <img alt="Licence" src="https://img.shields.io/badge/licence-proprietary-6B7280?style=flat-square">
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> &middot;
+  <a href="#how-it-fits-together">How it works</a> &middot;
+  <a href="#documents">Documents</a> &middot;
+  <a href="docs/manual/Dure-Prototype-Operator-Manual.pdf">Operator manual (PDF)</a>
+</p>
+
+---
 
 Dure runs a coffee market for smallholder farmers by SMS, on one Windows laptop with no internet.
 Farmers text an offer in their own words. Dure pools the coffee by grade, runs a sealed-bid auction
@@ -7,10 +33,11 @@ only the decisions that need a person (money, prices, penalties, disputes).
 
 This repository is the **prototype operator**: the Windows program, the two Android phone apps and
 the tools that train and package its AI. The default market is arabica coffee in Ermera,
-Timor-Leste (`coffee-tl`), priced in US dollars. Other crops can be added later as profiles.
+Timor-Leste (`coffee-tl`), priced in US dollars; the rules do not depend on the country, and other crops
+can be added later as profiles.
 
-> Status: prototype for the World Bank Small AI for Development hackathon (2026). It has run in
-> simulation only. Read [docs/ROADMAP.md](docs/ROADMAP.md) for what a pilot still needs.
+> **Status.** Prototype built for the World Bank Small AI for Development hackathon (2026). It has run in
+> simulation only, with invented farmers. Read [docs/ROADMAP.md](docs/ROADMAP.md) for what a pilot still needs.
 
 ![The Dure dashboard: Overview during the auction-plan review](docs/images/dashboard.png)
 
@@ -32,7 +59,7 @@ python -m pytest -q                            # tests (set DURE_NO_SMALL_AI=1 t
 ```
 
 **Testers:** everything needed is on the [releases page](../../releases/latest): the installer, the two
-phone apps and the Small AI pack (`dure-small-ai-*.durepack`, about 2 GB; its SHA-256 is in the release
+phone apps and the Small AI pack (`dure-small-ai-v5.*.durepack`, about 2 GB; its SHA-256 is in the release
 notes). Nothing is signed or locked during the test period. Download, check the SHA-256, install, and
 choose the pack on Settings, AI. The live market's database is encrypted on disk
 ([docs/SECURITY.md](docs/SECURITY.md)); the simulation holds only invented people.
@@ -55,10 +82,26 @@ the plan, new farmers, prices below the minimum and every payout. Rules: [docs/M
 ![The eight steps of a cycle: plan, offers, review, auction, farmers decide, truck, pickup, paid](docs/images/cycle.png)
 
 **The auction and the fair price.** Buyers send one sealed bid each. Dure fills the pool from the
-highest bid down (no buyer takes more than half in the first pass), and every farmer in the grade
-gets the same Pool price: the kilogram-weighted average of the winning bids.
+highest bid down, in 25 kg units (no buyer takes more than half in the first pass). A Last call then
+tops up at each bidder's own bid. Every farmer in the grade gets the same Pool price: the
+kilogram-weighted average of the winning bids.
 
-![Worked example: a 1,000 kg Grade A pool filled by four buyers gives a Pool price of $3.35/kg](docs/images/auction.png)
+![Worked example: a 450 kg Grade A pool, 275 kg sold in sealed bids and 50 kg more at the Last call, gives a Pool price of $3.35/kg](docs/images/auction.png)
+
+**Whose coffee sells first.** Buyers rarely take the whole pool, so Dure decides in what order farmers
+sell. Everyone gets a first share before anyone gets a second. Within a turn, newcomers go first, then
+proven farmers by lower minimum price, then by record; a record below 60 goes last. Buyers accept up
+to 10% more than they bought, and what is left is carried to the next pool.
+
+![Turn 1 of the worked example: ten farmers ordered by group, minimum price and record](docs/images/turns-order.png)
+
+![Turns 1 and 2: each farmer sells 25 kg per turn until the 325 kg buyers bought is reached](docs/images/turns-shares.png)
+
+**Reputation.** Everyone starts at 50. A delivery as promised adds 3 for a farmer, a no-show costs 10,
+and a grade mismatch costs 8. A record of 70 gives fixed-order access; below 60 a farmer waits at the
+back of each turn, but is never shut out. Every change is listed with its reason on the person's page.
+
+![A farmer's record over fifteen cycles, with a no-show and a mismatch](docs/images/reputation.png)
 
 **How Dure reads a message.** Farmers write in their own words. Four local steps turn an SMS into
 an understood request in about three seconds; the reply itself is always built from the market's
@@ -100,7 +143,7 @@ is written to a hash-chained audit log. More in [docs/ARCHITECTURE.md](docs/ARCH
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | modules, data flow, how decisions are made |
 | [docs/MARKET.md](docs/MARKET.md) | the market cycle and auction rules, as the code runs them |
 | [docs/SIMULATION.md](docs/SIMULATION.md) | the simulator, speeds, stopping for tasks, the Test Phone |
-| [docs/AI.md](docs/AI.md) | every model, what it does, how it was measured, model packs |
+| [docs/AI.md](docs/AI.md) | every model, what it does, how it was measured, model packs (Small AI v5) |
 | [docs/SECURITY.md](docs/SECURITY.md) | protections in place and the risks software cannot remove |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | setup, tests, CI, releases |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | deferred work: installer checksums, code signing, intake checker app, payments |
