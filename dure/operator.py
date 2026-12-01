@@ -405,7 +405,7 @@ class Operator:
             if flags:
                 self.request_approval("review_competition", {"auction_id": au["id"]},
                                       f"{m.auction_label(au)}: " + "; ".join(flags) + ". Check whether buyers coordinated; "
-                                      f"approve to note it on the buyers' records, reject if it is normal.")
+                                      "approve to note it on the buyers' records, reject if it is normal.")
 
     # ------------------------------------------------------------------ money and people: prepare, never move alone
     def money_tick(self) -> None:

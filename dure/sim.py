@@ -24,6 +24,25 @@ COFFEE = {"villages": ["Letefoho church", "Hatugau school", "Haupu market", "Era
           "cc": "+670", "buyers": ["Dili Export Co", "Highland Roasters", "Tasi Coffee Trading", "Uma Coffee Exports",
                                        "Lorosae Bean Co", "Maubisse Roastery", "Ermera Green Traders", "Atauro Coffee House",
                                        "Baucau Specialty", "Tais Coffee Imports"], "ref": 2.80}
+# A harvest season for the simulated market. Ermera picks from May to September: coffee comes in a flush with a
+# peak in the middle and a long thin tail of stored or late coffee; export buyers fill orders all year, so their
+# demand moves much less than supply. One simulated year is 26 four-weekly steps long here (SEASON_WEEKS weeks,
+# then the cycle starts again), and the live week is placed at the peak so the operator starts in a busy market.
+SIM_PIN_ITERATIONS = 2_000     # made-up players only: a practice market holds no real PINs, and 600,000 rounds make every simulated text slow
+SEASON_WEEKS = 26
+SEASON_PEAK = 9
+
+
+def season_f(week_id: int) -> float:
+    """Supply of this week against the peak week (1.0): a bell around the peak over a floor of late coffee."""
+    pos = (week_id + 3) % SEASON_WEEKS
+    d = min(abs(pos - SEASON_PEAK), SEASON_WEEKS - abs(pos - SEASON_PEAK))
+    return 0.35 + 0.65 * math.exp(-((d / 6.0) ** 2))
+
+
+SEASON_SUM = sum(0.35 + 0.65 * math.exp(-((min(abs(k - SEASON_PEAK), SEASON_WEEKS - abs(k - SEASON_PEAK)) / 6.0) ** 2))
+                 for k in range(SEASON_WEEKS))
+
 SAMPLES = Path(__file__).parent / "ai" / "samples"
 BANK = SAMPLES / "bank"            # real coffee photos (Wikimedia Commons) the grader never trained on, graded beforehand
 
@@ -55,6 +74,12 @@ class Simulator:
         self.clock = SimClock(start)
         self.gw = SimGateway()
         settings = settings or Settings()
+        # the minimum auction of a district is set for its size: the profile's is for 100 farms; a smaller simulated
+        # district (the tests use 40) gets a smaller one, in proportion and a little under, a larger one keeps it
+        g = settings.guardrails
+        if 20 <= farmers < 100:
+            g.min_auction_kg = max(50.0, round(g.min_auction_kg * farmers / 100 * 0.7 / 50) * 50)
+            g.min_book_kg = max(25.0, round(g.min_book_kg * farmers / 100 * 0.7 / 25) * 25)
         P = COFFEE                          # Dure trades coffee only for now; a new crop adds its own table here
         self.rt: Runtime = build(settings, db_path, self.clock, self.gw)
         self.m = self.rt.market
@@ -74,28 +99,40 @@ class Simulator:
             r = random.Random(seed * 1000 + i)
             self.people.append(Person(pid, phone, "farmer", rng=r, traits={
                 "sells": r.random() < 0.9, "bags": r.choice([2, 3, 4, 6, 8, 10, 12, 20]),
-                "kg": r.choice([25, 30, 40, 50, 50, 60, 75, 100, 120, 150]),     # one to three sacks, as Ermera smallholders sell
+                # parchment a household harvests in a year: national yields are about 200 kg of green coffee a hectare
+                # on plots of about one hectare; the farmers a pilot enrols tend theirs better, so 120 to 1,050 kg
+                "crop": r.choices([120, 180, 260, 360, 500, 720, 1050], [2, 3.5, 4, 3, 2, 1, 0.3])[0],
+                "link": r.uniform(0.55, 0.95),           # the share it sells through Dure: the rest feeds the family or goes to a trader at the door
+                "stock": r.uniform(5, 30),               # coffee dried and waiting when the simulation starts (the season is under way)
+                "kg": 0,
                 "grade": r.choices("ABC", [3, 5, 2])[0], "photo": r.random() < 0.85,
                 "dry": r.random() < 0.8, "honest": r.random() < 0.9,
                 "ask": r.choice([None, None, 2.4, 2.6, 2.8, 3.0]),
                 "answers": r.random() < 0.93, "shows_up": r.random() < 0.95, "style": r.randint(0, 6)}))
         if buyers is None:
-            buyers = 10                             # ten Dili buyers of a few hundred kg to a tonne each
-        SIZES = [150, 200, 300, 400, 600]  # kg a coffee buyer asks for in a cycle (ten together ask about 3 t)
+            buyers = 10
+        # who buys Timor-Leste coffee: exporters that fill container orders (a few hundred kg a week each from a district of a hundred farms),
+        # Dili traders and wholesalers, and roasters or cafés that buy a few sacks. Together they ask for a little
+        # more than the district offers at the peak, so the sealed bids compete. `need` is kg a cycle at the peak.
+        KINDS = [("exporter", 340, {"A": 0.45, "B": 0.55}), ("exporter", 280, {"B": 0.6, "C": 0.4}),
+                 ("trader", 170, {"B": 0.7, "A": 0.3}), ("trader", 130, {"C": 0.4, "any": 0.6}),
+                 ("trader", 100, {"B": 0.5, "C": 0.5}), ("roaster", 80, {"A": 0.8, "B": 0.2}),
+                 ("roaster", 60, {"A": 1.0}), ("roaster", 50, {"A": 0.6, "B": 0.4}),
+                 ("cafe", 50, {"A": 1.0}), ("cafe", 50, {"any": 1.0})]
+        scale = farmers / 100                  # the buyers' orders are sized for a district of 100 farms
         for i in range(buyers):
             phone = f"{cc}6{2000000 + i:07d}"
             pid = self.m.add_participant("buyer", P["buyers"][i % len(P["buyers"])], phone)
             r = random.Random(seed * 2000 + i)
-            # what each buyer uses, so that together they ask for about the grade mix the farms grow (A, B and C)
-            want = ([{"A": 0.6, "B": 0.4}, {"B": 0.7, "A": 0.3}, {"B": 0.5, "C": 0.5}, {"C": 0.4, "any": 0.6}][i % 4])
-            self.people.append(Person(pid, phone, "buyer", rng=r, traits={"pin": self.m.issue_pin(pid),
-                "need": r.choice(SIZES),
+            kind, need, want = KINDS[i % len(KINDS)]
+            self.people.append(Person(pid, phone, "buyer", rng=r, traits={"pin": self.m.issue_pin(pid, iterations=SIM_PIN_ITERATIONS),
+                "need": need * scale * r.uniform(0.9, 1.1), "kind": kind,
                 "want": want, "aggr": r.uniform(0.93, 1.07),
                 "confirms": r.random() < 0.9, "declares": r.random() < 0.9}))
         # two buyers hold standing orders (approved by the operator in an earlier season): steady demand for good
         # records, filled first by farmers with a reputation of 70+ and partly by farmers new to Dure
         bs = [p for p in self.people if p.role == "buyer"]
-        for b_, (g_, kg_, prem) in zip(bs[:2], [("A", 150, 0.04), ("B", 250, 0.03)]):
+        for b_, (g_, kg_, prem) in zip(bs[:2], [("A", max(25, round(100 * scale / 25) * 25), 0.04), ("B", max(25, round(150 * scale / 25) * 25), 0.03)]):
             self.m.db.x("INSERT INTO standing_orders(buyer_id,grade,kg,premium,status,created_at,approved_by) "
                         "VALUES(?,?,?,?,?,?,?)", (b_.pid, g_, kg_, prem, "active", self.m.nows(), "operator (earlier season)"))
             # a buyer with a fixed order has the record for it: reputation 70 or more
@@ -105,7 +142,7 @@ class Simulator:
             cap = [3000, 5000, 8000][i % 3]
             pid = self.m.add_participant("driver", f"Driver {i + 1}", phone, capacity_kg=cap)
             r = random.Random(seed * 3000 + i)
-            self.people.append(Person(pid, phone, "driver", rng=r, traits={"pin": self.m.issue_pin(pid),
+            self.people.append(Person(pid, phone, "driver", rng=r, traits={"pin": self.m.issue_pin(pid, iterations=SIM_PIN_ITERATIONS),
                 "rate": r.uniform(0.03, 0.07),
                 "bids": r.random() < 0.8, "accepts": r.random() < 0.9}))
         pid = self.m.add_participant("inspector", "Intake inspector", f"{cc}50000001")
@@ -154,7 +191,11 @@ class Simulator:
         ch = "sell" if p.role == "farmer" else "buy"
         if p.role in ("buyer", "driver"):
             text = f"{text} #{p.traits['pin']}"
-        p.plans.append((self.clock.now() + timedelta(minutes=delay_min), ch, text))
+        when = self.clock.now() + timedelta(minutes=delay_min)
+        if p.role == "buyer" and when.weekday() >= 5:      # traders keep office days: Dure is closed on weekends
+            mon = (when + timedelta(days=7 - when.weekday())).replace(hour=6, minute=5, second=0, microsecond=0)
+            when = mon + timedelta(minutes=p.rng.randint(0, 180))
+        p.plans.append((when, ch, text))
 
     def offer_text(self, p: Person) -> str:
         t = p.traits
@@ -169,14 +210,22 @@ class Simulator:
                 f"coffee {kg}kg {g}" + (f" {ask}" if ask else ""),
                 f"hello, {kg} kilo of coffee to sell"][t["style"]]
 
+    def need_now(self, t: dict) -> float:
+        """What a buyer asks for this cycle: export and trade orders move little with the harvest (a quarter of the
+        swing), roasters and cafés buy more when there is coffee to taste."""
+        w = self.m.week()
+        f = season_f(w["id"]) if w else 1.0
+        k = 0.25 if t.get("kind") in ("exporter", "trader") else 0.5
+        return t["need"] * (1 - k + k * f)
+
     def demand_text(self, p: Person) -> str:
         """How a trader actually answers: 'grade A 1200kg up to 3.10, and 600kg of B at 2.80 max'."""
         t, r = p.traits, p.rng
         mult = {"A": 1.12, "B": 1.0, "C": 0.76, "any": 0.95}
         parts = []
-        need = t["need"] * r.uniform(0.75, 1.2)          # a buyer's order moves a little from cycle to cycle
+        need = self.need_now(t) * r.uniform(0.75, 1.2)    # a buyer's order moves a little from cycle to cycle
         for g, share in t["want"].items():
-            kg = max(100, int(round(need * share / 100) * 100))
+            kg = max(50, int(round(need * share / 50) * 50))
             price = round(self.ref * mult[g] * t["aggr"] * r.uniform(1.0, 1.06), 2)
             unit = f"{kg}kg"
             name = "any grade" if g == "any" else f"grade {g}"
@@ -221,7 +270,7 @@ class Simulator:
                     share = t["want"].get(g, 0) if g != "BLEND" else t["want"].get("any", 0) + 0.3
                     if r.random() > (0.45 if share else 0.15):
                         continue
-                    take = int(min(lc["kg"], t["need"] * r.uniform(0.2, 0.6)) // 25 * 25) or 25
+                    take = int(min(lc["kg"], self.need_now(t) * r.uniform(0.2, 0.6)) // 25 * 25) or 25
                     word = "" if len(last) == 1 else (" mixed" if g == "BLEND" else f" {g}")
                     room = int((parse(au["round2_close"]) - now).total_seconds() // 60) - 20
                     if room < 1:
@@ -260,7 +309,7 @@ class Simulator:
                     if r.random() < 0.4:
                         continue
                     price = round(st0 + r.choice([0.0, 0.01, 0.02, 0.03, 0.05, 0.08]), 2)
-                need = t["need"] * (share or r.uniform(0.2, 0.4)) * r.uniform(0.85, 1.15)
+                need = self.need_now(t) * (share or r.uniform(0.2, 0.4)) * r.uniform(0.85, 1.15)
                 take = int(min(kg, max(25, need)) // 25 * 25) or int(kg)
                 t.setdefault("bids", {})[(au["id"], book)] = (price, take)
                 word = "" if len(supply) == 1 else (" mixed" if g == "BLEND" else f" {g}")
@@ -407,11 +456,20 @@ class Simulator:
                 t["sells_off"] = w["id"]                 # sold it to a trader instead; back next cycle
             elif t["ask"] and x < 0.65:
                 t["ask"] = round(t["ask"] * r.uniform(0.9, 0.95), 2)
+            if x >= 0.3:
+                t["stock"] = t.get("stock", 0) + (lots[0]["kg"] or 0)     # the unsold coffee is the farmer's again
         if t.get("sells_off") == w["id"]:
             return
         has_open = any(l["status"] in ("offered", "in_auction", "priced") for l in lots)
         if w["phase"] == "intake" and t["sells"] and ("offer", w["id"]) not in done and not has_open:
             done.add(("offer", w["id"]))
+            # this week's picking goes into the farmer's stock; it offers once it has a sack (25 kg) to sell,
+            # most of what it has, a few weeks at a time (not every farmer sells every week)
+            t["stock"] = t.get("stock", 0) + t["crop"] * t["link"] * season_f(w["id"]) / SEASON_SUM * r.uniform(0.7, 1.3)
+            if t["stock"] < 25 or r.random() > 0.75:
+                return
+            t["kg"] = int(min(t["stock"], 600) // 5 * 5)
+            t["stock"] -= t["kg"]
             close = m.times(w)["intake_close"]
             room = max(30, int((close - now).total_seconds() // 60) - 120)
             if r.random() < 0.85:     # offers trickle in over the window: a few at once, most over the next day or two

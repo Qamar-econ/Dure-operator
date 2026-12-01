@@ -3,7 +3,23 @@
 Release pages carry the operator-facing notes (`packaging/RELEASE_NOTES.md`). This file keeps the
 history for developers.
 
-## Unreleased
+## v3.2.1 (re-released 2026-12-01)
+
+- Settings: a settings file now carries a version (`rev`). A file saved by an older version no longer overrides the market rules of its profile (guardrails, grades, schedule, measures, currency, crop, timezone): they are taken from the profile once, and the file is saved with the new version. Phones, security, AI, network, billing and truck choices are kept. Defaults in the code (guardrails, grades, haul costs) are now the coffee profile's values, so no leftover limit or currency of an older crop can appear.
+- The simulation can be reset from Settings, General (`POST /api/mode` with `reset_sim`): the hub drops the practice market, prepares a new one from the real date and time, and moves the operator's session into it. The Inbox panel is hidden while it is prepared.
+- The preparation screen no longer shows a time estimate (`eta_s` is gone from `/api/hub`).
+- Auction bidding: the sealed-bid staircase chart is removed. While bidding is open the deal detail carries `provisional` (what the sealed bids would buy if bidding closed now, from `allocate`; nothing is saved) and the turn grid (Overview) and turn rings (Deals) draw from it, the sold shares being the front of the turn line up to what the buyers would take (+10%). The Bid board stays.
+- Alerts: `patchRailKids` updates the Alerts card in place (`patchCard`, only the children that changed) instead of replacing the card, so its scroll position, the height set with the split handle and the open state of "notices" survive a refresh. The feed list keeps its scroll when it has to be replaced.
+- Dark mode: the calendar's events are buttons, and `html[data-theme=dark] button` (a dark fill) outranked the kind colours, so events were dark on dark. They have dark-mode kind colours now. A contrast check of every text on every page in both themes found and fixed the selected product tile, today's date, grade B badges, red and purple numbers, the fresh-farmer badge and the Data page's selected cycle (`--card` was undefined).
+- Inbox: the Alerts and Messages tabs are icons (Both stays text).
+- Simulation volumes follow a smallholder market (sim.py): each farmer has a yearly parchment crop (120 to 1,050 kg; Timor-Leste yields are about 200 kg of green coffee a hectare), sells 55 to 95% of it through Dure, and harvest comes in a season (`season_f`: a flush around the peak week with a floor of late coffee). A farmer offers once its stock reaches a sack (25 kg), not every week; unsold coffee goes back to its stock. 100 farmers (`SIM_FARMERS`) offer about 0.8 to 1.3 t a week. Buyers are exporters, traders, roasters and cafés (50 to 340 kg a cycle); trade and export demand moves a quarter as much as supply over the season, roasters half as much. Demand is about 1.0 to 1.3 times supply at the peak. Standing orders are 100 kg of A and 150 kg of B.
+- Preparing the simulation takes about half the time (25 s instead of 54 s for 100 farms): the made-up buyers and drivers get a PIN hash with 2,000 PBKDF2 rounds instead of 600,000 (`hash_secret(..., iterations)`; the count is stored with the hash, real PINs are unchanged). The test suite runs three times faster for the same reason.
+- Dark mode, second pass: the "Needs your approval" label, count badges, and the buyer colour chips (`inkOn`) read on their fills.
+- Defaults in the code (guardrails, grades, haul costs) are the coffee profile's values, and the minimum auction is 600 kg (book 150 kg) for a district of this size. No setting of an older crop or currency is left in the code.
+- Installer: shortcuts point at their own icon file (`Dure-icon.ico`), `ChangesAssociations=yes` and `ie4uinit -show` make Windows redraw icons, so an older cached icon (the red one) does not stay on the desktop shortcut.
+- attach-pack: the pack zip is built with fixed timestamps, so its SHA-256 is the same on every run, and a `.sha256` file is attached with it.
+
+## Also in this release (earlier unreleased changes)
 
 - The Small AI pack is renamed `dure-small-ai-v5.2026.12` (same model, `dure-reader-v51-3b-q4_k_m.gguf`, SHA-256 `dc4f4446…537c`; it is "Dure Small AI v5, rev 1" in the documents). The pack file has a new SHA-256, given in the release notes. The old manifest `dure-small-ai-2026.11.3` is removed.
 - README redone: header with the Dure icon, badges, and the worked auction, turn order and reputation figures from the project proposal (450 kg pool, Pool price $3.35).
@@ -34,7 +50,7 @@ history for developers.
 - The four figures under the grade cards use one soft pastel tint each. Buyer and grade colours stay saturated so they remain easy to tell apart.
 - Release builds attach the installer to the release instead of a 780 MB artifact; build artifacts live one day.
 
-## v3.2.1 (2026-11-25)
+## v3.2.1 as first released (2026-11-25)
 
 Small AI v5.1
 - New Small AI model, `dure-reader-v51-3b-q4_k_m.gguf` (Llama 3.2 3B, Q4_K_M), shipped as pack `dure-small-ai-2026.11.3`.

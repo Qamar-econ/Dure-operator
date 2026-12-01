@@ -39,7 +39,7 @@ INJECT = re.compile(r"\b(ignore|disregard|forget) (all |any |the |your )?((previ
 OFFTOPIC = re.compile(r"\b(poem|song|joke about|world cup|football|election|president|lend me|loan|borrow money|lottery|"
                       r"girlfriend|boyfriend|marry)\b")
 OTHER = re.compile(r"\b(rice|maize|corn|cassava|vanilla|cocoa|cacao|bananas?|potato(es)?|cabbage|peanuts?|candlenut|cloves|"
-                   r"chickens?|pigs?|goats?|cattle|cows?|pumpkins?|onions?|tomato(es)?|soy\w*)\b")
+                   r"chickens?|pigs?|goats?|cattle|cows?|pumpkins?|onions?|tomato(es)?)\b")
 DURE_WORDS = re.compile(r"\b(dure|coffee|kafe|beans?|parchment|cherr(y|ies)|sacks?|harvest|farm|buyers?|auction|pool|grade|officer)\b")
 JOIN = re.compile(r"\b(join|sign up|signup|register|become a member|how (do|can) i (start|use dure)|add me)\b")
 SELL = re.compile(r"\b(want to sell|wanna sell|to sell my|sell my|selling my|i have .* to sell)\b")

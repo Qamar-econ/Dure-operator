@@ -263,8 +263,8 @@ def load_settings(data: Path, profile: str, demo: bool):
     cfg = data / "settings.json"
     settings = Settings.load(cfg, profile)
     if getattr(settings, "migrated_from", ""):
-        # Settings from a crop profile Dure no longer ships (the soybean pilot in kwacha). The market's records are
-        # in that crop and currency, so they are kept aside, not mixed with coffee in dollars; accounts carry over.
+        # Settings from a profile Dure does not ship. The market's records are
+        # in another crop or currency, so they are kept aside, not mixed with coffee in dollars; accounts carry over.
         import time as _t
         dbf = data / ("demo.db" if demo else "dure.db")
         if dbf.exists():
@@ -290,8 +290,8 @@ def load_settings(data: Path, profile: str, demo: bool):
             settings.phones, settings.testphone = keep["phones"], keep["testphone"]
             settings.network.enabled = keep["network"].enabled
             settings.save(cfg)
-    if not cfg.exists():
-        settings.save(cfg)
+    if not cfg.exists() or getattr(settings, "rules_reset", False):
+        settings.save(cfg)               # also writes the settings version, so the market rules are reset only once
     restrict_file(cfg)
     return settings
 

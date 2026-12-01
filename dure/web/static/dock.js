@@ -9,7 +9,7 @@ const POP = {};                                                       // pop-out
 (function () {
   let first = true;
   try { const o = JSON.parse(localStorage.getItem(DK_KEY) || "null"); if (o) { first = false; Object.assign(DK, o); } } catch (e) { }
-  if (DK.v !== 2) { DK.v = 2; DK.snap = "right"; }                    // 3.2.2: the panel starts docked to the right edge (earlier versions floated it)
+  if (DK.v !== 2) { DK.v = 2; DK.snap = "right"; }                    // 3.2.1: the panel starts docked to the right edge (earlier versions floated it)
   if (first && innerWidth < 900) DK.min = true;                       // a small screen starts with the panel folded to its side strip
   DK.el = DK.body = null; DK.busy = false; DK.drag = false; DK.pop = null; DK.seen = 0;
 })();
@@ -27,6 +27,8 @@ function dkIcon(name) {
     foldl: ["M12.5 5l-5 5 5 5"],
     unfoldl: ["M7.5 5l5 5-5 5"],
     list: ["M4.5 5.5h11", "M4.5 10h11", "M4.5 14.5h7"],
+    warn: ["M10 3.5l7 12.5H3z", "M10 8.5v3.2", "M10 14h.01"],              // Alerts
+    chat: ["M3.5 4.5h13v8.5H9l-3.5 3v-3h-2z"],                            // Live messages
     out: ["M8 4.5H4.5v11h11V12", "M11.5 3.5h5v5", "M16.5 3.5l-7 7"],
     snapr: ["M3.5 4.5h13v11h-13z", "M12 4.5v11"],
     free: ["M3.5 6.5h9v8h-9z", "M7.5 6.5V4h9v8h-4"],
@@ -167,10 +169,10 @@ function dkPlace() {
   const b = DK.el.querySelector("[data-snap]"); if (b) { b.replaceChildren(dkIcon(DK.snap ? "free" : "snapr")); b.title = DK.snap ? "Make it a free-floating window" : "Dock it to the right edge"; }
 }
 function dkBuild() {
-  const seg = (v, label) => el("button", { "data-v": v, role: "tab", onclick: () => dkView(v) }, label);
+  const seg = (v, label, icon) => el("button", { "data-v": v, role: "tab", class: icon ? "ic" : null, title: icon ? label : null, "aria-label": label, onclick: () => dkView(v) }, icon ? dkIcon(icon) : label);
   const head = el("div", { class: "dk-h", title: "Drag to move. Drag past the edge of the window to open it in its own window.", oncontextmenu: (e) => { e.preventDefault(); ctxMenu(e, [["Open in its own window", () => popInbox()], [DK.min ? "Open" : "Fold to the side", () => dkFold()], ["Close", () => dkClose()]]); } },
     el("span", { class: "dk-t" }, el("span", { class: "dk-tx" }, "Inbox"), el("span", { class: "count", id: "dk-n", hidden: true })),
-    el("div", { class: "dk-seg", role: "tablist", "aria-label": "What to show" }, seg("both", "Both"), seg("alerts", "Alerts"), seg("feed", "Messages")),
+    el("div", { class: "dk-seg", role: "tablist", "aria-label": "What to show" }, seg("both", "Both"), seg("alerts", "Alerts", "warn"), seg("feed", "Live messages", "chat")),
     el("button", { class: "ghost iconbtn", "data-fold": "1", onclick: (e) => { e.stopPropagation(); dkFold(); } }),   // its icon is replaced while the event bubbles, so stop it here
     el("button", { class: "ghost iconbtn", "data-snap": "1", onclick: () => { DK.snap = DK.snap ? null : "right"; dkSave(); dkPlace(); } }),
     el("button", { class: "ghost iconbtn", title: "Open in its own window, for a second monitor", "aria-label": "Open in its own window", onclick: (e) => popInbox(e.screenX - 160, e.screenY + 40) }, dkIcon("out")),
@@ -401,10 +403,10 @@ function dkInit() {
 
 // the inbox window: the same two cards, filling a window of their own
 PAGES.inbox = async function () {
-  const seg = (v, label) => el("button", { "data-v": v, role: "tab", onclick: () => dkView(v) }, label);
+  const seg = (v, label, icon) => el("button", { "data-v": v, role: "tab", class: icon ? "ic" : null, title: icon ? label : null, "aria-label": label, onclick: () => dkView(v) }, icon ? dkIcon(icon) : label);
   const page = el("div", { class: "dkw" },
     el("div", { class: "dkw-bar" }, el("span", { class: "dk-t" }, "Inbox", el("span", { class: "count", id: "dk-n", hidden: true })),
-      el("div", { class: "dk-seg dkw-seg", role: "tablist", "aria-label": "What to show" }, seg("both", "Both"), seg("alerts", "Alerts"), seg("feed", "Messages"))),
+      el("div", { class: "dk-seg dkw-seg", role: "tablist", "aria-label": "What to show" }, seg("both", "Both"), seg("alerts", "Alerts", "warn"), seg("feed", "Live messages", "chat"))),
     el("div", { class: "dk-body", id: "dk-full", "data-view": DK.view }));
   requestAnimationFrame(() => { dkView(DK.view, true); const b = document.getElementById("dk-full"); if (b && !b.children.length) dkRefresh(true); });
   return page;

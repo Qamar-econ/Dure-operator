@@ -318,6 +318,8 @@ def test_a_sold_lot_nobody_picked_up_is_put_to_the_operator_and_the_cycle_then_c
 
 def test_buyer_who_does_not_confirm_is_replaced():
     s = Simulator(seed=11)
+    for p in [p for p in s.people if p.role == "buyer"][:4]:      # the big buyers win coffee but do not answer the confirmation
+        p.traits["confirms"] = False
     s.run_until(datetime(2026, 11, 12, 17, 0))
     db = s.rt.db
     dropped = db.q("SELECT * FROM allocations WHERE dropped=1 AND confirmed=0")
@@ -441,7 +443,7 @@ def test_small_ai_cannot_invent_numbers():
 
 def test_reader_falls_back_to_rules_when_model_unsure():
     r = Reader(FakeLLM({"intent": "sell", "confidence": 0.2}))
-    it = r.read("soybeans maybe", "farmer")
+    it = r.read("maybe something", "farmer")
     assert it.parser == "rules"
 
 
@@ -726,7 +728,7 @@ def test_auction_plan_review_edit_approve_and_deadline():
     assert v["start"] and all(x["price"] <= x["fair"] for x in v["start"].values())
     assert s.rt.db.one("SELECT * FROM approvals WHERE action='approve_auction_plan' AND status='pending'")
     # the operator folds grade B into the mixed lot and lowers one opening price: the total stays the same
-    b0 = list(v["start"])[0]
+    b0 = next(b for b in v["start"] if b != "grade-B")      # a book that stays when grade B is folded
     v2 = s.m.edit_plan(au["id"], {"grade-B": 0}, {b0: round(v["start"][b0]["fair"] * 0.9, 2)}, "maria")
     assert abs(v2["total_kg"] - total) < 0.01 and "grade-B" not in v2["books"]
     # the folded grade can be given its pool back, and the opening price the operator set stays through other edits

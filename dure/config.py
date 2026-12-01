@@ -12,7 +12,7 @@ from pathlib import Path
 
 @dataclass
 class Schedule:
-    # weekday: Monday=0 ... Sunday=6, times are local (CAT)
+    # weekday: Monday=0 ... Sunday=6, times are local (Timor-Leste time)
     intake_open: tuple[int, str] = (0, "06:00")
     intake_close: tuple[int, str] = (2, "18:00")
     bidding_open: tuple[int, str] = (3, "08:00")     # the plan can be reviewed from intake close until this time
@@ -30,30 +30,30 @@ class Schedule:
 @dataclass
 class Grades:
     # Grade limits (max values). A lot that misses C is rejected.
-    moisture: dict = field(default_factory=lambda: {"A": 12.0, "B": 13.0, "C": 14.0})
-    foreign: dict = field(default_factory=lambda: {"A": 1.0, "B": 2.0, "C": 3.0})
-    splits: dict = field(default_factory=lambda: {"A": 10.0, "B": 20.0, "C": 30.0})
+    moisture: dict = field(default_factory=lambda: {"A": 11.5, "B": 12.0, "C": 12.5})
+    foreign: dict = field(default_factory=lambda: {"A": 0.5, "B": 1.0, "C": 2.0})
+    splits: dict = field(default_factory=lambda: {"A": 5.0, "B": 23.0, "C": 86.0})
     # Cold-start relative weights for blended settlement (A = 1.0).
-    cold_start_weights: dict = field(default_factory=lambda: {"A": 1.00, "B": 0.95, "C": 0.90})
+    cold_start_weights: dict = field(default_factory=lambda: {"A": 1.12, "B": 1.00, "C": 0.76})
     # Reserve factors applied to the reference price.
-    reserve_factor: dict = field(default_factory=lambda: {"A": 1.00, "B": 0.95, "C": 0.90})
+    reserve_factor: dict = field(default_factory=lambda: {"A": 1.10, "B": 0.97, "C": 0.72})
 
 
 @dataclass
 class Guardrails:
-    min_auction_kg: float = 5000.0          # about one truckload
+    min_auction_kg: float = 600.0           # a pickup load of parchment
     min_buyers: int = 2
     max_postpones_in_a_row: int = 1
     reserve_tolerance: float = 0.0          # clearing below reserve*(1-tol) needs approval
-    haul_cost_per_kg: float = 0.30          # ZMW, used in reserve calculation
-    truck_cap_per_kg: float = 0.45          # ZMW per kg; tenders above need approval
+    haul_cost_per_kg: float = 0.05          # $ per kg, used in the reserve calculation
+    truck_cap_per_kg: float = 0.08          # $ per kg; tenders above need approval
     express_risk: float = 70.0              # lot risk that triggers an express auction proposal
     express_ask_hour: int = 16              # the one daily question about a quick sale is asked from this hour (pooling for the day is over)
     express_open_hour: int = 8              # an approved quick sale opens at this hour the next day
     advice_risk: float = 50.0               # lot risk that triggers storage advice
     buyer_fixed_reputation: float = 70.0    # buyer reputation needed for a fixed order (an operator can make a written exception)
     premium_reputation: float = 70.0        # farmer reputation that qualifies for standing orders (and is sold first)
-    min_book_kg: float = 1000.0             # smallest product (book) worth auctioning on its own
+    min_book_kg: float = 150.0              # smallest product (book) worth auctioning on its own
     buyer_cap: float = 0.5                  # first pass of the allocation: no buyer takes more than this share of a product
     unit_kg: float = 25.0                   # coffee is allocated to buyers in units of this many kg
     newcomer_share: float = 0.2             # share of every standing order kept for farmers new to Dure
@@ -134,6 +134,12 @@ class Network:
 # Crop profiles: what the market trades, where, in which money and language, and how the intake
 # check grades it. A new market starts from one profile; every value can then be edited.
 DEFAULT_PROFILE = "coffee-tl"
+# Version of the market rules the profiles define (grades, guardrails, schedule, money). A settings file saved under an
+# older version is not allowed to override them: its old limits (a 5,000 kg minimum auction, say)
+# made weeks of a small coffee market fall through. Phones, security, AI and network choices are always kept.
+SETTINGS_REV = 4
+PROFILE_OWNED = ("guardrails", "grades", "schedule", "measures", "currency", "currency_name", "example_offer", "bag_kg",
+                 "timezone", "timezone_label", "languages", "market_name", "crop")
 PROFILES = {
     # Timor-Leste parchment coffee (the hackathon build): Tetum and English SMS, photo grading,
     # fine-tuned SMS reader. Grades follow the SCA green coffee defect count per 350 g sample.
@@ -145,11 +151,11 @@ PROFILES = {
                    "splits": {"A": 5.0, "B": 23.0, "C": 86.0},
                    "cold_start_weights": {"A": 1.12, "B": 1.00, "C": 0.76},
                    "reserve_factor": {"A": 1.10, "B": 0.97, "C": 0.72}},
-        "guardrails": {"min_auction_kg": 1500.0, "haul_cost_per_kg": 0.05, "truck_cap_per_kg": 0.08, "min_book_kg": 200.0},
+        "guardrails": {"min_auction_kg": 600.0, "haul_cost_per_kg": 0.05, "truck_cap_per_kg": 0.08, "min_book_kg": 150.0},
         "example_offer": "I have 50 kg of coffee, minimum $2.60",
         "network": {"latitude": -8.84, "longitude": 125.32},
     },
-    # Other crops (e.g. the earlier Zambia soybean pilot in kwacha) are added here as new profiles later. Until then
+    # Other crops are added here as new profiles later. Until then
     # Dure is coffee in US dollars only; settings saved under a removed profile are moved to coffee-tl at start.
 }
 
@@ -157,6 +163,7 @@ PROFILES = {
 @dataclass
 class Settings:
     profile: str = "coffee-tl"
+    rev: int = SETTINGS_REV
     market_name: str = "Dure"
     crop: str = "coffee"
     currency: str = "$"                     # US dollars (Timor-Leste's currency)
@@ -216,13 +223,19 @@ class Settings:
         """Settings from path; a new market (no file yet) starts from `profile`."""
         s = cls.for_profile(profile if profile in PROFILES else DEFAULT_PROFILE)
         s.migrated_from = ""
+        s.rules_reset = False
         if path.exists():
             raw = json.loads(path.read_text(encoding="utf-8"))
             if raw.get("profile") in PROFILES:
                 s = cls.for_profile(raw["profile"])
-                s.migrated_from = ""
+                s.migrated_from, s.rules_reset = "", False
+                if int(raw.get("rev") or 0) < SETTINGS_REV:
+                    for k in PROFILE_OWNED:          # an older file: the profile's current rules, not the saved ones
+                        raw.pop(k, None)
+                    s.rules_reset = True
+                raw.pop("rev", None)
             else:
-                # a profile Dure no longer ships (the soybean/kwacha pilot): start from coffee in US dollars and keep
+                # a profile Dure does not ship: start from coffee in US dollars and keep
                 # only what is not about the crop (phone pairing, security, AI choice, network switch)
                 s.migrated_from = str(raw.get("profile") or "unknown")
                 raw = {k: raw[k] for k in ("phones", "testphone", "security", "ai") if k in raw}
@@ -240,6 +253,13 @@ class Settings:
             for k, v in raw.items():
                 if hasattr(s, k):
                     setattr(s, k, v)
+            # money is defined by the profile, not by a saved file: an older settings.json could still carry the
+            # currency of an older version and show it on a coffee market that trades in US dollars
+            prof = PROFILES.get(s.profile)
+            if prof:
+                s.currency, s.currency_name = prof["currency"], prof["currency_name"]
+                if s.currency not in str(s.example_offer):
+                    s.example_offer = prof["example_offer"]
         return s
 
     def save(self, path: Path) -> None:

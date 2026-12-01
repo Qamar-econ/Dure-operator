@@ -643,6 +643,20 @@ svg.tv .fairdash { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 3 2; }
 .k-confirm { background: #dbe3f6; } .k-vote { background: #f6dccd; } .k-truck { background: #e2dcef; } .k-pickup { background: #e9dccf; }
 .k-pay { background: #d5ebe5; } .k-express { background: #f5cfc2; }
 html[data-theme="dark"] .gc-ev, html[data-theme="dark"] .gc-bar { color: #10192b; }
+/* The calendar's events are buttons, and the dark rule for every button (a dark fill) outranks the light-mode kind colours, so
+   in dark mode they were dark text on a dark fill. They keep their kind colours here, as mid-tones that the dark ink reads on. */
+html[data-theme="dark"] .gc-ev.k-pool, html[data-theme="dark"] .gc-bar.k-pool { background: #9fd0aa; }
+html[data-theme="dark"] .gc-ev.k-survey, html[data-theme="dark"] .gc-bar.k-survey { background: #b4c1de; }
+html[data-theme="dark"] .gc-ev.k-plan, html[data-theme="dark"] .gc-bar.k-plan { background: #e8cd93; }
+html[data-theme="dark"] .gc-ev.k-auction, html[data-theme="dark"] .gc-bar.k-auction { background: #9fbbec; }
+html[data-theme="dark"] .gc-ev.k-confirm, html[data-theme="dark"] .gc-bar.k-confirm { background: #aebde8; }
+html[data-theme="dark"] .gc-ev.k-vote, html[data-theme="dark"] .gc-bar.k-vote { background: #ebb99b; }
+html[data-theme="dark"] .gc-ev.k-truck, html[data-theme="dark"] .gc-bar.k-truck { background: #c4b7e2; }
+html[data-theme="dark"] .gc-ev.k-pickup, html[data-theme="dark"] .gc-bar.k-pickup { background: #d6bd9f; }
+html[data-theme="dark"] .gc-ev.k-pay, html[data-theme="dark"] .gc-bar.k-pay { background: #97d5c3; }
+html[data-theme="dark"] .gc-ev.k-express, html[data-theme="dark"] .gc-bar.k-express { background: #efab96; }
+html[data-theme="dark"] .gc-ev.closed { color: var(--muted); }
+html[data-theme="dark"] .gc-ev.past, html[data-theme="dark"] .gc-bar.past { opacity: .75; }
 .gc-pop { position: fixed; z-index: 60; background: var(--paper); border-radius: 14px; box-shadow: 0 8px 28px rgba(15,25,45,.18), 0 0 0 1px var(--line); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; max-width: 360px; }
 .gc-pop .t { font-weight: 600; font-size: 15px; display: flex; align-items: center; }
 
@@ -803,7 +817,7 @@ table.sortable th.on.desc .arr::after { content: "↓"; }
 .lrows { display: flex; flex-direction: column; gap: 8px; flex: 1; }
 .lrows > div { display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: center; font-size: 13px; }
 i.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
-.board { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
 .bk { background: var(--surf2); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
 .bkh { display: flex; gap: 6px; align-items: center; font-size: 12.5px; font-weight: 600; } .bkh .small { margin-left: auto; }
 .bk b { font-size: 20px; font-weight: 650; }
@@ -1008,13 +1022,6 @@ html[data-theme="dark"] .fx-head p.draft { color: var(--amber); }
 .rbbar b { display: block; height: 100%; border-radius: 3px; }
 @media (max-width: 560px) { .rings { grid-template-columns: 1fr; } .ringcard .rbody { grid-template-columns: 1fr; justify-items: center; } }
 
-.ladders { display: grid; grid-template-columns: 1fr; gap: 12px; }
-.ladder { border: 1px solid var(--line2); border-radius: 14px; padding: 12px 14px 6px; background: var(--surf, #fff); }
-.ladder .lh { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; } .ladder .lh .muted { margin-left: auto; }
-.ladder svg .grid { stroke: var(--line2); stroke-width: 1; opacity: .7; } .ladder svg .base { stroke: #aab4c3; stroke-width: 1; }
-.ladder svg .edge { stroke: #aab4c3; stroke-width: 1; } .ladder svg .floor { stroke: #c0392b; stroke-width: 1.25; stroke-dasharray: 5 4; }
-.ladder svg .mk { fill: #c0392b; font-weight: 600; } .ladder svg .lbl { fill: var(--ink); font-weight: 600; font-size: 11.5px; }
-.ladder svg .bid { cursor: pointer; } .ladder svg .bid:hover path { filter: brightness(.94); }
 .bk.so { background: none; border: 1px dashed var(--line2); }
 .repmini.pur b { background: #6d4fc2; } .repmini.pur { color: #5a3fa8; font-weight: 600; }
 /* v3.2 speed strip: ×N only; the clock dot turns amber while the simulation waits for a task */
@@ -1167,7 +1174,7 @@ details.notes .alert { margin-top: 6px; }
 .blist { display: flex; flex-direction: column; gap: 4px; overflow: auto; max-height: 80vh; }
 .bitem { text-align: left; display: grid; gap: 2px; padding: 9px 12px; border-radius: 10px; border: 1px solid transparent; background: none; }
 .bitem span { font-size: 12px; color: var(--muted); }
-.bitem.on { border-color: var(--line2); background: var(--card, #fff); }
+.bitem.on { border-color: var(--line2); background: var(--paper); }
 .bview { display: flex; flex-direction: column; gap: 8px; }
 .bbar { display: flex; justify-content: space-between; align-items: center; }
 .bpdf { width: 100%; flex: 1; min-height: 78vh; border: 1px solid var(--line2); border-radius: 10px; background: #fff; }
@@ -1326,6 +1333,7 @@ html[data-theme="dark"] .aicn.warn { background: #43350f; color: #f3dc9c; } html
 .dk-t { font: 600 15px var(--head); display: inline-flex; align-items: center; gap: 8px; margin-right: auto; }
 .dk-seg { display: inline-flex; background: var(--line2); border-radius: 9px; padding: 2px; margin: 0 4px; }
 .dk-seg button { border: 0; background: transparent; padding: 4px 10px; border-radius: 7px; font: 500 12.5px var(--body, inherit); color: var(--ink2); cursor: pointer; }
+.dk-seg button.ic { display: inline-flex; align-items: center; justify-content: center; padding: 4px 8px; }
 .dk-seg button[aria-selected="true"] { background: var(--paper); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(15,25,45,.12); }
 .dk-h .iconbtn { width: 30px; height: 30px; padding: 0; display: inline-grid; place-items: center; border-radius: 8px; }
 .dk-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px; overflow: hidden; border-radius: 0 0 15px 15px; }
@@ -1539,3 +1547,24 @@ html.has-drawer { overflow: hidden; scrollbar-gutter: stable; }
   .drawer.wide .chat { height: 560px; }
 }
 .drawer.wide .chat header { padding-right: 78px; }      /* the Close button sits at the corner, not over "live" */
+
+/* ---- dark mode: pieces whose light-mode colours (white text on a light accent, hard-coded light fills) did not read on the dark
+   theme. Found by checking the contrast of every text on every page in both themes. */
+.gdot.gB { color: #2a1d05; }
+.tv .rk { text-shadow: none; }
+html[data-theme="dark"] .tv-switch button.on { color: #152238; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
+html[data-theme="dark"] .tv-switch .on .s { color: #2f4468; }
+html[data-theme="dark"] .tv-switch .on i { background: rgba(21, 34, 56, .25); }
+html[data-theme="dark"] .gc-dh.today .dn { color: #152238; }
+html[data-theme="dark"] .gc-dh .dw, html[data-theme="dark"] .gc-dh.closed .dw { color: var(--ink2); }
+html[data-theme="dark"] .gc-dh.closed { opacity: .85; }
+html[data-theme="dark"] .tvk.fresh { background: var(--tv-fresh); color: var(--leaf); }
+html[data-theme="dark"] .repc .down, html[data-theme="dark"] b.down, html[data-theme="dark"] span.down { color: var(--cherry); }
+html[data-theme="dark"] .repc .up, html[data-theme="dark"] b.up, html[data-theme="dark"] span.up { color: var(--green); }
+html[data-theme="dark"] .repmini.pur { color: #b9a5f0; } html[data-theme="dark"] .repmini.pur b { background: #9b82e6; }
+
+/* dark mode, second contrast pass: labels and badges that kept their light-mode colours */
+html[data-theme="dark"] .stack.decide > .lbl { color: var(--ink); }
+html[data-theme="dark"] .count, html[data-theme="dark"] .nav .count, html[data-theme="dark"] .top #inboxbtn .k { color: #1b0f0a; }
+html[data-theme="dark"] .small.up { color: var(--green); }
+html[data-theme="dark"] .small.down { color: var(--cherry); }

@@ -19,14 +19,18 @@ ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern
 UninstallDisplayIcon={app}\Dure.exe
 SetupIconFile=dure.ico
+; makes Windows redraw icons after an install or update, so an older icon of the same shortcut does not stay on the desktop
+ChangesAssociations=yes
 
 [Files]
 Source: "..\dist\Dure\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "dure.ico"; DestDir: "{app}"; DestName: "Dure-icon.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Dure Market Operator"; Filename: "{app}\Dure.exe"
-Name: "{group}\Dure demo (simulated market)"; Filename: "{app}\Dure.exe"; Parameters: "--demo"
-Name: "{autodesktop}\Dure Market Operator"; Filename: "{app}\Dure.exe"
+Name: "{group}\Dure Market Operator"; Filename: "{app}\Dure.exe"; IconFilename: "{app}\Dure-icon.ico"
+Name: "{group}\Dure demo (simulated market)"; Filename: "{app}\Dure.exe"; Parameters: "--demo"; IconFilename: "{app}\Dure-icon.ico"
+Name: "{autodesktop}\Dure Market Operator"; Filename: "{app}\Dure.exe"; IconFilename: "{app}\Dure-icon.ico"
 
 [Run]
+Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden skipifdoesntexist
 Filename: "{app}\Dure.exe"; Parameters: "--demo"; Description: "Open the demo now"; Flags: nowait postinstall skipifsilent

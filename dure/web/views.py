@@ -165,12 +165,26 @@ def deal_detail(m, deal_id) -> dict | None:
     for j in jobs:
         d = m.participant(j["driver_id"]) if j["driver_id"] else None
         j["driver"] = d["name"] if d else None
-    insp = db.q(f"SELECT i.*, l.code FROM inspections i JOIN lots l ON l.id=i.lot_id WHERE l.auction_id=? ORDER BY i.id",
+    insp = db.q("SELECT i.*, l.code FROM inspections i JOIN lots l ON l.id=i.lot_id WHERE l.auction_id=? ORDER BY i.id",
                 (au["id"],))
     times = {"round1_close": au["round1_close"], "round2_close": au["round2_close"], "confirm_close": au["confirm_close"],
              "vote_close": (result.get("_pricing") or {}).get("vote_close")}
+    # while buyers are still bidding: what Dure would sell if bidding closed now (nothing is saved), so the turn grid and
+    # the rings fill in as bids arrive
+    prov = None
+    if au["status"] in ("round1", "round2"):
+        prov = {}
+        supply = m.book_supply(au["id"])
+        for book, kg_ in supply.items():
+            if book.startswith("contract-"):
+                continue
+            rows_ = []
+            for bid_, k_, p_ in m.allocate(m.latest_bids(au["id"], book), kg_):
+                rows_.append({"buyer_id": bid_, "buyer": (m.participant(bid_) or {}).get("name", "?"), "kg": k_, "price": p_})
+            if rows_:
+                prov[book] = rows_
     return {"summary": deal_summary(m, au), "stages": STAGES, "plan": plan, "books": books, "lots": lots,
-            "allocations": allocs, "trucks": jobs, "inspections": insp, "times": times,
+            "allocations": allocs, "provisional": prov, "trucks": jobs, "inspections": insp, "times": times,
             "votes": dict({s: sum(1 for l in lots if l["status"] == s) for s in ("priced", "yes", "no", "unsold")},
                           sold=sum(1 for l in lots if l["status"] in ("picked", "inspected", "settled")))}
 
