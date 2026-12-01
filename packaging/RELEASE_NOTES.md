@@ -2,7 +2,7 @@ Dure Market Operator for Windows, with its AI built in (offline). SMS in and out
 
 **What's new in v3.2.1**
 - **The simulation no longer has empty weeks.** A settings file saved by an older version could keep an old 5,000 kg minimum auction size, so a small coffee week was postponed and its coffee piled up in the next one (a pool that started with thousands of kg carried over). The market rules now always come from the crop profile; your phones, security, AI and network choices are kept. If you had changed the market limits yourself in Settings, set them again once.
-- **Dollars and coffee everywhere.** Prices that still showed "K" and an auction of another crop came from an old settings file. They now read in US dollars and coffee.
+- **Dollars and coffee everywhere.** Prices with an old currency sign and an auction of another crop came from an old settings file. They now read in US dollars and coffee.
 - **Restart the simulation.** Settings, General, Simulation: "Reset and run the simulation again" clears the practice market and plays five new weeks. You stay signed in; the live market is not touched.
 - **Bidding view.** While buyers bid, the turn grid (Overview) and the turn rings (Deals) fill in as bids arrive, as if bidding closed now. The separate bid chart is gone; the Bid board stays.
 - **Alerts keep their place.** The Alerts panel no longer jumps back to the top when it updates, and keeps the height you gave it. The Alerts and Messages tabs of the Inbox are icons.

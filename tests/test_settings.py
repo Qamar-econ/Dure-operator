@@ -8,7 +8,7 @@ def _stale(tmp_path, **over):
     s = Settings.for_profile("coffee-tl")
     j = json.loads(s.to_json())
     j.pop("rev")
-    j["currency"], j["crop"] = "K", "maize"
+    j["currency"], j["crop"] = "¤", "maize"
     j["guardrails"]["min_auction_kg"] = 5000.0
     j["phones"] = {"sell": {"serial": "abc", "port": 18765, "token": "t"}}
     j.update(over)
@@ -38,6 +38,6 @@ def test_saved_current_file_keeps_operator_edits(tmp_path):
 def test_currency_follows_the_profile_even_in_a_current_file(tmp_path):
     f = tmp_path / "settings.json"
     s = Settings.for_profile("coffee-tl")
-    s.currency = "K"
+    s.currency = "¤"
     s.save(f)
     assert Settings.load(f).currency == "$"
