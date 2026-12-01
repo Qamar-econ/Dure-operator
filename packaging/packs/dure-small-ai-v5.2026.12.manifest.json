@@ -1,6 +1,6 @@
 {
- "pack": "dure-small-ai-2026.11.3",
- "created": "2026-11-24T16:39:50+00:00",
+ "pack": "dure-small-ai-v5.2026.12",
+ "created": "2026-12-01T05:20:18+00:00",
  "min_app": "0.2.0",
  "models": [
   {
@@ -326,5 +326,5 @@
   ],
   "small_ai_min": 0.85
  },
- "notes": "Small AI v5.1: Llama 3.2 3B fine-tuned on the v5 reading and phrasing rows plus 2,400 farmer-voice paraphrases (teacher-written, rule-checked). Reads offers, changes, questions and complaints; also words the answers (checked by Dure before sending)."
+ "notes": "Dure Small AI v5 (rev 1): Llama 3.2 3B fine-tuned, 310 of 329 test messages fully right."
 }

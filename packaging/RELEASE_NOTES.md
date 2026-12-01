@@ -14,7 +14,7 @@ Dure Market Operator for Windows, with its AI built in (offline). SMS in and out
 
 **Files**
 - `Dure-Setup-*.exe`: the program for the market laptop (Windows 10 or 11, 64-bit; 16 GB of memory recommended, 8 GB minimum; about 6 GB of free disk with the Small AI). It includes the SMS readers, the photo grader and both phone apps.
-- `dure-small-ai-2026.11.3.durepack`: the Small AI model pack (about 2 GB, attached separately after the build). Bring it on a USB stick and choose it on Settings, AI. SHA-256: `777cb0d5bb65f91b50e52737ac0d49a1e2383cf11503af6a716dfc08fe3fe1dc`.
+- `dure-small-ai-v5.2026.12.durepack`: the Small AI model pack (about 2 GB, attached separately after the build). Bring it on a USB stick and choose it on Settings, AI. SHA-256: `01de8f510751097a2db46bcda14626d5a2ba4680d4d3200aa115e33950be038d`.
 - `DureRelay.apk`: for the two market phones with SIM cards (real SMS). Android 8 or later.
 - `DureTestPhone.apk`: for practice with the simulation. No SIM, no internet, USB cable only. Android 8 or later.
 
