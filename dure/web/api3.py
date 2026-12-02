@@ -225,15 +225,19 @@ def register(app, ctx: dict) -> None:
     # ---------------------------------------------------------------- the Overview (one screen)
     def intraday(week_id: int, anchor, until) -> list[dict]:
         """Kg newly offered in this cycle, hour by hour from the moment its offers opened (cancelled offers and coffee
-        carried over unsold from an earlier cycle left out, so two cycles compare like for like)."""
-        rows = db.q("SELECT kg, created_at FROM lots WHERE week_id=? AND status<>'cancelled' AND created_at>=? ORDER BY created_at",
+        carried over unsold from an earlier cycle left out, so two cycles compare like for like). Each point carries the
+        total and the same running sum for grades A, B and C."""
+        rows = db.q("SELECT kg, prelim_grade g, created_at FROM lots WHERE week_id=? AND status<>'cancelled' AND created_at>=? ORDER BY created_at",
                     (week_id, iso(anchor)))
-        out, acc, i = [], 0.0, 0
+        out, acc, i = [], {"kg": 0.0, "A": 0.0, "B": 0.0, "C": 0.0}, 0
         h = anchor
         while h <= until:
             while i < len(rows) and parse(rows[i]["created_at"]) <= h:
-                acc += rows[i]["kg"]; i += 1
-            out.append({"t": iso(h), "kg": round(acc)})
+                acc["kg"] += rows[i]["kg"]
+                if rows[i]["g"] in acc:
+                    acc[rows[i]["g"]] += rows[i]["kg"]
+                i += 1
+            out.append({"t": iso(h), **{k: round(v) for k, v in acc.items()}})
             h += timedelta(hours=1)
         return out
 
@@ -267,6 +271,8 @@ def register(app, ctx: dict) -> None:
             pa = m.times(prev)["intake_open"]
             last_series = intraday(prev["id"], pa, pa + timedelta(days=7))
         carried = db.val("SELECT COALESCE(SUM(kg),0) FROM lots WHERE week_id=? AND status<>'cancelled' AND created_at<?", (w["id"], iso(a)))
+        carried_by = {g: round(db.val("SELECT COALESCE(SUM(kg),0) FROM lots WHERE week_id=? AND status<>'cancelled' AND created_at<? AND prelim_grade=?",
+                                      (w["id"], iso(a), g)) or 0) for g in ("A", "B", "C")}
         same_time_last = next((x["kg"] for x in reversed(last_series) if parse(x["t"]) - parse(last_series[0]["t"]) <= now - a), 0) if last_series else 0
         lots_now = db.q("SELECT * FROM lots WHERE week_id=? AND status<>'cancelled'", (w["id"],))
         offered = sum(l["kg"] for l in lots_now)
@@ -374,7 +380,7 @@ def register(app, ctx: dict) -> None:
                             "SELECT p.name, SUM(d.kg) kg FROM demand d JOIN participants p ON p.id=d.buyer_id "
                             "WHERE d.week_id=? AND d.kg>0 GROUP BY d.buyer_id ORDER BY kg DESC", (w["id"],))],
                         "owed_farmers": db.val("SELECT COUNT(DISTINCT farmer_id) FROM settlements WHERE status<>'paid'")},
-                "series": {"this": cur_series, "last": last_series, "carried": round(carried)},
+                "series": {"this": cur_series, "last": last_series, "carried": round(carried), "carried_by": carried_by},
                 "grades": by_grade, "price": {g: e for g, e in (est.get("grades") or {}).items()},
                 "tasks": tasks, "n_tasks": n_tasks, "feed": feed, "weather": db.flag("weather"),
                 "problems": ib["problems"],

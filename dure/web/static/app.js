@@ -144,12 +144,55 @@ function emptyState(text, action) {
   return el("div", { class: "empty-state" }, el("span", {}, text),
     action ? el("button", { class: "tonal small", onclick: action[1] }, action[0]) : null);
 }
+// Every list is sortable: click a heading to sort ascending, again for descending, a third time for the original order.
+// What a row sorts by is the column's `k` where one is given (a timestamp behind "Sat 00:00", say), otherwise what the cell shows:
+// "$3,505", "1,057 kg" and "12%" sort as numbers, everything else as text; blanks always come last. The choice is remembered per list.
+function sortVal(c, r) {
+  let v = c.k ? c.k(r) : c.f(r);
+  if (v instanceof Node) v = v.textContent;
+  if (v === null || v === undefined || v === false) return null;
+  if (typeof v === "number") return isFinite(v) ? v : null;
+  v = String(v).trim();
+  if (v === "" || v === "-" || v === "–") return null;
+  const m = v.match(/^([+\-−]?)\s*\$?\s*(\d[\d,]*(?:\.\d+)?|\.\d+)\s*(?:kg|%|\/kg|GB|MB)?$/i);
+  return m ? (m[1] && m[1] !== "+" ? -1 : 1) * parseFloat(m[2].replace(/,/g, "")) : v;
+}
+function sortRows(cols, rows, st) {
+  const c = cols.find(x => x.h && x.h === st.h);
+  if (!c) return rows;
+  const dir = st.dir === "desc" ? -1 : 1;
+  return rows.map((r, i) => ({ r, i, v: sortVal(c, r) })).sort((a, b) => {
+    if (a.v === null && b.v === null) return a.i - b.i;
+    if (a.v === null) return 1; if (b.v === null) return -1;           // blanks last, whichever way it sorts
+    const an = typeof a.v === "number", bn = typeof b.v === "number";
+    const d = an && bn ? a.v - b.v : an !== bn ? (an ? -1 : 1) : String(a.v).localeCompare(String(b.v), undefined, { numeric: true, sensitivity: "base" });
+    return d ? d * dir : a.i - b.i;
+  }).map(x => x.r);
+}
 function table(cols, rows, opts = {}) {
   if (!rows || !rows.length) return emptyState(opts.empty || "Nothing here yet.", opts.action);
-  return el("div", { class: "tw", style: opts.max ? `max-height:${opts.max}px` : null }, el("table", {},
-    el("thead", {}, el("tr", {}, cols.map(c => el("th", { class: c.num ? "num" : null }, term(c.h))))),
-    el("tbody", {}, rows.map(r => el("tr", { class: opts.click ? "click" : null, onclick: opts.click ? () => opts.click(r) : null },
-      cols.map(c => el("td", { class: (c.num ? "num " : "") + (c.wrap ? "wrap" : "") }, c.f(r))))))));
+  const key = "dure-sort-" + (opts.id || cols.map(c => c.h).join("|"));
+  const load = () => { try { return JSON.parse(localStorage.getItem(key)) || opts.sort || {}; } catch (e) { return opts.sort || {}; } };
+  let st = load();
+  const wrap = el("div", { class: "tw", style: opts.max ? `max-height:${opts.max}px` : null });
+  const draw = () => {
+    const keep = [wrap.scrollTop, wrap.scrollLeft], list = sortRows(cols, rows, st);
+    wrap.replaceChildren(el("table", { class: "sortable" },
+      el("thead", {}, el("tr", {}, cols.map(c => {
+        const on = c.h && c.h === st.h;
+        return el("th", { class: (c.num ? "num " : "") + (c.h ? "sk " : "") + (on ? "on " + st.dir : ""), "aria-sort": on ? (st.dir === "desc" ? "descending" : "ascending") : null,
+          tabindex: c.h ? 0 : null, title: c.h ? "Click to sort; again to reverse; a third time for the original order" : null,
+          onclick: c.h ? () => { st = !on ? { h: c.h, dir: "asc" } : st.dir === "asc" ? { h: c.h, dir: "desc" } : {};
+            try { st.h ? localStorage.setItem(key, JSON.stringify(st)) : localStorage.setItem(key, "{}"); } catch (e) { } draw(); } : null,
+          onkeydown: c.h ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.currentTarget.click(); } } : null },
+          term(c.h), c.h ? el("i", { class: "arr" }) : null);
+      }))),
+      el("tbody", {}, list.map(r => el("tr", { class: opts.click ? "click" : null, onclick: opts.click ? () => opts.click(r) : null },
+        cols.map(c => el("td", { class: (c.num ? "num " : "") + (c.wrap ? "wrap" : "") }, c.f(r))))))));
+    wrap.scrollTop = keep[0]; wrap.scrollLeft = keep[1];
+  };
+  draw();
+  return wrap;
 }
 function panel(title, aside, ...kids) {
   return el("section", { class: "panel" }, title ? el("h3", {}, el("span", {}, title), aside ? el("span", { class: "muted" }, aside) : null) : null, ...kids);
@@ -1120,7 +1163,7 @@ async function openTasks() {
   drawer(el("div", { class: "stack" }, el("h2", {}, "Decisions waiting for you"),
     t.open.length ? t.open.map(x => taskCard(x)) : el("p", { class: "muted" }, "Nothing waits for you."),
     el("h3", { style: "margin-top:16px" }, "Decided recently"),
-    table([{ h: "When", f: r => dayhm(r.created_at) }, { h: "Decision", f: r => r.title }, { h: "Result", f: r => tag(r.status, r.status === "approved" ? "good" : "") },
+    table([{ h: "When", k: r => r.created_at, f: r => dayhm(r.created_at) }, { h: "Decision", f: r => r.title }, { h: "Result", f: r => tag(r.status, r.status === "approved" ? "good" : "") },
       { h: "By", f: r => r.resolved_by || "" }, { h: "Why", wrap: 1, f: r => r.reason }], t.done)));
 }
 
@@ -2346,12 +2389,12 @@ async function PAGES_registry(args) {
       const x = p[st.h], y = q[st.h], nx = x === null || x === undefined || x === "", ny = y === null || y === undefined || y === "";
       if (nx && ny) return 0; if (nx) return 1; if (ny) return -1;      // blanks always last
       return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), undefined, { numeric: true })) * (st.dir === "desc" ? -1 : 1); });
-    const pick = (c, num) => { st = { h: c, dir: st.h === c ? (st.dir === "asc" ? "desc" : "asc") : (num ? "desc" : "asc") };
+    const pick = (c) => { st = st.h !== c ? { h: c, dir: "asc" } : st.dir === "asc" ? { h: c, dir: "desc" } : {};          // same order of clicks as every other list: up, down, original
       try { localStorage.setItem(skey, JSON.stringify(st)); } catch (e) { } draw(); };
     holder.replaceChildren(shown.length ? el("div", { class: "sheet" }, el("table", { class: "sortable" },
       el("thead", {}, el("tr", {}, el("th", { class: "rn" }, ""), cols.map((c, i) => el("th", { class: "sk" + (st.h === c ? " on " + st.dir : ""), tabindex: 0,
         "aria-sort": st.h === c ? (st.dir === "desc" ? "descending" : "ascending") : null, title: "Click to sort; click again to reverse",
-        onclick: () => pick(c, typeof rows.find(r => typeof r[c] === "number") !== "undefined"), onkeydown: (e) => { if (e.key === "Enter") e.target.click(); } },
+        onclick: () => pick(c), onkeydown: (e) => { if (e.key === "Enter") e.target.click(); } },
         el("span", { class: "cl" }, colName(i)), words(c), el("i", { class: "arr" }))))),
       el("tbody", {}, shown.map((r, ri) => el("tr", {}, el("td", { class: "rn" }, ri + 1),
         cols.map((c, ci) => el("td", { class: typeof r[c] === "number" ? "num" : "", onclick: (e) => {
@@ -2477,7 +2520,7 @@ async function PAGES_money(args) {
   const kinds = [...new Set(m.ledger.map(r => r.kind))];
   let only = null;
   const lbox = el("div");
-  const drawL = () => lbox.replaceChildren(table([{ h: "When", f: r => dayhm(r.created_at) }, { h: "What", f: r => kindWords[r.kind] || r.kind },
+  const drawL = () => lbox.replaceChildren(table([{ h: "When", k: r => r.created_at, f: r => dayhm(r.created_at) }, { h: "What", f: r => kindWords[r.kind] || r.kind },
     { h: "From", f: r => ACCOUNT(r.credit, r.from) }, { h: "To", f: r => ACCOUNT(r.debit, r.to) }, { h: "Amount", num: 1, f: r => money(r.amount) }, { h: "Deal", f: r => r.wk ? r.wk + "-" + r.auction_id : "" },
     { h: "Ref", f: r => r.ref || "" }, { h: "By", f: r => r.by_user || "Dure" }], m.ledger.filter(r => !only || r.kind === only), { max: 360, click: r => r.auction_id && go("deals", r.auction_id, "money") }));
   const chips = el("div", { class: "row" }, [null, ...kinds].map(k => el("button", { class: "chip", "aria-pressed": String(k === only),
