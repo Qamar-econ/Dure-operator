@@ -41,11 +41,9 @@ can be added later as profiles.
 > **Status.** Prototype built for the World Bank Small AI for Development hackathon (2026). It has run in
 > simulation only, with invented farmers. Read [docs/ROADMAP.md](docs/ROADMAP.md) for what a pilot still needs.
 
-![The Dure dashboard: Overview during the auction-plan review](docs/images/dashboard.png)
+![The Dure dashboard: Overview during the auction, sealed bids closing in 30 minutes, grades A, B and C sold, the turn grid filling](docs/images/dashboard-auction.png)
 
-![The same Overview once the auction has started: sealed bids close in 30 minutes, grades A, B and C sold, the turn grid filling](docs/images/dashboard-auction.png)
-
-*The two dashboard pictures are the simulation with invented farmers and buyers. Other illustrations on this page are from the [operator manual](docs/manual/Dure-Prototype-Operator-Manual.pdf).*
+*The dashboard picture is the simulation with invented farmers and buyers. Other illustrations on this page are from the [operator manual](docs/manual/Dure-Prototype-Operator-Manual.pdf).*
 
 ## Quick start
 
