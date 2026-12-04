@@ -1,9 +1,12 @@
 Dure Market Operator
 
-Llama 3.2 is licensed under the Llama 3.2 Community License, Copyright (c) Meta Platforms, Inc. All Rights Reserved.
+Llama 3.2 is licensed under the Llama 3.2 Community License, Copyright © Meta Platforms, Inc. All Rights Reserved.
 
-Dure's Small AI is a fine-tune of Llama 3.2 3B Instruct. The Llama 3.2 Community License Agreement and Acceptable Use
-Policy are published by Meta at https://www.llama.com/llama3_2/license/ and https://www.llama.com/llama3_2/use-policy/.
+Built with Llama. Dure's Small AI is a fine-tune of Llama 3.2 3B Instruct and is named "Llama-Dure-reader-v51-3b-q4_k_m.gguf".
+The Llama 3.2 Community License Agreement and the Acceptable Use Policy are in this repository, unchanged, in
+licenses/Llama-3.2-Community-License.txt and licenses/Llama-3.2-Acceptable-Use-Policy.md (the same text as
+https://www.llama.com/llama3_2/license/ and https://www.llama.com/llama3_2/use-policy/). They apply to the Llama Materials
+and to Dure's fine-tune of them.
 
 The fonts and KaTeX files in dure/web/static/ are under the licences listed in dure/web/static/fonts-license.txt.
 Python and Android libraries installed from requirements*.txt and the Gradle files are under their own licences.

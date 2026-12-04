@@ -8,9 +8,14 @@ sell or create works based on any part of it, in whole or in part, without prior
 permission from the copyright holder. Access to this repository, or to a release download, does
 not by itself give any of these rights.
 
+Collaboration is welcome. A partner organisation, researcher or developer who wants to read, run,
+test or build on Dure, for example for an evaluation, a pilot or joint development, can ask for
+written permission at the address below; permission for a stated purpose is normally given.
+
 Third-party components keep their own licences and are not covered by this notice:
-- Llama 3.2 is licensed under the Llama 3.2 Community License, Copyright (c) Meta Platforms, Inc.
-  All Rights Reserved. Dure's Small AI is built with Llama.
+- Llama 3.2 is licensed under the Llama 3.2 Community License, Copyright © Meta Platforms, Inc.
+  All Rights Reserved. Dure's Small AI is built with Llama; the licence text is in
+  licenses/Llama-3.2-Community-License.txt, and the model pack is covered by it as well.
 - The fonts and KaTeX files in dure/web/static/ are under the licences listed in
   dure/web/static/fonts-license.txt.
 - Python and Android libraries installed from requirements*.txt and the Gradle files are under
