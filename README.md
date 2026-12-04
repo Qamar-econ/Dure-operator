@@ -162,6 +162,6 @@ is written to a hash-chained audit log. More in [docs/ARCHITECTURE.md](docs/ARCH
 
 ## Licence
 
-Proprietary, all rights reserved: no use, copying or redistribution without written permission.
+Proprietary, all rights reserved: no use, copying, or redistribution without written permission. Evaluation and non-commercial pilot review by prospective partners are welcomed—please reach out to discuss collaboration.
 See [LICENSE](LICENSE). Built with Llama (Llama 3.2 Community License); font and KaTeX licences
 are in `dure/web/static/`.
