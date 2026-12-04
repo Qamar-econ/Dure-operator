@@ -48,7 +48,10 @@ function tvDraw(o) {
       svg("text", { x: W - R + 8, y: Y(v) + 4, class: "ax" }, o.fmt(v)));
   }
   // time ticks
-  const span = t1 - t0, step = span > 20 * DAY ? 7 * DAY : span > 3 * DAY ? DAY : span > 18 * HOUR ? 6 * HOUR : HOUR * 3;
+  const span = t1 - t0, want = span > 20 * DAY ? 7 * DAY : span > 3 * DAY ? DAY : span > 18 * HOUR ? 6 * HOUR : HOUR * 3;
+  // the step grows with the time shown until neighbouring labels have room: a long history never runs the day names together
+  const plotW = Math.max(1, W - L - R), STEPS = [HOUR * 3, HOUR * 6, HOUR * 12, DAY, 2 * DAY, 7 * DAY, 14 * DAY, 28 * DAY];
+  const step = STEPS.find(s => s >= want && plotW * s / Math.max(1, span) >= (s >= DAY ? 58 : 46)) || STEPS[STEPS.length - 1];
   const off = -new Date(t0).getTimezoneOffset() * 60000;     // ticks fall on the clock the labels show, not on UTC
   const first = Math.ceil((t0 - off) / step) * step + off;
   for (let t = first; t <= t1; t += step) {

@@ -3,6 +3,11 @@
 Release pages carry the operator-facing notes (`packaging/RELEASE_NOTES.md`). This file keeps the
 history for developers.
 
+## Unreleased
+
+- Charts: the day labels on the time axis thin out as the history grows (every other day, then weekly, then every two weeks), so a month of history no longer prints the names on top of each other.
+- Dure's app window: "Open in its own window" (the inbox, or a tab dragged out) opens a window of the app, still signed in. Before, the app window handed the address to the default browser, which showed a second, signed-out Dure. A browser still gets an ordinary pop-up.
+
 ## v1.0.0 (2026-12-04)
 
 The first release. The development builds before it (0.1.0 to 3.2.1, 9 November to 1 December 2026) are withdrawn; their history stays below under the old numbers. Changes since 3.2.1:

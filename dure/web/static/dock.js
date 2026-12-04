@@ -79,11 +79,27 @@ function popWindow(kind, route, sx, sy, size) {
   // a page opens at the size of the window it came from (so it looks the same), but never larger than the screen
   const w = size ? size[0] : Math.max(900, Math.min(window.outerWidth || 1280, screen.availWidth - 40)), h = size ? size[1] : Math.max(640, Math.min(window.outerHeight || 860, screen.availHeight - 40));
   const left = Math.round(sx != null ? sx - w / 2 : (window.screenX || 0) + 70), top = Math.round(sy != null ? sy - 18 : (window.screenY || 0) + 50);
-  const f = window.open(urlFor(kind, route), name, `popup=yes,width=${Math.round(w)},height=${Math.round(h)},left=${left},top=${top}`);
+  const nat = nativeApi();
+  const f = nat ? nativeWindow(nat, name, location.origin + urlFor(kind, route), w, h, left, top)
+    : window.open(urlFor(kind, route), name, `popup=yes,width=${Math.round(w)},height=${Math.round(h)},left=${left},top=${top}`);
   if (!f) { toast("Your browser blocked the new window. Allow pop-ups for this site, then try again.", true); return null; }
   POP[name] = f;
   if (kind === "page") { const o = detRead(); o[route.split("/")[0]] = Date.now() + 8000; detWrite(o); detSync(); }   // the tab leaves the bar at once; the window takes over the heartbeat
   return f;
+}
+// In Dure's own app window (WebView2) window.open would show a second, signed-out Dure in the default browser, so the app
+// opens the window itself (window_api.py): same profile, still signed in. The handle answers like a browser window's
+// .closed and .focus(), which is all the rest of this file asks of it.
+const nativeApi = () => (window.pywebview && window.pywebview.api && typeof window.pywebview.api.pop === "function") ? window.pywebview.api : null;
+function nativeWindow(api, name, url, w, h, left, top) {
+  const hd = { closed: false, focus() { api.focus(name).catch(() => { }); } };
+  const stop = () => { hd.closed = true; clearInterval(hd.t); };
+  api.pop(url, name, Math.round(w), Math.round(h), left, top).then(r => {
+    if (r && r.ok) return;
+    stop(); toast("Dure could not open the window" + (r && r.error ? ": " + r.error : "") + ".", true); dkPopState();
+  }).catch(() => { stop(); dkPopState(); });
+  hd.t = setInterval(() => api.is_open(name).then(v => { if (!v) stop(); }).catch(stop), 1000);
+  return hd;
 }
 function popInbox(sx, sy) {
   const f = popWindow("inbox", "inbox", sx, sy, [440, Math.min(900, Math.max(620, screen.availHeight - 140))]);
