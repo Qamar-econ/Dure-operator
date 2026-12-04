@@ -7,6 +7,7 @@ history for developers.
 
 The first release. The development builds before it (0.1.0 to 3.2.1, 9 November to 1 December 2026) are withdrawn; their history stays below under the old numbers. Changes since 3.2.1:
 
+- `NOTICE` carries the Llama 3.2 attribution; the README says "Built with Llama" at the top.
 - Overview between cycles: at the first start and once a deal is sealed (stage `idle`) the picture of the last auction (turn grid, buyers) is not shown; "Nothing planned" comes first, with "Last cycle" beside it.
 - Every list sorts. `table()` is the one list component and now has clickable headings: ascending, descending, then the original order, remembered per list (`dure-sort-<headings>` in localStorage). A column sorts by its `k` where it has one (the timestamp behind "Sat 00:00"), otherwise by what the cell shows (`$3,505`, `1,057 kg`, `12%` as numbers); blanks last. `sortTable` is now the same component, and the Registry sheets follow the same order of clicks.
 - Coffee offered this cycle: the chart draws the total and grades A, B and C as separate lines in the grade colours (`/api/glance` `series.this[]` carries `A`, `B`, `C` beside `kg`, and `series.carried_by` what each carried over). The "carried over" label sits below its dot with a halo, clear of the rising line and the "now" mark.

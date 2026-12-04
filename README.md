@@ -36,6 +36,8 @@ the tools that train and package its AI. The default market is arabica coffee in
 Timor-Leste (`coffee-tl`), priced in US dollars; the rules do not depend on the country, and other crops
 can be added later as profiles.
 
+> **Built with Llama.** Dure's Small AI is a fine-tune of Llama 3.2 3B ([NOTICE](NOTICE)).
+>
 > **Status.** Prototype built for the World Bank Small AI for Development hackathon (2026). It has run in
 > simulation only, with invented farmers. Read [docs/ROADMAP.md](docs/ROADMAP.md) for what a pilot still needs.
 
