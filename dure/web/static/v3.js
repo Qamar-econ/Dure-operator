@@ -89,8 +89,13 @@ function tvDraw(o) {
   });
   (o.notes || []).forEach(n => {              // a labelled starting level, e.g. coffee carried over from the last cycle
     if (n.t < t0 || n.t > t1) return;
+    // The label sits below the starting level, where the chart is empty: above it the rising line and the "now" mark run through the text.
+    // Where there is no room underneath it goes above; a halo in the card's colour keeps it readable over a grid line or a mark.
+    const ny = Y(n.v) + 18, below = ny <= H - B - 4, nx = X(n.t) + 9, wide = n.label.length * 7.4;
+    const flip = nx + wide > W - R;
     g.append(svg("circle", { cx: X(n.t), cy: Y(n.v), r: 4, fill: n.color || INK, stroke: SURF, "stroke-width": 2 }),
-      svg("text", { x: X(n.t) + 9, y: Y(n.v) - 14, class: "ax nt" }, n.label));
+      svg("text", { x: flip ? X(n.t) - 9 : nx, y: below ? ny : Y(n.v) - 14, class: "ax nt", "text-anchor": flip ? "end" : "start",
+        stroke: SURF, "stroke-width": 4, "stroke-linejoin": "round", "paint-order": "stroke" }, n.label));
   });
   // legend that reads out the values at the cursor
   const legend = svg("text", { x: L + 2, y: 14, class: "legend-t" });
@@ -594,14 +599,21 @@ const PAGES_overview = async function () {
   const a1 = pw ? tOf(pw.end) : a0 + 7 * DAY;
   const lastShift = ser.last.length ? a0 - tOf(ser.last[0].t) : 0;
   const nowT = tOf(o.now), carr = ser.carried || 0;
-  const thisPts = ser.this.map(p => ({ t: tOf(p.t), v: p.kg + carr })).filter(p => p.t <= a1);
-  if (thisPts.length && nowT > thisPts[thisPts.length - 1].t) thisPts.push({ t: Math.min(nowT, a1), v: thisPts[thisPts.length - 1].v });   // the line runs on to now
+  // the running sum of new offers: the total, and the same for grade A, B and C (each starts from what it carried over)
+  const carrBy = ser.carried_by || {};
+  const runOf = (key, base) => {
+    const pts = ser.this.map(p => ({ t: tOf(p.t), v: (p[key] || 0) + base })).filter(p => p.t <= a1);
+    if (pts.length && nowT > pts[pts.length - 1].t) pts.push({ t: Math.min(nowT, a1), v: pts[pts.length - 1].v });   // the line runs on to now
+    return pts;
+  };
+  const thisPts = runOf("kg", carr);
   const lastPts = ser.last.map(p => ({ t: tOf(p.t) + lastShift, v: p.kg })).filter(p => p.t <= a1);
   if (lastPts.length && lastPts[lastPts.length - 1].t < a1) lastPts.push({ t: a1, v: lastPts[lastPts.length - 1].v });
   const offered = el("section", { class: "card" },
     el("div", { class: "ch" }, el("h3", {}, "Coffee offered this cycle"), el("span", { class: "muted small" },
-      "new offers · dashed: last cycle" + (ser.carried ? ` · starts from ${ser.carried.toLocaleString("en")} kg carried over` : ""))),
-    tvChart({ series: [{ name: "this cycle", color: ACCENT, area: true, step: true, pts: thisPts },
+      "new offers: total and grades A, B, C · dashed: last cycle total" + (ser.carried ? ` · starts from ${ser.carried.toLocaleString("en")} kg carried over` : ""))),
+    tvChart({ series: [{ name: "total", color: ACCENT, area: true, step: true, w: 2.4, pts: thisPts },
+      ...["A", "B", "C"].map(g => ({ name: g, color: GC[g], step: true, w: 1.8, pts: runOf(g, carrBy[g] || 0) })),
       { name: "last cycle", color: MUTED, dash: true, step: true, pts: lastPts }],
       fmt: (v) => compact(Math.max(0, v)) + " kg", zero: true, floor: 400, h: 240, t0: a0, t1: a1,
       marks: [{ t: tOf(o.now), label: "now", kind: "now" }],
@@ -620,7 +632,8 @@ const PAGES_overview = async function () {
   // the latest auction once it has a result: who sold, in what order, to whom
   let turns = null;
   const au0 = (o.stage || {}).auction;
-  if (au0 && ["round1", "round2", "confirm", "vote", "done"].includes(au0.status)) {
+  // Between cycles (a fresh start, or a deal that is sealed and paid) nothing is running: no picture of the last auction, "Nothing planned" comes first
+  if (au0 && (o.stage || {}).stage !== "idle" && ["round1", "round2", "confirm", "vote", "done"].includes(au0.status)) {
     try {
       // a finished auction does not change: fetch it once, not on every refresh of the page
       const ck = au0.id + ":" + au0.status;
@@ -740,7 +753,7 @@ async function openEvidence(t) {
   if (ev.weather) parts.push(el("h3", {}, "Forecast it used"), table([{ h: "Day", f: d => d.date }, { h: "Rain chance", f: d => d.rain_prob + "%" },
     { h: "Rain", f: d => `${d.rain_mm} mm` }], ev.weather));
   if (ev.bids && ev.bids.length) parts.push(el("h3", {}, "Latest bids"), table([{ h: "Buyer", f: r => r.name }, { h: "Product", f: r => BOOKNAME(r.book) },
-    { h: "Price", f: r => money(r.price) }, { h: "Kg", f: r => kg(r.kg) }, { h: "When", f: r => dayhm(r.created_at) }], ev.bids));
+    { h: "Price", f: r => money(r.price) }, { h: "Kg", f: r => kg(r.kg) }, { h: "When", k: r => r.created_at, f: r => dayhm(r.created_at) }], ev.bids));
   if (ev.messages && ev.messages.length) parts.push(el("h3", {}, `Messages with ${ev.person.name}`), el("div", { class: "feed-list" }, ev.messages.map(m => feedRow({ ...m, name: ev.person.name, phone: ev.person.phone }))));
   if (ev.deal) parts.push(el("button", { class: "tonal", onclick: () => { closeDrawer(); go("deals", ev.deal); } }, "Open the deal"));
   parts.push(el("p", { class: "small muted" }, "Everything above is read from the market's records at this moment."));
@@ -795,31 +808,8 @@ window.addEventListener("DOMContentLoaded", function slides() {
 
 
 // ------------------------------------------------------------------ Registry: sortable, filterable tables
-// Click a column heading to sort (again to reverse); the choice is remembered per list.
-function sortTable(cols, rows, o = {}) {
-  const key = "dure-sort-" + (o.id || "t");
-  let st = (() => { try { return JSON.parse(localStorage.getItem(key)) || o.sort || {}; } catch (e) { return o.sort || {}; } })();
-  const wrap = el("div");
-  const val = (c, r) => { const v = c.k ? c.k(r) : null; return v === null || v === undefined || v === "" ? null : v; };
-  const draw = () => {
-    const c = cols.find(x => x.h === st.h && x.k);
-    const list = c ? [...rows].sort((a, b) => { const x = val(c, a), y = val(c, b);
-      if (x === null && y === null) return 0; if (x === null) return 1; if (y === null) return -1;
-      return (typeof x === "string" ? x.localeCompare(y) : x - y) * (st.dir === "desc" ? -1 : 1); }) : rows;
-    if (!list.length) { wrap.replaceChildren(emptyState(o.empty || "Nothing here yet.", o.action)); return; }
-    wrap.replaceChildren(el("div", { class: "tw", style: o.max ? `max-height:${o.max}px` : null }, el("table", { class: "sortable" },
-      el("thead", {}, el("tr", {}, cols.map(x => el("th", { class: (x.num ? "num " : "") + (x.k ? "sk " : "") + (x.h === st.h ? "on " + st.dir : ""),
-        "aria-sort": x.h === st.h ? (st.dir === "desc" ? "descending" : "ascending") : null, tabindex: x.k ? 0 : null,
-        onclick: x.k ? () => { st = { h: x.h, dir: st.h === x.h && st.dir === "asc" ? "desc" : st.h === x.h && st.dir === "desc" ? "asc" : (x.num ? "desc" : "asc") };
-          try { localStorage.setItem(key, JSON.stringify(st)); } catch (e) { } draw(); } : null,
-        onkeydown: x.k ? (e) => { if (e.key === "Enter") e.target.click(); } : null }, term(x.h), x.k ? el("i", { class: "arr" }) : null)))),
-      el("tbody", {}, list.map(r => el("tr", { class: o.click ? "click" : null, onclick: o.click ? () => o.click(r) : null },
-        cols.map(x => el("td", { class: (x.num ? "num " : "") + (x.wrap ? "wrap" : "") }, x.f(r)))))))));
-    wrap._list = list;
-  };
-  draw();
-  return wrap;
-}
+// Every list now sorts (see table() in app.js); sortTable stays as the name the registry-style lists use.
+function sortTable(cols, rows, o = {}) { return table(cols, rows, o); }
 function csvDownload(name, cols, rows) {
   const q = (v) => { v = v === null || v === undefined ? "" : String(v); v = /^[=+\-@\t\r]/.test(v) ? "'" + v : v; return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
   const out = [cols.map(c => q(c.h)).join(","), ...rows.map(r => cols.map(c => q(c.csv ? c.csv(r) : c.k ? c.k(r) : "")).join(","))].join("\r\n");
@@ -853,7 +843,7 @@ function repPanel(ev, cur) {
   const chart = pts.length > 1 ? tvChart({ series: [{ name: "reputation", color: ACCENT, step: true, area: true, pts }],
     fmt: (x) => Math.round(x), w: 560, h: 150, min: 0, max: 100, marks: [], bands: [{ y: 70, label: "fixed orders from 70" }] }) : null;
   return panel("Reputation", `${Math.round(cur)} now · ${real.length} change${real.length === 1 ? "" : "s"}`,
-    chart, real.length ? table([{ h: "When", f: e => dayhm(e.created_at) }, { h: "What happened", f: e => REP_WORDS[e.kind] || words(e.kind) },
+    chart, real.length ? table([{ h: "When", k: e => e.created_at, f: e => dayhm(e.created_at) }, { h: "What happened", f: e => REP_WORDS[e.kind] || words(e.kind) },
       { h: "About", f: e => e.note || "" }, { h: "Change", num: 1, f: e => el("b", { class: e.delta > 0 ? "up" : "down" }, (e.delta > 0 ? "+" : "") + e.delta) }],
       [...real].reverse(), { max: 220 }) : el("p", { class: "muted small" }, "No changes yet. Delivering as promised raises it; no-shows and wrong grades lower it."));
 }
@@ -1015,7 +1005,7 @@ async function PAGES_plan(args) {
   drawSteps(); drawMap(); runCheck();
   const list = el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "All cycles"), el("span", { class: "muted small" }, "click a planned cycle to change it")),
     table([{ h: "Cycle", f: c => el("b", {}, c.label) }, { h: "Crop", f: c => cap(c.crop) }, { h: "Length", f: c => c.auto ? "1 week (automatic)" : (P.presets[c.preset] || { label: "custom" }).label },
-      { h: "Offers open", f: c => dayhm(c.times.intake_open) }, { h: "Auction", f: c => dayhm(c.times.bidding_open) }, { h: "Pickup", f: c => new Date(tOf(c.times.pickup)).toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short" }) },
+      { h: "Offers open", k: c => c.times.intake_open, f: c => dayhm(c.times.intake_open) }, { h: "Auction", k: c => c.times.bidding_open, f: c => dayhm(c.times.bidding_open) }, { h: "Pickup", k: c => c.times.pickup, f: c => new Date(tOf(c.times.pickup)).toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short" }) },
       { h: "State", f: c => tag(...(PLAN_STATE[c.state] || [c.state, ""])) }, { h: "Note", wrap: 1, f: c => c.notes || "" }],
       [...P.cycles].reverse().slice(0, 30), { click: c => c.editable && go("plan", c.id), empty: "No cycles yet." }));
   const auto = !P.planning ? el("section", { class: "card plan-auto" }, el("b", {}, "Dure runs a one-week cycle every week by itself."),
@@ -1188,7 +1178,7 @@ async function pricesStudio() {
     table([{ h: "", f: v => tex(v.symbol) }, { h: "Type", f: v => el("code", {}, v.name) }, { h: "What it is", wrap: 1, f: v => el("span", {}, v.about, v.unit ? el("span", { class: "muted" }, ` (${v.unit})`) : null) },
       ...["A", "B", "C"].map(g => ({ h: gdot(g), num: 1, f: v => fmtVar(v.values[g], v.unit) }))], F.vars));
   const logBox = el("div", {});
-  const drawLog = () => logBox.replaceChildren(table([{ h: "When", f: r => dayhm(r.at) }, { h: "Who", f: r => r.by }, { h: "Formula", wrap: 1, f: r => el("code", { class: "small" }, r.expr) },
+  const drawLog = () => logBox.replaceChildren(table([{ h: "When", k: r => r.at, f: r => dayhm(r.at) }, { h: "Who", f: r => r.by }, { h: "Formula", wrap: 1, f: r => el("code", { class: "small" }, r.expr) },
     { h: "Why", wrap: 1, f: r => r.note }, { h: "", f: r => el("button", { class: "ghost small", onclick: () => { S.expr = r.expr; ta.value = r.expr; S.params = Object.entries(r.params || {}).map(([k, v]) => ({ k, v }));
       drawParams(); Object.assign(S.knobs, r.knobs || {}); S.learn = (r.knobs || {}).learn !== false; drawKnobs(); editor.hidden = false; changed(); } }, "Load") }],
     F.log, { empty: "No changes yet: Dure's standard formula has always been used." }));

@@ -1,0 +1,30 @@
+name: retire-old-releases
+# One-time clean-up for v1.0.0: removes the development releases 0.1.0 to 3.2.1 and the old reader-v4 model build, with their
+# tags and files. The release reader-v51-build stays: the model pack is built from it.
+# This cannot be undone. Start it by hand and type "delete" to confirm.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type delete to remove the old releases and their tags'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  retire:
+    if: inputs.confirm == 'delete'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Remove the old releases and their tags
+        run: |
+          for t in v0.1.0 v0.2.0 v0.2.1 v0.2.2 v3.0.0 v3.1.0 v3.2.0 v3.2.1 v3.2.2 reader-v4-build; do
+            if gh release view "$t" >/dev/null 2>&1; then gh release delete "$t" --cleanup-tag --yes && echo "deleted $t"; else echo "no release $t"; fi
+          done
+      - name: Name the model build
+        run: |
+          gh release edit reader-v51-build --title "Model build - reader v5.1 (in pack v5.2026.12)"

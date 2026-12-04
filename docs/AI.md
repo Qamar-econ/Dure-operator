@@ -59,7 +59,7 @@ CPU cores.
 | Test | Result | Honest note |
 | --- | --- | --- |
 | Small AI on fresh hand-written English test messages (`test_reader_v4c`) | 38 of 40 fully right (95%) | written by the team, not real farmers' texts; about 3.5 s a message on 2 CPU cores |
-| Intent model + rules, same 40 messages | 35 of 40 (88%) since v3.2 (was 30 of 40) | retrained with `intent_extra.tsv`; v4c was used to pick between two weightings, so it is no longer fully held out |
+| Intent model + rules, same 40 messages | 35 of 40 (88%) after the retraining (was 30 of 40) | retrained with `intent_extra.tsv`; v4c was used to pick between two weightings, so it is no longer fully held out |
 | Intent model + rules, `test_reader_v4` (151) and `v4b` (40) | 140/151 and 39/40 | unchanged |
 | 151-message set, Llama 3.2 3B as released (few-shot, no fine-tune) | 69% alone, 91% as tie-breaker; intent model + rules 93% | so the untuned 3B is not used |
 | Llama 3.2 1B LoRA fine-tune | scored below the intent model | not used |

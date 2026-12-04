@@ -3,7 +3,16 @@
 Release pages carry the operator-facing notes (`packaging/RELEASE_NOTES.md`). This file keeps the
 history for developers.
 
-## Unreleased
+## v1.0.0 (2026-12-04)
+
+The first release. The development builds before it (0.1.0 to 3.2.1, 9 November to 1 December 2026) are withdrawn; their history stays below under the old numbers. Changes since 3.2.1:
+
+- `NOTICE` carries the Llama 3.2 attribution; the README says "Built with Llama" at the top.
+- Overview between cycles: at the first start and once a deal is sealed (stage `idle`) the picture of the last auction (turn grid, buyers) is not shown; "Nothing planned" comes first, with "Last cycle" beside it.
+- Every list sorts. `table()` is the one list component and now has clickable headings: ascending, descending, then the original order, remembered per list (`dure-sort-<headings>` in localStorage). A column sorts by its `k` where it has one (the timestamp behind "Sat 00:00"), otherwise by what the cell shows (`$3,505`, `1,057 kg`, `12%` as numbers); blanks last. `sortTable` is now the same component, and the Registry sheets follow the same order of clicks.
+- Coffee offered this cycle: the chart draws the total and grades A, B and C as separate lines in the grade colours (`/api/glance` `series.this[]` carries `A`, `B`, `C` beside `kg`, and `series.carried_by` what each carried over). The "carried over" label sits below its dot with a halo, clear of the rising line and the "now" mark.
+
+## v3.2.1 (development build, re-released 2026-12-01)
 
 - One Dure at a time. The program takes an operating-system lock (a named mutex on Windows, a file lock elsewhere) at its very first moment; the old check looked at the port, which Dure binds only after loading its database, so two quick launches both passed and left two windows and two tray icons. A second launch now asks the first to come to the front and ends. In the page, every open window claims the market (`POST /api/client/claim`, heartbeat `/api/client/beat`, `/api/client/release`; `dure/web/instance.py`): a second window or browser tab says "Dure is already open" with "Use Dure in this window", and the first one is told it was taken over.
 - Start on the Overview: with the last cycle closed and nothing planned (`needs_plan`), Dure starts on the Overview ("Plan the next cycle") whatever address was open; a deal page that is open when its cycle closes is taken there once.
@@ -12,8 +21,6 @@ history for developers.
 - Calling. The SMS pane has a phone button at its top right, and a "Call a farmer back" alert has Send SMS (opens the person with the text box ready) and Call. `POST /api/people/{id}/call` asks the relay phone to dial (`POST /call` on the relay, v3.0.0+ of the app: Telecom `placeCall` with the new Phone permission, or a notification to tap when it is not granted); the operator talks on the phone. Without a connected relay phone the computer's own phone app is offered through a `tel:` link; in the simulation the call is only recorded. The relay app needs the new APK.
 - The simulation skips what cannot matter: the weekend and the night outside the calendar (21:00 to 05:45, Monday 04:45 so the Monday price still comes at 05:00) pass in one jump (`Simulator.skip_quiet`). It stops before anything that is due (cycle steps, auction and truck deadlines, planned texts), and the simulated people's weekend texts arrive on Monday morning. "Skip to the next step" uses it too.
 - Windows notifications and the tray carry the new icon: the program sets its own AppUserModelID (`Dure.MarketOperator.3`), the same id as the Start-menu and desktop shortcuts, so Windows no longer shows the icon it remembered for the old Dure.exe.
-
-## v3.2.1 (re-released 2026-12-01)
 
 - Settings: a settings file now carries a version (`rev`). A file saved by an older version no longer overrides the market rules of its profile (guardrails, grades, schedule, measures, currency, crop, timezone): they are taken from the profile once, and the file is saved with the new version. Phones, security, AI, network, billing and truck choices are kept. Defaults in the code (guardrails, grades, haul costs) are now the coffee profile's values, so no leftover limit or currency of an older crop can appear.
 - The simulation can be reset from Settings, General (`POST /api/mode` with `reset_sim`): the hub drops the practice market, prepares a new one from the real date and time, and moves the operator's session into it. The Inbox panel is hidden while it is prepared.

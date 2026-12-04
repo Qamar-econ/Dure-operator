@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v3.2.1-1D3461?style=flat-square"></a>
+  <a href="../../releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.0.0-1D3461?style=flat-square"></a>
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11%20%C2%B7%20Android%208%2B-1D3461?style=flat-square">
   <img alt="Small AI" src="https://img.shields.io/badge/Small%20AI-v5%20(Llama%203.2%203B)-A8741A?style=flat-square">
   <img alt="Status" src="https://img.shields.io/badge/status-prototype%20%C2%B7%20simulation%20only-6B7280?style=flat-square">
@@ -36,6 +36,8 @@ the tools that train and package its AI. The default market is arabica coffee in
 Timor-Leste (`coffee-tl`), priced in US dollars; the rules do not depend on the country, and other crops
 can be added later as profiles.
 
+> **Built with Llama.** Dure's Small AI is a fine-tune of Llama 3.2 3B ([NOTICE](NOTICE)).
+>
 > **Status.** Prototype built for the World Bank Small AI for Development hackathon (2026). It has run in
 > simulation only, with invented farmers. Read [docs/ROADMAP.md](docs/ROADMAP.md) for what a pilot still needs.
 
@@ -46,7 +48,7 @@ can be added later as profiles.
 ## Quick start
 
 **Windows (users):** download `Dure-Setup-<version>.exe` from
-the [latest release](../../releases/latest) (v3.2.1), install, open **Dure** and choose **Simulation** or **Live market**.
+the [latest release](../../releases/latest) (v1.0.0), install, open **Dure** and choose **Simulation** or **Live market**.
 Step by step, including the Small AI pack and the phones: **[docs/INSTALL.md](docs/INSTALL.md)**.
 
 **From source (developers):**
