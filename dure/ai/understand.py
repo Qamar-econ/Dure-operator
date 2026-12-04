@@ -190,7 +190,7 @@ class Understander:
         ia, it, ic = self.intent.predict(msg, ctx)
         # Only Dure's own fine-tune (dure-reader-v5 and later) is used as the Small AI: any other model would not know the
         # task. It reads every message (SMALL_AI_MODE "all") or only those the intent model is unsure about.
-        fine_tuned = bool(re.search(r"dure-reader-v\d", str(getattr(self.llm, "model_path", ""))))
+        fine_tuned = bool(re.search(r"dure-reader-v\d", str(getattr(self.llm, "model_path", "")), re.I))
         if fine_tuned and getattr(self.llm, "available", False) and (self.mode == "all" or ic < UNSURE):
             ai = clean(self.llm.complete(llama_prompt(SYSTEM, f"ctx={ctx}\n{msg}"), max_tokens=48))
         second = {"act": ia, "topic": it, "confidence": round(ic, 2)}

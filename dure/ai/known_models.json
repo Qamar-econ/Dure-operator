@@ -44,5 +44,13 @@
     "source": "Built from meta-llama/Llama-3.2-3B-Instruct + Dure LoRA v5.1 (QLoRA; reading rows plus 2,400 farmer-voice paraphrases written by a teacher model and checked by rules), merged, Q4_K_M (Qamar-econ/Dure-operator release reader-v51-build)",
     "license": "Llama 3.2 Community License",
     "note": "Small AI reader and answer phraser (v5.1). All fields correct on 329 hand-written messages: see docs/AI.md."
+  },
+  "Llama-Dure-reader-v51-3b-q4_k_m.gguf": {
+    "tier": "small_ai",
+    "crop": "coffee",
+    "sha256": "dc4f44469f6832db857ef0f9dcc59223ebffe93c18d80d3aa024b5fd5003537c",
+    "source": "Built from meta-llama/Llama-3.2-3B-Instruct + Dure LoRA v5.1 (QLoRA; reading rows plus 2,400 farmer-voice paraphrases written by a teacher model and checked by rules), merged, Q4_K_M (Qamar-econ/Dure-operator release reader-v51-build); Built with Llama",
+    "license": "Llama 3.2 Community License",
+    "note": "Small AI reader and answer phraser (v5.1). All fields correct on 329 hand-written messages: see docs/AI.md."
   }
 }

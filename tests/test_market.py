@@ -434,7 +434,7 @@ def test_small_ai_cannot_invent_numbers():
     """The Small AI may say what a message means; a number it returns is kept only if the message states it."""
     from types import SimpleNamespace
     from dure.ai.understand import Understander
-    sa = SimpleNamespace(available=True, model_path="dure-reader-v51-3b-q4_k_m.gguf",
+    sa = SimpleNamespace(available=True, model_path="Llama-Dure-reader-v51-3b-q4_k_m.gguf",
                          complete=lambda prompt, max_tokens=48: '{"act": "offer", "kg": 900, "ask": 3.5, "bags": 4}')
     out = Understander(sa).read("selling my coffee, it is dry, the sacks near the road")
     assert out["act"] == "offer"
@@ -1168,3 +1168,14 @@ def test_cycle_briefs_are_written_kept_and_printable(tmp_path):
     b = cycle_brief.stored(s.m, idx[0]["label"])
     assert b["summary"] and b["recommend"] and len(b["kpis"]) == 4
     assert cycle_brief.pdf(b)[:5] == b"%PDF-"
+
+
+def test_llama_prefixed_model_name_is_recognised_as_dures_fine_tune():
+    """The model carries the 'Llama' prefix the Llama 3.2 licence asks for; both name checks must still accept it."""
+    from types import SimpleNamespace
+    from dure.ai import phrase
+    from dure.ai.understand import Understander
+    sa = SimpleNamespace(available=True, model_path="Llama-Dure-reader-v51-3b-q4_k_m.gguf",
+                         complete=lambda prompt, max_tokens=48: '{"act": "greeting"}')
+    assert phrase.supported(sa)
+    assert Understander(sa).read("good morning, hello")["act"] == "greeting"

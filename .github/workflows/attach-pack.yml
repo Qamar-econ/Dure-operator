@@ -13,11 +13,19 @@ on:
       pack:
         description: "Pack name"
         required: true
-        default: "dure-small-ai-v5.2026.12"
+        default: "Llama-Dure-small-ai-v5.2026.12"
       source:
         description: "Release that holds the model file named in the manifest"
         required: true
         default: "reader-v51-build"
+      source_file:
+        description: "Only if the model file on the source release still has an older name: that name. It is renamed there and in the pack to the name in the manifest"
+        required: false
+        default: ""
+      remove_assets:
+        description: "Assets to delete from the tag first, space separated (a superseded pack and its .sha256)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -30,6 +38,8 @@ jobs:
       PACK: ${{ inputs.pack }}
       TAG: ${{ inputs.tag }}
       SOURCE: ${{ inputs.source }}
+      SOURCE_FILE: ${{ inputs.source_file }}
+      REMOVE: ${{ inputs.remove_assets }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,14 +49,24 @@ jobs:
           python-version: "3.12"
       - name: Check the inputs
         run: |
-          [[ "$PACK" =~ ^[a-z0-9.-]+$ ]] || { echo "bad pack name"; exit 1; }
+          [[ "$PACK" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "bad pack name"; exit 1; }
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad tag"; exit 1; }
           [[ "$SOURCE" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad source"; exit 1; }
+          [[ -z "$SOURCE_FILE" || "$SOURCE_FILE" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad source_file"; exit 1; }
+          [[ -z "$REMOVE" || "$REMOVE" =~ ^[A-Za-z0-9._\ -]+$ ]] || { echo "bad remove_assets"; exit 1; }
           test -f "packaging/packs/$PACK.manifest.json"
       - name: Fetch the model file named in the manifest
         run: |
           FILE=$(python -c "import json,os; m=json.load(open(f'packaging/packs/{os.environ[\"PACK\"]}.manifest.json')); print(m['models'][0]['file'])")
-          gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" -p "$FILE" -D "$RUNNER_TEMP/m"
+          if [ -n "$SOURCE_FILE" ] && [ "$SOURCE_FILE" != "$FILE" ]; then
+            # the published model file still has its old name: fetch it, give it the manifest's name, and replace it on the source release
+            gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" -p "$SOURCE_FILE" -D "$RUNNER_TEMP/m"
+            mv "$RUNNER_TEMP/m/$SOURCE_FILE" "$RUNNER_TEMP/m/$FILE"
+            gh release upload "$SOURCE" "$RUNNER_TEMP/m/$FILE" -R "$GITHUB_REPOSITORY" --clobber
+            gh release delete-asset "$SOURCE" "$SOURCE_FILE" -R "$GITHUB_REPOSITORY" --yes
+          else
+            gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" -p "$FILE" -D "$RUNNER_TEMP/m"
+          fi
           echo "FILE=$FILE" >> "$GITHUB_ENV"
       - name: Assemble, verify and attach
         run: |
@@ -82,3 +102,4 @@ jobs:
           PY
           (cd "$RUNNER_TEMP" && sha256sum "$PACK.durepack" | tee "$PACK.durepack.sha256")
           gh release upload "$TAG" "$RUNNER_TEMP/$PACK.durepack" "$RUNNER_TEMP/$PACK.durepack.sha256" -R "$GITHUB_REPOSITORY" --clobber
+          for a in $REMOVE; do gh release delete-asset "$TAG" "$a" -R "$GITHUB_REPOSITORY" --yes; done
