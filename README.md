@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v3.2.1-1D3461?style=flat-square"></a>
+  <a href="../../releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v1.0.0-1D3461?style=flat-square"></a>
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11%20%C2%B7%20Android%208%2B-1D3461?style=flat-square">
   <img alt="Small AI" src="https://img.shields.io/badge/Small%20AI-v5%20(Llama%203.2%203B)-A8741A?style=flat-square">
   <img alt="Status" src="https://img.shields.io/badge/status-prototype%20%C2%B7%20simulation%20only-6B7280?style=flat-square">
@@ -46,7 +46,7 @@ can be added later as profiles.
 ## Quick start
 
 **Windows (users):** download `Dure-Setup-<version>.exe` from
-the [latest release](../../releases/latest) (v3.2.1), install, open **Dure** and choose **Simulation** or **Live market**.
+the [latest release](../../releases/latest) (v1.0.0), install, open **Dure** and choose **Simulation** or **Live market**.
 Step by step, including the Small AI pack and the phones: **[docs/INSTALL.md](docs/INSTALL.md)**.
 
 **From source (developers):**

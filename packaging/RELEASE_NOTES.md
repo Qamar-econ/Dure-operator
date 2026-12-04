@@ -1,36 +1,16 @@
 Dure Market Operator for Windows, with its AI built in (offline). SMS in and out are English only for now.
 
-**What's new in v3.2.2**
-- **Overview between cycles.** At the first start, and once a deal is sealed and paid, the picture of the last auction is gone: "Nothing planned" comes first, with "Last cycle" beside it.
-- **Every list sorts.** Click a heading to sort up, again to sort down, a third time for the original order. Dure remembers the choice for each list.
-- **Coffee offered this cycle.** The chart draws the total and grades A, B and C as separate lines, in the grade colours. The "carried over" note sits below its dot and no longer collides with the lines.
+**Dure v1.0.0, the first release.** The development builds before it (0.1.0 to 3.2.1, November 2026) are withdrawn; this one replaces them all. Install it over an older one and your market data stays.
 
-**What was new in v3.2.1 (re-released 1 December)**
-- **One Dure at a time.** Starting Dure twice no longer opens two windows and two tray icons: the second start brings the first to the front. A second window or browser tab says "Dure is already open" and offers to take over.
-- **Start on the Overview.** With the last cycle closed and nothing planned, Dure opens on "Plan the next cycle".
-- **Alerts and Live messages inside the Overview** again, as before 3.2.1. On other pages a slim handle at the screen edge opens them as a side panel.
-- **Calling a farmer.** A phone button in the SMS pane, and Send SMS and Call on the "Call a farmer back" alert. With a relay phone connected the phone dials; the operator talks on it. This needs the new `DureRelay.apk` and its Phone permission.
-- **The person window closes with an X** at the top, no longer overlapping the SMS header.
-- **The simulation skips weekends and the quiet night** (21:00 to 05:45) in one jump, and stops before anything that is due.
-- **Windows notifications and the tray show the new icon.**
-- **The simulation no longer has empty weeks.** A settings file saved by an older version could keep an old 5,000 kg minimum auction size, so a small coffee week was postponed and its coffee piled up in the next one (a pool that started with thousands of kg carried over). The market rules now always come from the crop profile; your phones, security, AI and network choices are kept. If you had changed the market limits yourself in Settings, set them again once.
-- **Dollars and coffee everywhere.** Prices with an old currency sign and an auction of another crop came from an old settings file. They now read in US dollars and coffee.
-- **Restart the simulation.** Settings, General, Simulation: "Reset and run the simulation again" clears the practice market and plays five new weeks. You stay signed in; the live market is not touched.
-- **Bidding view.** While buyers bid, the turn grid (Overview) and the turn rings (Deals) fill in as bids arrive, as if bidding closed now. The separate bid chart is gone; the Bid board stays.
-- **Alerts keep their place.** The Alerts panel no longer jumps back to the top when it updates, and keeps the height you gave it. The Alerts and Messages tabs of the Inbox are icons.
-- **Dark mode.** The calendar's events are readable again, and low-contrast text elsewhere was fixed.
-- **Preparing the simulation** no longer shows a time estimate (it was not accurate).
-- **Realistic volumes in the simulation.** 100 smallholder farms with harvest-season supply (offers of about 25 to 100 kg, about one tonne a week at the peak) and exporters, traders, roasters and cafés asking for 50 to 340 kg each, a little more than the farms offer. The minimum auction is now 600 kg.
-- **Faster simulation start.** Preparing the practice market takes about half as long.
-- **Desktop icon.** The installer makes Windows redraw icons, so the new Dure icon replaces the old red one on the desktop shortcut.
-
-**Also in v3.2.1 (first released 25 November)**
-- **Better Small AI (v5.1).** It reads farmers' messages in more of their own words, hands questions that belong to the Dure officer over word for word, and words every answer, which Dure checks before sending. On the team's 329 test messages it gets 310 fully right (v4: 294). They are written by the team, not real farmers.
-- **Inbox panel.** Alerts and Live messages open from the bell (or key `i`) on every page. Drag it, resize it or snap it to the left or right edge. Each kind of alert has its own icon.
-- **Tabs in their own windows.** Drag a tab out (or right-click it) to open it in a second window, for a second monitor. The tab leaves the dashboard and comes back when you close the window. Time and speed stay in the main dashboard.
-- **Deals.** Plan review as one flow: move coffee between grade pools with sliders, adjust fixed buyers. Bids and Intake check tables sort by any column.
-- **Market.** Weekends are closed. The last call tops up at each bidder's own bid. Clock times such as "at 9" are no longer read as kilograms.
-- **Your data is encrypted on disk.** Farmers' names, phone numbers and messages are stored encrypted with a key that stays on your Windows account. You see everything in the dashboard and in CSV exports as before.
+**What Dure does**
+- **Everyone talks to Dure in plain words.** Farmers, buyers and drivers write as they would to a person. Dure's own Small AI (a fine-tuned Llama 3.2 3B, offline) reads the meaning, rules check it, and every answer is checked before it is sent. Questions that belong to the Dure officer are handed over word for word.
+- **One open auction pool per grade (A, B, C).** Buyers bid sealed; farmers' minimum prices are standing orders; the last call tops up at each bidder's own bid. Buyers with a good record can place fixed orders. Coffee that did not sell goes back to the farmer with the reason, by SMS.
+- **Dure Mind watches the market** and acts alone only on low-risk steps it is sure about. Money, doubt and anything new come to you with reasons; a language model never executes an action.
+- **Overview, Plan, Deals, Money, Price, Registry, Data.** The Overview follows the cycle; "Nothing planned" comes first between cycles. Plan lays out future cycles by day and hour (with .ics export). The Price tab shows how the fair price is worked out, and economists can change the formula. Every list sorts: click a heading.
+- **Escrow and payments.** Money leaves escrow only when buyers' money is in it; farmers are paid after the intake check, drivers after delivery. Only buyers pay a fee.
+- **Practice and live side by side.** The simulation (smallholder volumes, harvest-season supply) skips weekends and quiet nights and waits for decisions only you can make; switch to the live market at any time.
+- **Call a farmer back.** A phone button in the SMS pane and on the alert: the relay phone dials, you talk on it.
+- **Careful by design.** Farmers' names, phone numbers and messages are encrypted on disk; sensitive functions ask for the password again; SMS that try to instruct Dure are ignored. One Dure runs at a time. Alerts and Live messages sit in the Overview, or as a side panel from any page.
 - **Model packs need no key.** A pack is an ordinary zip: anyone can open it, read its manifest and check the SHA-256 listed on this page.
 
 **Operator manual:** [Dure-Prototype-Operator-Manual.pdf](https://github.com/Qamar-econ/dure-operator/blob/main/docs/manual/Dure-Prototype-Operator-Manual.pdf).
