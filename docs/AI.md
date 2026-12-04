@@ -8,7 +8,7 @@ comes from the market's own data by ordinary code.** No model invents a fact, se
 
 | Job | Model | Where | Notes |
 | --- | --- | --- | --- |
-| Meaning of an SMS (offer, change, question, complaint …) | **Small AI**: Llama 3.2 3B Instruct with Dure's fine-tune v5.1 (`dure-reader-v51-3b-q4_k_m.gguf`); the only Small AI Dure uses | separate model pack `dure-small-ai-*.durepack` (about 2 GB) | optional; without it the intent model decides. Models that are not Dure's fine-tune (v4, the released Llama) are no longer loaded |
+| Meaning of an SMS (offer, change, question, complaint …) | **Small AI**: Llama 3.2 3B Instruct with Dure's fine-tune v5.1 (`Llama-Dure-reader-v51-3b-q4_k_m.gguf`; named with the "Llama" prefix the Llama 3.2 Community License asks for); the only Small AI Dure uses | separate model pack `Llama-Dure-small-ai-*.durepack` (about 2 GB) | optional; without it the intent model decides. Models that are not Dure's fine-tune (v4, the released Llama) are no longer loaded |
 | Meaning, fast | **Intent model** (`ai/intent_model.json`) | built in | a small classifier; also the Small AI's second opinion |
 | Numbers and exact replies | **Rules engine** (`ai/coffee_rules.py`, `ai/reader.py`) | built in | kg, sacks, prices, YES/NO; "1,200 kg" is 1200 |
 | Numbers the rules miss, buyers' demand answers | **Number reader**: Qwen2.5-0.5B + Dure LoRA v3, Q8_0 | built-in pack | every value it returns must appear in the SMS |

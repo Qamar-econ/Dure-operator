@@ -138,7 +138,7 @@ def load_coffee_models(settings: Settings):
     return (_LOADED.get(key_r) if p["reader"]["path"] else None), (_LOADED.get(key_g) if p["photo"]["path"] else None)
 
 
-SMALL_AI_FILES = ("dure-reader-v51-3b-q4_k_m.gguf",)      # Dure's fine-tune; no other Small AI is used (the intent model decides without it)
+SMALL_AI_FILES = ("Llama-Dure-reader-v51-3b-q4_k_m.gguf", "dure-reader-v51-3b-q4_k_m.gguf")   # Dure's fine-tune (the second is its pre-v1.0 file name); no other Small AI is used (the intent model decides without it)
 
 
 def small_ai_ctx(path: str) -> int:

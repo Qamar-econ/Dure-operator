@@ -61,7 +61,7 @@ python -m pytest -q                            # tests (set DURE_NO_SMALL_AI=1 t
 ```
 
 **Testers:** everything needed is on the [releases page](../../releases/latest): the installer, the two
-phone apps and the Small AI pack (`dure-small-ai-v5.*.durepack`, about 2 GB; its SHA-256 is in the release
+phone apps and the Small AI pack (`Llama-Dure-small-ai-v5.*.durepack`, about 2 GB; its SHA-256 is in the release
 notes). Nothing is signed or locked during the test period. Download, check the SHA-256, install, and
 choose the pack on Settings, AI. The live market's database is encrypted on disk
 ([docs/SECURITY.md](docs/SECURITY.md)); the simulation holds only invented people.

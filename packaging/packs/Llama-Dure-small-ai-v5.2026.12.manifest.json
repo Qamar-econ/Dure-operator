@@ -1,11 +1,11 @@
 {
- "pack": "dure-small-ai-v5.2026.12",
+ "pack": "Llama-Dure-small-ai-v5.2026.12",
  "created": "2026-12-01T05:20:18+00:00",
  "min_app": "0.2.0",
  "models": [
   {
    "role": "small_ai",
-   "file": "dure-reader-v51-3b-q4_k_m.gguf",
+   "file": "Llama-Dure-reader-v51-3b-q4_k_m.gguf",
    "sha256": "dc4f44469f6832db857ef0f9dcc59223ebffe93c18d80d3aa024b5fd5003537c",
    "bytes": 2019376832
   }
@@ -326,5 +326,5 @@
   ],
   "small_ai_min": 0.85
  },
- "notes": "Dure Small AI v5 (rev 1): Llama 3.2 3B fine-tuned, 310 of 329 test messages fully right."
+ "notes": "Llama-Dure Small AI v5 (rev 1), built with Llama 3.2 3B (Llama 3.2 Community License): 310 of 329 test messages fully right."
 }
