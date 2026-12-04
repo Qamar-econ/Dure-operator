@@ -1,6 +1,18 @@
 Dure Market Operator for Windows, with its AI built in (offline). SMS in and out are English only for now.
 
-**What's new in v3.2.1**
+**What's new in v3.2.2**
+- **Overview between cycles.** At the first start, and once a deal is sealed and paid, the picture of the last auction is gone: "Nothing planned" comes first, with "Last cycle" beside it.
+- **Every list sorts.** Click a heading to sort up, again to sort down, a third time for the original order. Dure remembers the choice for each list.
+- **Coffee offered this cycle.** The chart draws the total and grades A, B and C as separate lines, in the grade colours. The "carried over" note sits below its dot and no longer collides with the lines.
+
+**What was new in v3.2.1 (re-released 1 December)**
+- **One Dure at a time.** Starting Dure twice no longer opens two windows and two tray icons: the second start brings the first to the front. A second window or browser tab says "Dure is already open" and offers to take over.
+- **Start on the Overview.** With the last cycle closed and nothing planned, Dure opens on "Plan the next cycle".
+- **Alerts and Live messages inside the Overview** again, as before 3.2.1. On other pages a slim handle at the screen edge opens them as a side panel.
+- **Calling a farmer.** A phone button in the SMS pane, and Send SMS and Call on the "Call a farmer back" alert. With a relay phone connected the phone dials; the operator talks on it. This needs the new `DureRelay.apk` and its Phone permission.
+- **The person window closes with an X** at the top, no longer overlapping the SMS header.
+- **The simulation skips weekends and the quiet night** (21:00 to 05:45) in one jump, and stops before anything that is due.
+- **Windows notifications and the tray show the new icon.**
 - **The simulation no longer has empty weeks.** A settings file saved by an older version could keep an old 5,000 kg minimum auction size, so a small coffee week was postponed and its coffee piled up in the next one (a pool that started with thousands of kg carried over). The market rules now always come from the crop profile; your phones, security, AI and network choices are kept. If you had changed the market limits yourself in Settings, set them again once.
 - **Dollars and coffee everywhere.** Prices with an old currency sign and an auction of another crop came from an old settings file. They now read in US dollars and coffee.
 - **Restart the simulation.** Settings, General, Simulation: "Reset and run the simulation again" clears the practice market and plays five new weeks. You stay signed in; the live market is not touched.
@@ -12,7 +24,7 @@ Dure Market Operator for Windows, with its AI built in (offline). SMS in and out
 - **Faster simulation start.** Preparing the practice market takes about half as long.
 - **Desktop icon.** The installer makes Windows redraw icons, so the new Dure icon replaces the old red one on the desktop shortcut.
 
-**What was new in v3.2.1**
+**Also in v3.2.1 (first released 25 November)**
 - **Better Small AI (v5.1).** It reads farmers' messages in more of their own words, hands questions that belong to the Dure officer over word for word, and words every answer, which Dure checks before sending. On the team's 329 test messages it gets 310 fully right (v4: 294). They are written by the team, not real farmers.
 - **Inbox panel.** Alerts and Live messages open from the bell (or key `i`) on every page. Drag it, resize it or snap it to the left or right edge. Each kind of alert has its own icon.
 - **Tabs in their own windows.** Drag a tab out (or right-click it) to open it in a second window, for a second monitor. The tab leaves the dashboard and comes back when you close the window. Time and speed stay in the main dashboard.
