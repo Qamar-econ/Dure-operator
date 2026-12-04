@@ -99,7 +99,9 @@ def open_window(url: str, log: Path, hub=None, data_dir: Path | None = None) -> 
     right-click it for quick actions. 'Quit Dure' ends it. Returns False (and records why) if no window can be shown."""
     try:
         webview = window_engine()
-        win = webview.create_window("Dure Market Operator", url, width=1440, height=900, min_size=(960, 640), maximized=True)
+        from .window_api import WindowApi
+        win = webview.create_window("Dure Market Operator", url, width=1440, height=900, min_size=(960, 640), maximized=True,
+                                    js_api=WindowApi(webview, url))      # pop-out windows (the inbox, a tab) open as windows of this app, not in the browser
         state = {"quit": False, "count": -1, "mode": ""}
         icon = None
         try:
