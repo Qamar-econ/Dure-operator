@@ -25,6 +25,9 @@ ChangesAssociations=yes
 [Files]
 Source: "..\dist\Dure\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Source: "dure.ico"; DestDir: "{app}"; DestName: "Dure-icon.ico"; Flags: ignoreversion
+Source: "..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\Dure Market Operator"; Filename: "{app}\Dure.exe"; IconFilename: "{app}\Dure-icon.ico"; AppUserModelID: "Dure.MarketOperator.3"
