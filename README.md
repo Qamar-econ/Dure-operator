@@ -43,7 +43,9 @@ can be added later as profiles.
 
 ![The Dure dashboard: Overview during the auction-plan review](docs/images/dashboard.png)
 
-*Illustrations on this page are from the [operator manual](docs/manual/Dure-Prototype-Operator-Manual.pdf).*
+![The same Overview once the auction has started: sealed bids close in 30 minutes, grades A, B and C sold, the turn grid filling](docs/images/dashboard-auction.png)
+
+*The two dashboard pictures are the simulation with invented farmers and buyers. Other illustrations on this page are from the [operator manual](docs/manual/Dure-Prototype-Operator-Manual.pdf).*
 
 ## Quick start
 
