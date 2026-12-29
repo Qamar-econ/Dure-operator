@@ -1,0 +1,47 @@
+{
+ "result": {
+  "n": 3,
+  "check": 0,
+  "judge": 0,
+  "both": 0
+ },
+ "by_kind": {
+  "outside": [
+   2,
+   0
+  ],
+  "feeling": [
+   1,
+   0
+  ]
+ },
+ "samples": [
+  {
+   "kind": "outside",
+   "msg": "i only have 300 kg is that ok",
+   "reply": null,
+   "check": "no JSON",
+   "judge": {
+    "ok": false
+   }
+  },
+  {
+   "kind": "outside",
+   "msg": "Can i bring my sacks to dili myself?",
+   "reply": null,
+   "check": "no JSON",
+   "judge": {
+    "ok": false
+   }
+  },
+  {
+   "kind": "feeling",
+   "msg": "We have nothing to eat, did u send my money",
+   "reply": null,
+   "check": "no JSON",
+   "judge": {
+    "ok": false
+   }
+  }
+ ]
+}

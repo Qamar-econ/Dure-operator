@@ -1,0 +1,203 @@
+[
+ [
+  "none",
+  "coffee still on the drying rack, about 70 kg in two weeks",
+  {
+   "act": "question",
+   "topic": "how_it_works"
+  }
+ ],
+ [
+  "none",
+  "i'll have 90kg once the sun comes back, can i sell then",
+  {
+   "act": "question",
+   "topic": "how_it_works"
+  }
+ ],
+ [
+  "none",
+  "we go to a funeral this week, can i sell my coffee next time",
+  {
+   "act": "question",
+   "topic": "how_it_works"
+  }
+ ],
+ [
+  "none",
+  "70 kg dry and ready, sell please",
+  {
+   "act": "offer",
+   "kg": 70
+  }
+ ],
+ [
+  "none",
+  "my son has 45 kilo parchment for you",
+  {
+   "act": "offer",
+   "kg": 45
+  }
+ ],
+ [
+  "none",
+  "2 sacks to sell, minimum 3 dollars",
+  {
+   "act": "offer",
+   "bags": 2,
+   "ask": 3.0
+  }
+ ],
+ [
+  "none",
+  "will grade b go up after christmas",
+  {
+   "act": "question",
+   "topic": "forecast"
+  }
+ ],
+ [
+  "vote",
+  "if i wait will the price climb",
+  {
+   "act": "question",
+   "topic": "forecast"
+  }
+ ],
+ [
+  "none",
+  "everyone in my village is waiting to sell, should i wait too",
+  {
+   "act": "question",
+   "topic": "sell_or_wait"
+  }
+ ],
+ [
+  "none",
+  "collector offers 2.50 cash today, should i take it or use dure",
+  {
+   "act": "question",
+   "topic": "sell_or_wait"
+  }
+ ],
+ [
+  "vote",
+  "what will the whole payment be",
+  {
+   "act": "question",
+   "topic": "payment"
+  }
+ ],
+ [
+  "none",
+  "how many from hatulia are in the pool",
+  {
+   "act": "question",
+   "topic": "pool"
+  }
+ ],
+ [
+  "none",
+  "did my photo reach you",
+  {
+   "act": "question",
+   "topic": "my_offer"
+  }
+ ],
+ [
+  "none",
+  "told 3.10 and paid 2.90?? why",
+  {
+   "act": "complaint",
+   "topic": "price"
+  }
+ ],
+ [
+  "none",
+  "could dure lend me money for a roof",
+  {
+   "act": "off_topic"
+  }
+ ],
+ [
+  "kg",
+  "no i do not want to sell anymore",
+  {
+   "act": "withdraw"
+  }
+ ],
+ [
+  "vote",
+  "yes",
+  {
+   "act": "yes"
+  }
+ ],
+ [
+  "vote",
+  "no thanks",
+  {
+   "act": "no"
+  }
+ ],
+ [
+  "none",
+  "make it 80 kg not 60",
+  {
+   "act": "change",
+   "kg": 80
+  }
+ ],
+ [
+  "none",
+  "when does the truck come",
+  {
+   "act": "question",
+   "topic": "pickup"
+  }
+ ],
+ [
+  "none",
+  "when will my money arrive",
+  {
+   "act": "question",
+   "topic": "payment"
+  }
+ ],
+ [
+  "none",
+  "thank you dure",
+  {
+   "act": "thanks"
+  }
+ ],
+ [
+  "none",
+  "good morning",
+  {
+   "act": "greeting"
+  }
+ ],
+ [
+  "none",
+  "the driver never came, i waited all day",
+  {
+   "act": "complaint",
+   "topic": "pickup"
+  }
+ ],
+ [
+  "none",
+  "do you buy vanilla",
+  {
+   "act": "other_crop"
+  }
+ ],
+ [
+  "none",
+  "how do i join dure",
+  {
+   "act": "register"
+  }
+ ]
+]

@@ -36,7 +36,10 @@ SYSTEM = (
     "3. Never say that you or Dure changed, cancelled, sent, paid, booked or passed on anything, and never promise a "
     "price, a payment date or a refund.\n"
     "4. If the farmer sounds worried or upset, acknowledge it in a few words first. No greeting line, no emoji, no lot "
-    "codes, plain English, at most 300 characters.")
+    "codes, plain English, at most 300 characters.\n"
+    "5. If the message takes something for granted that the facts do not show (a price cut, a promise, something Dure "
+    "did), do not agree or explain it: say Dure's records do not show it. Do not say what is allowed, safe or going to "
+    "happen unless a fact says so. Speak to the farmer as \"you\".")
 
 SCHEMA_BASE = {
     "type": "object",

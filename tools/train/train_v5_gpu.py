@@ -30,7 +30,9 @@ from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 BASE = os.environ.get("DURE_BASE", "unsloth/Llama-3.2-3B-Instruct")      # ungated copy of meta-llama/Llama-3.2-3B-Instruct
 # v6 rows with facts are about 1,200 tokens: DURE_ACC=4 keeps two sequences per step on a T4
 EPOCHS = float(os.environ.get("DURE_EPOCHS", "1.0"))
-LR, BS, ACC = 2e-4, 8, int(os.environ.get("DURE_ACC", "2"))
+LR, BS, ACC = float(os.environ.get("DURE_LR", "2e-4")), 8, int(os.environ.get("DURE_ACC", "2"))
+INIT = os.environ.get("DURE_INIT_ADAPTER", "")      # v7: continue from v6's adapter instead of a fresh LoRA
+NO_MERGE = os.environ.get("DURE_NO_MERGE") == "1"    # v7: DPO comes after, it merges
 
 
 def llama_prompt(system: str, user: str) -> str:
@@ -49,11 +51,15 @@ def encode(tok, row):
 
 def main(data: str, out: str) -> None:
     tok = AutoTokenizer.from_pretrained(BASE)
-    model = AutoModelForCausalLM.from_pretrained(BASE, device_map="auto", quantization_config=BitsAndBytesConfig(
+    model = AutoModelForCausalLM.from_pretrained(BASE, device_map={"": 0} if torch.cuda.is_available() else "cpu", quantization_config=BitsAndBytesConfig(
         load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16))
     model = prepare_model_for_kbit_training(model)
-    model = get_peft_model(model, LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, task_type="CAUSAL_LM",
-                                             target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]))
+    if INIT:
+        from peft import PeftModel
+        model = PeftModel.from_pretrained(model, INIT, is_trainable=True)
+    else:
+        model = get_peft_model(model, LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05, task_type="CAUSAL_LM",
+                                                 target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]))
     rows = [json.loads(x) for x in open(data, encoding="utf-8") if x.strip()]
     ex = [encode(tok, r) for r in rows]
     opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=LR)
@@ -77,6 +83,9 @@ def main(data: str, out: str) -> None:
             print(f"step {step}/{steps} loss {loss.item() * ACC:.3f}", flush=True)
     os.makedirs(out, exist_ok=True)
     model.save_pretrained(os.path.join(out, "adapter"))
+    if NO_MERGE:
+        print("done:", out)
+        return
     # merge into a full fp16 model for GGUF conversion
     del model; torch.cuda.empty_cache()
     from peft import PeftModel

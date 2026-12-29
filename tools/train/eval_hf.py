@@ -20,7 +20,9 @@ from transformers import AutoModelForCausalLM, AutoTokenizer  # noqa: E402
 from dure.ai.understand import Understander  # noqa: E402
 
 BASE = os.environ.get("DURE_BASE", "unsloth/Llama-3.2-3B-Instruct")
-SETS = ["test_reader_v4.json", "test_reader_v4b.json", "test_reader_v4c.json", "test_reader_v5.json", "test_reader_cov.json"]
+SETS = ["test_reader_v4.json", "test_reader_v4b.json", "test_reader_v4c.json", "test_reader_v5.json", "test_reader_cov.json", "test_reader_v7.json"]
+if os.environ.get("DURE_SETS"):
+    SETS = os.environ["DURE_SETS"].split(",")
 
 
 class HF:
