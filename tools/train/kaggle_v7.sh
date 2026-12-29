@@ -30,6 +30,7 @@ cd "$KIT/tools/train"
 mkdir -p "$OUT/logs"
 stamp() { date; echo "== $*"; }
 
+if [ -z "${RESUME:-}" ]; then
 stamp "1/6 judge v6 data (GPU 0) | targeted prompts + teacher (GPU 1)"
 python -u gen_v7.py hard "$N_HARD" hard_prompts.jsonl 2>&1 | tail -n 2
 (CUDA_VISIBLE_DEVICES=1 python -u gen_v7.py teach "$TEACHER" hard_prompts.jsonl hard_v7.jsonl > "$OUT/logs/1b-teach.log" 2>&1; echo "teach exit $?" >> "$OUT/logs/1b-teach.log") &
@@ -67,6 +68,13 @@ CUDA_VISIBLE_DEVICES=0 DURE_INIT_ADAPTER="$V6/v6/adapter" DURE_LR=1e-4 DURE_ACC=
 wait
 cat "$OUT/logs/3b-v6-baseline.log" || true
 
+else
+  # RESUME=1: a later run picks up the best adapter of an earlier v7 run (attached as a kernel source) and only does rounds
+  START="$(dirname "$(find /kaggle/input -path '*best/adapter/adapter_config.json' | head -1)")"
+  [ -f "$START/adapter_config.json" ] || { echo "RESUME: attach an earlier v7 run (best/adapter)"; exit 1; }
+  echo "resuming from $START"
+  cp "$V6/converse_held.jsonl" held.jsonl
+fi
 stamp "4/5 self-improvement rounds until the deadline: the model answers fresh prompts, the judge picks good and bad, DPO"
 # each round: policy -> k samples + greedy on new prompts (both GPUs) -> check + judge (both GPUs) -> DPO -> scores.
 # A round is kept only if the judged score does not fall and reading does not fall by more than 2; two misses in a row stop.
@@ -79,10 +87,10 @@ score_judged() {  # adapter name -> number of held answers that pass check and j
     python -c "import sys,re; m=re.search(r'both (\d+)/', sys.stdin.read()); print(m[1] if m else 0)"
 }
 head -n "${N_HELD_R:-120}" held.jsonl > held_r.jsonl
-BEST="$OUT/v7sft/adapter"; BEST_NAME=v7sft
-BJ=$(CUDA_VISIBLE_DEVICES=0 score_judged "$BEST" v7sft); BR=$(CUDA_VISIBLE_DEVICES=0 score_read "$BEST" v7sft)
+BEST="${START:-$OUT/v7sft/adapter}"; BEST_NAME="${START_NAME:-v7sft}"
+BJ=$(CUDA_VISIBLE_DEVICES=0 score_judged "$BEST" "$BEST_NAME"); BR=$(CUDA_VISIBLE_DEVICES=0 score_read "$BEST" "$BEST_NAME")
 echo -e "version\tjudged_of_${N_HELD_R:-120}\treading_A+v7\tpairs" | tee "$OUT/rounds.tsv"
-echo -e "v7sft\t$BJ\t$BR\t-" | tee -a "$OUT/rounds.tsv"
+echo -e "$BEST_NAME\t$BJ\t$BR\t-" | tee -a "$OUT/rounds.tsv"
 R=1; FAILS=0
 set +e                                     # a failed round ends the loop, not the run: the best version still ships
 while :; do
@@ -144,7 +152,7 @@ git init -q llama.cpp && git -C llama.cpp fetch -q --depth 1 https://github.com/
 pip install -q gguf protobuf mistral-common
 python llama.cpp/convert_hf_to_gguf.py best/merged --outtype f16 --outfile v7-f16.gguf
 cmake -S llama.cpp -B lb -DGGML_NATIVE=OFF -DLLAMA_CURL=OFF > /dev/null && cmake --build lb --target llama-quantize -j 4 > /dev/null
-./lb/bin/llama-quantize v7-f16.gguf Llama-Dure-reader-v7-3b-q4_k_m.gguf Q4_K_M
-sha256sum Llama-Dure-reader-v7-3b-q4_k_m.gguf | tee Llama-Dure-reader-v7-3b-q4_k_m.gguf.sha256
+./lb/bin/llama-quantize v7-f16.gguf ${GGUF_NAME:-Llama-Dure-reader-v7-3b}-q4_k_m.gguf Q4_K_M
+sha256sum ${GGUF_NAME:-Llama-Dure-reader-v7-3b}-q4_k_m.gguf | tee ${GGUF_NAME:-Llama-Dure-reader-v7-3b}-q4_k_m.gguf.sha256
 rm -rf v7-f16.gguf lb llama.cpp best/merged
 stamp "done"; ls -la "$OUT"; cat "$OUT"/logs/*.log | grep -E "kept|judge kept|total|all fields|check|pairs done|training rows" || true
