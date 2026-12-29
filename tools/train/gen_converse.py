@@ -247,7 +247,8 @@ def teach(teacher: str, path: str, out: str = "converse_v6.jsonl", batch: int = 
         tok.pad_token = tok.eos_token
     q = dict(quantization_config=BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
                                                      bnb_4bit_compute_dtype=torch.float16)) if torch.cuda.is_available() else {}
-    model = AutoModelForCausalLM.from_pretrained(teacher, device_map="auto", **q).eval()
+    # a 4-bit 8B model fits one T4: splitting it over two GPUs ("auto") passes every token between them and is slower
+    model = AutoModelForCausalLM.from_pretrained(teacher, device_map={"": 0} if torch.cuda.is_available() else "auto", **q).eval()
     rows = [json.loads(x) for x in open(path, encoding="utf-8") if x.strip()]
     base = [{"role": "system", "content": TEACH_RULES}]
     for u, a in FEW:
@@ -277,6 +278,8 @@ def teach(teacher: str, path: str, out: str = "converse_v6.jsonl", batch: int = 
                                                               x["facts"], x["msg"])
                 if w is None:
                     kept.append(row_for(x, d))
+                    with open(out + ".part", "a", encoding="utf-8") as f:      # kept rows survive a stopped run
+                        f.write(json.dumps(kept[-1], ensure_ascii=False) + "\n")
                 else:
                     why[w.split(":")[0]] = why.get(w.split(":")[0], 0) + 1
                     nxt.append(x)
