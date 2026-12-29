@@ -38,6 +38,18 @@ def check(facts: str, out: str) -> str | None:
         return f"numbers not in Dure's answer: {', '.join(sorted(extra))}"
     if numbers(facts) and not numbers(out):
         return "dropped the numbers"
+    # days, dates, names and claims that something was done: the same checks as grounded answers (converse.py),
+    # so "today" cannot become "Monday" and no name or promise appears that Dure's answer does not hold
+    from .converse import ACTION, FORECAST, OFFICER, PROMISE, WHEN, names
+    whens = {w.lower() for w in WHEN.findall(out)} - {w.lower() for w in WHEN.findall(facts)}
+    if whens:
+        return f"days or dates not in Dure's answer: {', '.join(sorted(whens))}"
+    odd = names(out) - names(facts) - {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z'-]*", facts)}
+    if odd:
+        return f"names not in Dure's answer: {', '.join(sorted(odd))}"
+    if (ACTION.search(out) and not ACTION.search(facts)) or PROMISE.search(out) or FORECAST.search(out) or \
+            (OFFICER.search(out) and not OFFICER.search(facts)):
+        return "a claim or promise not in Dure's answer"
     return None
 
 

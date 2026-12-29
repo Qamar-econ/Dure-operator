@@ -1,0 +1,111 @@
+"""Grounded answers (dure/ai/converse.py): the Small AI answers the whole SMS, but only from facts it cites."""
+from types import SimpleNamespace
+
+from dure.ai import converse, knowledge
+from dure.ai.phrase import check as phrase_check
+from dure.app import build
+from dure.clock import SimClock
+from dure.config import Settings
+from dure.sms.gateway import SimGateway
+
+from test_market import MON, say
+
+FACTS = {"F1": "The farmer's name is Ana. Their pickup point is Hatugau church.",
+         "F2": "The truck collects your 100 kg of grade B coffee Friday at Hatugau church. Show the driver your pickup code 4821.",
+         "F3": "Farmers pay nothing to use Dure, not even the truck. Buyers pay the transport and a 1.5% service fee."}
+
+
+def test_check_accepts_a_grounded_reply():
+    r = "The truck comes Friday to Hatugau church for your 100 kg - show code 4821. Farmers pay nothing, not even the truck."
+    assert converse.check(r, ["F2", "F3"], FACTS, "when is pickup and is it free") is None
+
+
+def test_check_refuses_what_the_cited_facts_do_not_hold():
+    assert "numbers" in converse.check("The truck comes Friday with $3.20 for you.", ["F2"], FACTS)
+    assert "numbers" in converse.check("Farmers pay nothing; buyers pay 1.5%.", ["F2"], FACTS)    # 1.5 is in F3, not cited
+    assert "days" in converse.check("The truck collects your 100 kg on Monday.", ["F2"], FACTS)
+    assert "days" in converse.check("You will be paid tomorrow for your 100 kg.", ["F2"], FACTS)
+    assert "names" in converse.check("Your 100 kg goes to Maubisse on Friday.", ["F2"], FACTS)
+    assert "exist" in converse.check("The truck comes Friday.", ["F9"], FACTS)
+
+
+def test_check_refuses_claims_promises_and_codes():
+    assert "did something" in converse.check("I have changed your minimum as you asked.", [], FACTS)
+    assert "did something" in converse.check("Dure has sent your money already.", [], FACTS)
+    assert "promise" in converse.check("I promise your coffee will sell this week.", [], FACTS)
+    assert "promise" in converse.check("Prices will go up next month, so wait.", [], FACTS)
+    assert "officer" in converse.check("The Dure officer will call you about it.", [], FACTS)
+    assert converse.check("Your coffee S-0412 is in the pool.", [], FACTS) == "off-limits wording"
+
+
+def test_phrase_check_now_guards_days_and_names():
+    facts = "Pickup is today 14:00 at Hatugau church."
+    assert phrase_check(facts, "Pickup is Monday 14:00 at Hatugau church.")
+    assert phrase_check(facts, "Pickup is today 14:00 at Railaco market.")
+    assert phrase_check(facts, "Good news: pickup is today 14:00 at Hatugau church.") is None
+
+
+def test_knowledge_cards_follow_the_settings_and_match_questions():
+    rt = build(Settings(), ":memory:", SimClock(MON), SimGateway())
+    rt.market.s.guardrails.change_mind_hours = 3
+    found = knowledge.search(rt.market, "can I change my mind after the yes?")
+    assert found and found[0]["id"] == "change_mind" and "3 hours" in found[0]["text"]
+    assert knowledge.search(rt.market, "can dure lend me money for fertiliser")[0]["id"] == "scope"
+
+
+class FakeConverse:
+    """A stand-in Small AI for the grounded answers: returns the JSON a test sets, records the prompts."""
+    available = True
+    model_path = "other-model.gguf"
+
+    def __init__(self, reply):
+        self.reply, self.prompts = reply, []
+
+    def json(self, system, user, schema, max_tokens=None, temperature=0.1, top_p=0.95, seed=None):
+        self.prompts.append(user)
+        return self.reply(user) if callable(self.reply) else self.reply
+
+    def complete(self, prompt, max_tokens=48, stop=None):      # the reader: let the intent model decide
+        return ""
+
+
+def market_with(llm):
+    rt = build(Settings(), ":memory:", SimClock(MON), SimGateway())
+    rt.db.x("INSERT INTO market_prices(date,source,price) VALUES('2026-11-09','test',2.80)")
+    rt.market.small_ai = llm
+    rt.market.add_participant("farmer", "Ana Belo", "+67077000001", "Hatugau")
+    return rt
+
+
+def test_a_question_outside_the_topics_is_answered_from_a_card_not_handed_off():
+    def reply(user):
+        fid = next(line.split(":")[0] for line in user.splitlines() if "does not lend money" in line)
+        return {"used": [fid], "reply": "Dure can't lend money: it only sells coffee. The extension officer can advise on "
+                                         "fertiliser after seeing your farm.", "answered": True, "unknown": ""}
+    rt = market_with(FakeConverse(reply))
+    out = say(rt, rt.gateway, "+67077000001", "can dure lend me money for fertiliser?")
+    assert out and "can't lend money" in out
+    assert not rt.db.val("SELECT COUNT(*) FROM approvals WHERE action='farmer_followup'")     # answered: no hand-off
+
+
+def test_a_reply_that_fails_the_check_falls_back_to_dures_own_text():
+    llm = FakeConverse({"used": [], "reply": "Grade A is $9.99 today, I promise.", "answered": True, "unknown": ""})
+    rt = market_with(llm)
+    out = say(rt, rt.gateway, "+67077000001", "how much is grade A this week?")
+    assert out and "9.99" not in out and "promise" not in out
+    assert len(llm.prompts) == 3                      # three tries, then Dure's own answer
+
+
+def test_an_unanswered_part_goes_to_the_officer_with_dures_own_line():
+    llm = FakeConverse({"used": ["F1"], "reply": "Thanks Ana, I can't see that in my records.", "answered": False,
+                        "unknown": "the buyers' home towns"})
+    rt = market_with(llm)
+    out = say(rt, rt.gateway, "+67077000001", "where do the buyers come from, which town?")
+    assert out.startswith("Thanks Ana") and converse.HANDOFF_TAIL in out
+    assert rt.db.val("SELECT COUNT(*) FROM approvals WHERE action='farmer_followup'") == 1
+
+
+def test_no_model_keeps_v1_behaviour():
+    rt = market_with(None)
+    out = say(rt, rt.gateway, "+67077000001", "do I pay a fee?")
+    assert out and "pay nothing" in out.lower()

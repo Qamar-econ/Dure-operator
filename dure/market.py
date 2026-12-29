@@ -777,6 +777,8 @@ class Market:
             return
         state = dict(state, _text=text)
         getattr(self, f"_in_{role}")(p, it, state)
+        if role == "farmer" and it.intent in self.SIDE_AFTER:
+            self._side_question(p, it, text)
         if on_behalf:
             self.send(on_behalf, f"Received for Dure farmer {p['farmer_code']}. Replies go to the farmer's own phone.", channel)
 
@@ -901,6 +903,10 @@ class Market:
                 self.send(ph, self.talk.answer(p, t, "", f"{p['id']}:menu{n}"))
             return
         if i == "handoff":
+            # a question outside Dure's topics: the facts and rule cards may still answer it (or part of it);
+            # what they do not answer goes to the officer, as before
+            if self._converse(p, state.get("_text", ""), []):
+                return
             return self._handoff(p, state.get("_text", ""))
         if i == "carry":
             return self._carry(p)
@@ -913,10 +919,19 @@ class Market:
         if i == "question":
             if state.get("choices"):
                 self.set_convo(ph, {k: v for k, v in state.items() if k not in ("choices", "_text")})
+            if self._converse(p, state.get("_text", ""), it.fields.get("topics") or []):
+                return
             return self._questions(p, it.fields.get("topics") or ["help"], state.get("_text", ""))
         if i == "complaint":
             return self._complaint(p, it.fields.get("topic"), state.get("_text", ""))
         if i in ("greeting", "thanks", "off_topic"):
+            if self._converse(p, state.get("_text", ""), [], focus={
+                    "greeting": "The farmer is greeting Dure. Greet back by name in one sentence and add what matters "
+                                "about their coffee, if anything.",
+                    "thanks": "The farmer is thanking Dure. Reply in one short, friendly sentence.",
+                    "off_topic": "The message is not about coffee or Dure. Decline kindly in one or two sentences, say "
+                                 "what Dure can help with, and mention HELP."}[i], hand_off=False):
+                return
             fn = {"greeting": self.talk.greeting, "thanks": self.talk.thanks, "off_topic": self.talk.off_topic}[i]
             self.send(ph, fn(p, state.get("_text", ""), f"{p['id']}:{state.get('_text', '')}"))
             return
@@ -1034,7 +1049,55 @@ class Market:
             self.send(ph, self.tr(p, "already_registered"))
             return
         self.set_convo(ph, {"menu": 1})
+        if i == "unknown" and self._converse(p, state.get("_text", ""), [], hand_off=False, focus=(
+                "Dure could not tell what this message wants. If the facts answer it, answer. Otherwise ask one short "
+                "question to find out, and mention that they can text how much coffee they have, or HELP.")):
+            return
         self.send(ph, self.tr(p, "not_understood"))
+
+    # farmer intents after which a question in the same SMS is answered too ("150 kg, and when is pickup?")
+    SIDE_AFTER = ("sell", "edit", "cancel", "carry", "yes", "no")
+    QPART = re.compile(r"(?:^|(?<=[.!?,;]))\s*([^.!?;]*\?)|(?:^|(?<=[.!?]))\s*((?:when|what|how|who|why|where|which|can|could|is|are|"
+                       r"will|do|does|should)\b[^.!?]*)", re.I)
+
+    def _side_question(self, p, it, text: str) -> None:
+        """An action and a question in one SMS: the action was handled by Dure's own texts; the question gets a
+        grounded answer as a second SMS. Only a clear question part counts, and nothing that is about the action."""
+        if not text or "?" not in text and not re.search(r"[.!,;]\s*(when|what|how|who|why|where|which)\b", text, re.I):
+            return
+        parts = [(a or b).strip() for a, b in self.QPART.findall(text) if (a or b).strip()]
+        qs = [q for q in parts if len(q.split()) >= 3 and not re.fullmatch(r"(?i)\W*(ok|okay|right|yes|no)\W*\?*", q)]
+        if not qs:
+            return
+        q = " ".join(qs)[:240]
+        self._converse(p, q, [], hand_off=True, focus=(
+            f"The farmer's {it.intent.replace('_', ' ')} request in the same SMS (\"{' '.join(text.split())[:160]}\") "
+            "was already handled by another message. Answer only the question below, in one or two sentences."))
+
+    def _converse(self, p, text: str, topics: list, extra: list | tuple = (), focus: str = "", hand_off: bool = True) -> bool:
+        """A grounded answer in the Small AI's own words (dure/ai/converse.py). False when no model may answer or no
+        reply passed the checks: the caller then sends Dure's own text. What the facts do not answer goes to the
+        officer as a task, and Dure adds its own line saying so."""
+        from .ai import converse
+        if not text or not text.strip():
+            return False
+        r = converse.answer(self, p, text, topics, extra, focus)
+        if not r:
+            return False
+        msg = r["text"]
+        if not r["answered"] and hand_off:
+            msg += "\n" + converse.HANDOFF_TAIL
+            if self.operator:
+                self.operator.request_approval(
+                    "farmer_followup", {"farmer_id": p["id"], "topic": "question", "at": self.nows()},
+                    f"{p['name']} asked: \u201c{text[:200]}\u201d Dure answered what its records cover"
+                    + (f"; missing: {r['unknown']}" if r["unknown"] else "") + ". Reply or call them, and note what you did.")
+            self.set_convo(p["phone"], {"menu": 1})
+        self.send(p["phone"], msg)
+        self.db.x("UPDATE messages SET parser=? WHERE id=(SELECT MAX(id) FROM messages WHERE phone=? AND direction='out')",
+                  (f"answer: {r['how']}, facts {' '.join(r['used']) or '-'}" + ("" if r["answered"] else ", rest to officer"),
+                   p["phone"]))
+        return True
 
     def _questions(self, p, topics: list, text: str = "") -> None:
         """Answer a farmer's question from the market's own numbers (dure/talk.py)."""
@@ -1081,6 +1144,7 @@ class Market:
     def _complaint(self, p, topic: str | None, text: str) -> None:
         """A complaint goes to a person: an Alerts task with the farmer's words, and a kind reply. A complaint about a
         grade that was checked becomes a formal re-test of the sealed sample."""
+        chk_sent = False
         if topic == "grade":
             l = self.db.one("SELECT * FROM lots WHERE farmer_id=? AND status IN ('inspected','settled','rejected') "
                             "AND updated_at>=? ORDER BY updated_at DESC LIMIT 1",
@@ -1096,12 +1160,23 @@ class Market:
                 return
             if chk:
                 self.send(p["phone"], chk[0])
+                chk_sent = True
         what = {"payment": "your payment", "grade": "your grade", "pickup": "the pickup", "price": "the price"}.get(topic or "", "this")
         lot = self.db.one("SELECT code FROM lots WHERE farmer_id=? ORDER BY updated_at DESC LIMIT 1", (p["id"],))
         if self.operator:
             self.operator.request_approval("farmer_followup", {"farmer_id": p["id"], "topic": topic or "service",
                                                                "lot": lot["code"] if lot else None, "at": self.nows()},
                                            f"{p['name']} ({topic or 'general'}): \u201c{text[:200]}\u201d Call them back and note what you did.")
+        from .ai import converse
+        r = None if chk_sent else converse.answer(self, p, text, [topic] if topic else [], focus=(
+            "This is a complaint. Acknowledge it kindly in a few words and give the facts that bear on it. Do not "
+            "say the officer will call: Dure adds that line itself."))
+        if r:
+            self.send(p["phone"], r["text"] + "\n" + "I've passed your message to the Dure officer, who will call you by "
+                                                    "tomorrow. You don't need to send it again.")
+            self.db.x("UPDATE messages SET parser=? WHERE id=(SELECT MAX(id) FROM messages WHERE phone=? AND direction='out')",
+                      (f"complaint: {r['how']}, facts {' '.join(r['used']) or '-'}", p["phone"]))
+            return
         self.send(p["phone"], self.tr(p, "followup", what=what))
 
     def _sell(self, p, it: Intent, state: dict, w: dict) -> None:

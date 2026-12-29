@@ -87,6 +87,7 @@ class AIConfig:
     photo_model: str = ""                   # CLIP int8 ONNX for coffee photo grading, empty = no photo grading
     n_threads: int = 0                      # 0 = let llama.cpp decide
     phrase_answers: bool = True             # answers to farmers' questions in the Small AI's words, numbers checked (dure/ai/phrase.py)
+    converse: bool = True                   # grounded answers: the Small AI answers the whole SMS from cited facts (dure/ai/converse.py)
 
 
 @dataclass
