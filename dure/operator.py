@@ -455,9 +455,11 @@ class Operator:
                                               f"(the deposit goes to the farmers).")
                     if inv["final"] and inv["balance"] < -0.01:
                         self.request_approval("refund_buyer", {"auction_id": au["id"], "buyer_id": inv["buyer_id"]},
-                                              f"{inv['buyer']} prepaid {money(-inv['balance'])} more than the final invoice "
-                                              f"for {label} (checked weight and grades). Send the refund first (Dure does not move "
-                                              f"money), then press Money sent.")
+                                              (f"{inv['buyer']} prepaid {money(-inv['balance'])} for {label}, but the farmers "
+                                               f"kept all the coffee they won, so nothing is owed. " if inv["kg"] <= 0 else
+                                               f"{inv['buyer']} prepaid {money(-inv['balance'])} more than the final invoice "
+                                               f"for {label} (checked weight and grades). ")
+                                              + "Send the refund first (Dure does not move money), then press Money sent.")
                 ledger.take_fees(m, au["id"])
                 pend = db.q("SELECT s.*, l.updated_at checked_at FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE l.auction_id=? AND s.status='pending'",
                             (au["id"],))

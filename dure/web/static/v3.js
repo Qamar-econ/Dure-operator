@@ -396,7 +396,7 @@ function widgets(o) {
   const w5 = T("w-esc", `Buyers' money Dure holds until farmers are paid: ${money(k.escrow)}\n` + (cov === null ? "Nothing is owed right now." : `Covers ${Math.round(cov * 100)}% of what is owed.`),
     head("Money held"), el("b", { class: "big" }, money(k.escrow)),
     el("div", { class: "vault" }, el("div", { class: "vb" }, el("u", { style: `width:${cov === null ? (k.escrow > 0 ? 100 : 0) : Math.min(100, cov * 100)}%` }), cov !== null && cov < 1 ? el("i", {}) : null)),
-    el("span", { class: "ws" }, cov === null ? (k.escrow > 0.5 ? "refunds and fees to settle" : "nothing held") : cov >= 1 ? `covers owed ${cov >= 10 ? "10×+" : cov.toFixed(1) + "×"}` : `covers ${Math.round(cov * 100)}% of owed`));
+    el("span", { class: "ws" }, cov === null ? (k.escrow > 0.5 ? "refunds, fees due" : "nothing held") : cov >= 1 ? `covers owed ${cov >= 10 ? "10×+" : cov.toFixed(1) + "×"}` : `covers ${Math.round(cov * 100)}% of owed`));
   let w6 = null;
   if (wx) {
     const sky = wx.kind === "sun" ? (wx.night ? "night" : "clear") : wx.kind === "cloud" ? (wx.night ? "night" : "cloudy") : "rainy";

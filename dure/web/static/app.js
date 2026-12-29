@@ -2507,7 +2507,7 @@ async function PAGES_money(args) {
   const deals = el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "Deals with money moving"), el("span", { class: "muted small" }, "click a deal")),
     table([{ h: "Deal", f: d => el("b", {}, d.label) }, { h: "Received", num: 1, f: d => money(d.received) },
       { h: "To farmers", num: 1, f: d => money(d.paid_farmers) }, { h: "To drivers", num: 1, f: d => money(d.paid_drivers) },
-      { h: "Fee", num: 1, f: d => money(d.fee || 0) }, { h: "Refunded", num: 1, f: d => d.refunded ? money(d.refunded) : "-" }, { h: "Held", num: 1, f: d => money(d.held) },
+      { h: "Refunded", num: 1, f: d => d.refunded ? money(d.refunded) : "-" }, { h: "Held", num: 1, f: d => money(d.held) },
       { h: "Waiting", f: d => d.farmers_waiting ? tag(`${d.farmers_waiting} farmer${d.farmers_waiting > 1 ? "s" : ""}`, "warn") : d.buyers_owe > 0.01 ? tag("buyer owes", "warn") : d.refunds_due > 0.01 ? tag("refund", "") : tag("settled", "good") }],
       L.deals, { empty: "No deal has money yet.", click: d => go("deals", d.id, "money") }));
   // Dure's own margin: small tiles with the last weeks as a line, instead of tall charts

@@ -168,9 +168,8 @@ def deal_detail(m, deal_id) -> dict | None:
             if b["contract"]:
                 continue
             now = sum(l["kg"] for l in lots if l["book"] == book and l["status"] in gone)
-            b["sold_kg"] = now
-            if now <= 0:
-                b["clearing"] = None
+            if now <= 0:                    # otherwise keep the buyers' take, the figure the product card shows too
+                b["sold_kg"], b["clearing"] = 0, None
     allocs = db.q("SELECT a.*, p.name buyer FROM allocations a JOIN participants p ON p.id=a.buyer_id WHERE a.auction_id=? "
                   "ORDER BY a.book, a.price DESC", (au["id"],))
     jobs = _jobs_for(db, codes)

@@ -85,9 +85,14 @@ def invoices(m, auction_id: int) -> list[dict]:
     b = m.s.billing
     allocs = db.q("SELECT a.*, p.name FROM allocations a JOIN participants p ON p.id=a.buyer_id WHERE a.auction_id=? "
                   "AND a.dropped=0 AND a.confirmed=1 AND a.kg>0", (auction_id,))
-    if not allocs:
+    # buyers who paid in but whose whole award the farmers kept (0 kg) still need an invoice: with nothing to buy,
+    # their balance is a refund. Leaving them out left their prepayment in escrow with no refund ever raised.
+    paid_in = {int(r["credit"].split(":")[1]): r["amt"] for r in db.q(
+        "SELECT credit, SUM(amount) amt FROM ledger WHERE auction_id=? AND debit='escrow' AND credit LIKE 'buyer:%' "
+        "GROUP BY credit", (auction_id,))}
+    if not allocs and not paid_in:
         return []
-    freight = _deal_freight(m, auction_id) if b.freight_paid_by == "buyer" else 0.0
+    freight = _deal_freight(m, auction_id) if b.freight_paid_by == "buyer" and allocs else 0.0
     total_kg = sum(a["kg"] for a in allocs) or 1.0
     lots = db.q("SELECT * FROM lots WHERE auction_id=?", (auction_id,))
     checked = {l["id"]: l for l in lots if l["status"] in ("inspected", "settled", "rejected")}
@@ -136,6 +141,11 @@ def invoices(m, auction_id: int) -> list[dict]:
         fr = _apportion(freight, {bid: inv["kg"] for bid, inv in out.items()})
         for bid, inv in out.items():
             inv["freight_exact"] = fr[bid]
+    for bid in paid_in:
+        if bid not in out:
+            name = db.val("SELECT name FROM participants WHERE id=?", (bid,)) or f"buyer {bid}"
+            out[bid] = {"buyer_id": bid, "buyer": name, "kg": 0.0, "goods": 0.0, "final": True, "deposit_paid": True,
+                        "goods_exact": 0.0, "freight_exact": 0.0}
     res = []
     for bid, inv in out.items():
         inv["goods"] = inv.pop("goods_exact", round(inv["goods"], 2))

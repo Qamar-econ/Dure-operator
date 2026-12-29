@@ -211,3 +211,13 @@ def test_buyer_told_plainly_when_farmers_kept_everything():
     import inspect
     from dure.market import Market
     assert "nothing to collect or pay" in inspect.getsource(Market)
+
+
+def test_no_money_is_left_in_escrow_once_a_deal_closes():
+    """A buyer whose whole award the farmers kept (0 kg) had prepaid with no invoice, so no refund was ever raised."""
+    from dure import ledger
+    from dure.sim import Simulator
+    for seed in (7,):
+        s = Simulator(seed=seed, farmers=100, history_weeks=5, plan_first=True)      # the demo's market
+        for au in s.rt.db.q("SELECT a.id FROM auctions a JOIN weeks w ON w.id=a.week_id WHERE w.phase='closed'"):
+            assert abs(ledger.escrow(s.m, au["id"])) < 0.01, (seed, au["id"], ledger.escrow(s.m, au["id"]))
