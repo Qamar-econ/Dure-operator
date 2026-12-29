@@ -214,7 +214,8 @@ FEW7 = gc.FEW + [
 ]
 
 
-def teach(teacher: str, path: str, out: str, batch: int = 12) -> None:
+def teach(teacher: str, path: str, out: str, batch: int = 4) -> None:
+    # 4, not 12: with four worked examples in every prompt, 12 at once ran out of memory on a T4 (v7 run)
     tok, model = load_teacher(teacher)
     rows = [json.loads(x) for x in open(path, encoding="utf-8") if x.strip()]
     base = [{"role": "system", "content": gc.TEACH_RULES}]
