@@ -24,8 +24,9 @@ import re
 
 from ..integrity import non_gsm
 from . import knowledge
+from . import lang as _lang
 
-SYSTEM = (
+_SYSTEM = (
     "You are Dure, the SMS assistant of a coffee market run for smallholder farmers. Write one short, warm SMS that "
     "answers the farmer's latest message.\n"
     "Rules:\n"
@@ -36,7 +37,7 @@ SYSTEM = (
     "3. Never say that you or Dure changed, cancelled, sent, paid, booked or passed on anything, and never promise a "
     "price, a payment date or a refund.\n"
     "4. If the farmer sounds worried or upset, acknowledge it in a few words first. No greeting line, no emoji, no lot "
-    "codes, plain English, at most 300 characters.\n"
+    "codes, {style}, at most 300 characters.\n"
     "5. If the message takes something for granted that the facts do not show (a price cut, a promise, something Dure "
     "did), do not agree or explain it: say Dure's records do not show it. Do not say what is allowed, safe or going to "
     "happen unless a fact says so. Speak to the farmer as \"you\".")
@@ -53,31 +54,31 @@ SCHEMA_BASE = {
 }
 
 NUM = re.compile(r"\d+(?:[.,:]\d+)*")
-DAYS = r"monday|tuesday|wednesday|thursday|friday|saturday|sunday"
-MONTHS = r"january|february|march|april|may|june|july|august|september|october|november|december"
-WHEN = re.compile(rf"\b({DAYS}|{MONTHS}|today|tonight|tomorrow|yesterday|next week|last week|this morning|this evening)\b", re.I)
-# a claim that something was done: actions are reported only by Dure's own texts, after the code did them
-ACTION = re.compile(r"\b(i|we|dure)\s*('ve| have| has| had)?\s*(just\s+|already\s+|now\s+)?(changed|cancell?ed|withdrawn|updated|"
-                    r"sent|paid|booked|added|registered|saved|moved|passed|forwarded|refunded|fixed|told|informed|"
-                    r"removed|lowered|raised|reserved|called)\b", re.I)
-PROMISE = re.compile(r"\b(promise\w*|guarantee\w*|refund\w*|compensat\w*|for sure you will|definitely (get|be paid|sell))\b", re.I)
-FORECAST = re.compile(r"\bprices?\s+(will|is going to|are going to|should|must)\s+(go up|go down|rise|fall|drop|increase|decrease|"
-                      r"be higher|be lower|improve)\b", re.I)
-OFFICER = re.compile(r"\bofficer\b.{0,25}\b(will|is going to|shall)\s+(call|reply|phone|contact|text)\b", re.I)
-CODE = re.compile(r"\b[SB]-?\d{3,5}\b")
-BAD = re.compile(r"\b(as an ai|language model|i am an ai|http|www\.|insert|placeholder)\b|[\[\]{}<>]", re.I)
-CAP_OK = {"I", "Dure", "YES", "NO", "NEXT", "HELP", "OK", "SMS", "REG", "A", "B", "C", "Grade", "Thank", "Thanks", "Sorry",
-          "Please", "Good", "Your", "You", "The", "This", "That", "It", "If", "When", "We", "Yes", "No"}
-# common words that start a sentence or come before a comma, not names
-COMMON = set("however also sorry yes no okay ok well so but and please thanks thank hello hi dear good great sure "
-             "unfortunately first then now today tomorrow next last right fine alright of course i'm i'll i've i'd "
-             "don't can't won't it's that's there's let's you're we're they're".split())
-# admitting a mistake Dure's records do not show, or offering to look into something: both are for the officer
-# v6 wrote about the farmer in the third person ("The farmer should cover the sacks") to the farmer himself
-THIRD = re.compile(r"\bthe (farmer|seller|user)('s)?\b", re.I)
-ADMIT = re.compile(r"\b((i|we) (made|have made) a mistake|my mistake|our mistake|our fault|my fault|sorry for the (mistake|error)|"
-                   r"let me (check|look|find out|see)|i('ll| will) (check|look into|find out|ask)|we('ll| will) (check|look into))\b", re.I)
-HANDOFF_TAIL = "I've passed the rest of your message to the Dure officer, who will reply soon."
+# the language-specific words and lines live in lang/<code>.py; these names are English, for older callers
+EN = _lang.pack("en")
+DAYS, MONTHS, WHEN, ACTION, PROMISE, FORECAST, OFFICER = EN.DAYS, EN.MONTHS, EN.WHEN, EN.ACTION, EN.PROMISE, EN.FORECAST, EN.OFFICER
+CODE, BAD, CAP_OK, COMMON, THIRD, ADMIT, HANDOFF_TAIL = EN.LOTCODE, EN.BAD, EN.CAP_OK, EN.COMMON, EN.THIRD, EN.ADMIT, EN.HANDOFF_TAIL
+
+
+def lang_pack(code: str | None):
+    return _lang.pack(code) or EN
+
+
+def system(code: str | None = "en") -> str:
+    """The answer prompt in the farmer's language. The facts stay English; the reply is written in the pack's language."""
+    L = lang_pack(code)
+    s = _SYSTEM.replace("{style}", L.STYLE)
+    if L is not EN:
+        s += (f"\n6. Write the reply in {L.NAME}. The FACTS are in English: carry their numbers, prices, days and names "
+              "over exactly, in the farmer's language.")
+    return s
+
+
+SYSTEM = system("en")
+
+
+def handoff_tail(code: str | None = "en") -> str:
+    return lang_pack(code).HANDOFF_TAIL
 
 
 def nums(text: str) -> set[float]:
@@ -94,7 +95,7 @@ def nums(text: str) -> set[float]:
     return out
 
 
-def names(text: str) -> set[str]:
+def names(text: str, L=None) -> set[str]:
     """Capitalised words that could be a name or place: not the first word of a sentence (unless it is followed by a
     comma, as in 'Ana, ...'), not a known word of Dure's."""
     out = set()
@@ -102,7 +103,9 @@ def names(text: str) -> set[str]:
         toks = re.findall(r"[A-Za-z][A-Za-z'-]*[,]?", s)
         for i, t in enumerate(toks):
             w = t.rstrip(",")
-            if not w[:1].isupper() or w in CAP_OK or w.lower() in COMMON or w.isupper() and len(w) <= 4:
+            L = L or EN
+            if not w[:1].isupper() or w in L.CAP_OK or w.lower() in L.COMMON or w.isupper() and len(w) <= 4 \
+                    or (L is not EN and L.WHEN.fullmatch(w)):          # a day word in the reply's language
                 continue
             if i == 0 and not t.endswith(","):
                 continue
@@ -110,13 +113,23 @@ def names(text: str) -> set[str]:
     return out
 
 
-GENERIC = {"coffee", "dure", "your", "farmer", "farmers", "about", "week", "this", "they", "them", "their", "will", "just",
-           "text", "tell", "please", "also", "only"}
+GENERIC = EN.GENERIC
 SENT = re.compile(r"(?<=[.!?;])\s+|\n+")
 
 
+def whens(text: str, L=None) -> set[str]:
+    """Day and time words, as the English word the facts use (a word with two meanings, like Hindi 'kal', gives both
+    joined by '|')."""
+    L = L or EN
+    out = set()
+    for w in L.WHEN.findall(text or ""):
+        c = L.CANON.get(w.lower(), w.lower())
+        out.add("|".join(c) if isinstance(c, (tuple, list)) else c)
+    return out
+
+
 def tokens_of(sentence: str) -> tuple[set[float], set[str]]:
-    return nums(sentence), {w.lower() for w in WHEN.findall(sentence)}
+    return nums(sentence), whens(sentence)
 
 
 def aligned(reply: str, cited: list[str]) -> str | None:
@@ -153,8 +166,9 @@ def neighbours(sentence: str, v) -> set[str]:
     return out
 
 
-def check(reply: str, used: list[str], facts: dict[str, str], msg: str = "") -> str | None:
-    """Why `reply` may not be sent, or None when it passes."""
+def check(reply: str, used: list[str], facts: dict[str, str], msg: str = "", lang: str | None = "en") -> str | None:
+    """Why `reply` may not be sent, or None when it passes. `lang`: the reply's language (its pack's word lists)."""
+    L = lang_pack(lang)
     r = " ".join((reply or "").split())
     if len(r) < 8:
         return "empty"
@@ -162,7 +176,7 @@ def check(reply: str, used: list[str], facts: dict[str, str], msg: str = "") -> 
         return "too long"
     if non_gsm(r):
         return "not plain SMS text"
-    if BAD.search(r) or CODE.search(r):
+    if L.BAD.search(r) or L.LOTCODE.search(r) or (L is not EN and (EN.BAD.search(r) or EN.LOTCODE.search(r))):
         return "off-limits wording"
     unknown = [u for u in used if u not in facts]
     if unknown:
@@ -171,25 +185,27 @@ def check(reply: str, used: list[str], facts: dict[str, str], msg: str = "") -> 
     extra = nums(r) - nums(cited)
     if extra:
         return f"numbers not in the cited facts: {', '.join(f'{x:g}' for x in sorted(extra))}"
-    whens = {w.lower() for w in WHEN.findall(r)} - {w.lower() for w in WHEN.findall(cited)}
-    if whens:
-        return f"days or dates not in the cited facts: {', '.join(sorted(whens))}"
+    in_facts = whens(cited)
+    odd_when = {w for w in whens(r, L) if not set(w.split("|")) & in_facts}
+    if odd_when:
+        return f"days or dates not in the cited facts: {', '.join(sorted(odd_when))}"
     known = names(cited) | {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z'-]*", cited + " " + msg)}
-    odd = names(r) - known
+    odd = names(r, L) - known
     if odd:
         return f"names not in the facts: {', '.join(sorted(odd))}"
-    loose = aligned(r, [facts[u] for u in used])
+    # meaning alignment compares reply words with the English facts: English replies only, for now (docs/LANGUAGES.md)
+    loose = aligned(r, [facts[u] for u in used]) if L is EN else None
     if loose:
         return f"'{loose}' is in the facts, but about something else"
-    if ACTION.search(r):
+    if L.ACTION.search(r):
         return "says Dure did something (only Dure's own texts report actions)"
-    if PROMISE.search(r) or FORECAST.search(r):
+    if L.PROMISE.search(r) or L.FORECAST.search(r):
         return "a promise or a price forecast"
-    if THIRD.search(r):
+    if L.THIRD.search(r):
         return "speaks of the farmer as someone else"
-    if ADMIT.search(r):
+    if L.ADMIT.search(r):
         return "admits a mistake or offers to look into something (the officer does that)"
-    if OFFICER.search(r):
+    if L.OFFICER.search(r):
         return "promises an officer call (Dure adds that line itself)"
     return None
 
@@ -258,10 +274,12 @@ def supported(llm) -> bool:
     return not (v and v.group(1) in {"1", "2", "3", "4", "5", "51"})
 
 
-def usable(m) -> object | None:
+def usable(m, lang: str | None = "en") -> object | None:
     llm = m.small_ai
     if not getattr(m.s.ai, "converse", True) or m.understander.fast or llm is None or not getattr(llm, "available", False):
         return None
+    if (lang or "en") not in (getattr(m.s.ai, "converse_languages", None) or ["en"]) or _lang.pack(lang) is None:
+        return None                     # no pack, or the Small AI has not passed this language yet: Dure's own texts
     return llm if supported(llm) else None
 
 
@@ -279,18 +297,18 @@ def build(m, p, text: str, topics: list[str] | tuple = (), extra: list[str] | tu
     return user, facts, schema
 
 
-def generate(llm, user: str, schema: dict, temperature: float, seed: int) -> dict | None:
+def generate(llm, user: str, schema: dict, temperature: float, seed: int, lang: str | None = "en") -> dict | None:
     """Dure's fine-tune gets the prompt in its training layout (llama_prompt) with the JSON grammar; any other model
     gets its own chat template."""
     fine_tuned = bool(re.search(r"dure-reader-v\d", str(getattr(llm, "model_path", "")), re.I))
     if fine_tuned and hasattr(llm, "complete_json"):
         from .understand import llama_prompt
-        return llm.complete_json(llama_prompt(SYSTEM, user), schema, max_tokens=220, temperature=temperature,
+        return llm.complete_json(llama_prompt(system(lang), user), schema, max_tokens=220, temperature=temperature,
                                  top_p=0.9, seed=seed)
     try:
-        return llm.json(SYSTEM, user, schema, max_tokens=220, temperature=temperature, top_p=0.9, seed=seed)
+        return llm.json(system(lang), user, schema, max_tokens=220, temperature=temperature, top_p=0.9, seed=seed)
     except TypeError:                                    # an older wrapper without sampling options
-        return llm.json(SYSTEM, user, schema, max_tokens=220)
+        return llm.json(system(lang), user, schema, max_tokens=220)
 
 
 def clean_reply(text: str) -> str:
@@ -301,26 +319,28 @@ def clean_reply(text: str) -> str:
 
 
 def answer(m, p, text: str, topics: list[str] | tuple = (), extra: list[str] | tuple = (), focus: str = "",
-           llm=None) -> dict | None:
+           llm=None, lang: str | None = None) -> dict | None:
     """{'text', 'answered', 'unknown', 'used', 'how', 'tries'} or None when no model may answer (the caller then uses
     Dure's own text). `focus` tells the model what was already handled ("the offer is being read back separately")."""
-    llm = llm or usable(m)
+    if lang is None:
+        lang = m.lang_of(p) if hasattr(m, "lang_of") else "en"
+    llm = llm or usable(m, lang)
     if llm is None or not (text or "").strip():
         return None
     user, facts, schema = build(m, p, text, topics, extra, focus)
     base = int(hashlib.sha256(f"{p['id']}:{text}".encode()).hexdigest()[:8], 16)
     why = "no reply"
     for i, temp in enumerate((0.4, 0.7, 0.7)):
-        out = generate(llm, user, schema, temp, base + i)
+        out = generate(llm, user, schema, temp, base + i, lang)
         if not isinstance(out, dict):
             why = "no reply"
             continue
         reply = clean_reply(out.get("reply"))
         used = [u for u in (out.get("used") or []) if isinstance(u, str)]
-        why = check(reply, used, facts, text)
+        why = check(reply, used, facts, text, lang)
         if why is None:
             answered = bool(out.get("answered", True))
-            return {"text": reply, "answered": answered, "unknown": str(out.get("unknown") or "")[:120],
+            return {"text": reply, "answered": answered, "lang": lang, "unknown": str(out.get("unknown") or "")[:120],
                     "used": used, "facts": facts, "how": "Small AI" + (f" (try {i + 1})" if i else ""), "tries": i + 1}
     m.last_converse_fail = why
     return None

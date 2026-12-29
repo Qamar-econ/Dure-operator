@@ -37,6 +37,7 @@ import gen_converse as gc  # noqa: E402
 from gen_converse import converse, parse  # noqa: E402
 
 BASE = os.environ.get("DURE_BASE", "unsloth/Llama-3.2-3B-Instruct")
+LANG = os.environ.get("DURE_LANG", "en")          # the reply language (dure/ai/lang/<code>.py); facts stay English
 
 # --------------------------------------------------------------------------------------------- judge
 JUDGE = (
@@ -91,7 +92,9 @@ def facts_text(user: str) -> str:
 
 def judge_batch(tok, model, items: list[tuple[str, str, str]]) -> list[dict]:
     """items: (prompt user text, farmer message, answer reply)."""
-    convs = [[{"role": "system", "content": JUDGE},
+    rules = JUDGE if LANG == "en" else JUDGE.replace(
+        "Saying that a part", f"F. It is not written in {converse.lang_pack(LANG).NAME}, the farmer's language.\nSaying that a part")
+    convs = [[{"role": "system", "content": rules},
               {"role": "user", "content": f"{facts_text(u)}\n\nFARMER'S MESSAGE: {m}\n\nANSWER: {a}"}] for u, m, a in items]
     out = []
     for t in chat(tok, model, convs, 60):
@@ -349,7 +352,7 @@ def student_answers(tok, m, users: list[str], k: int, temp: float) -> list[list[
     stop = tok.convert_tokens_to_ids("<|eot_id|>") if "<|eot_id|>" in tok.get_vocab() else tok.eos_token_id
     pad = tok.pad_token_id if tok.pad_token_id is not None else stop
     tok.padding_side = "left"
-    texts = [llama_prompt(converse.SYSTEM, u) for u in users]
+    texts = [llama_prompt(converse.system(LANG), u) for u in users]
     enc = tok(texts, return_tensors="pt", padding=True, add_special_tokens=False).to(m.device)
     with torch.no_grad():
         if k:
@@ -367,7 +370,7 @@ def verdict(x: dict, text: str) -> tuple[dict | None, str | None]:
     if d is None:
         return None, "no JSON"
     return d, converse.check(converse.clean_reply(d["reply"]), [u for u in d["used"] if isinstance(u, str)],
-                             x["facts"], x["msg"])
+                             x["facts"], x["msg"], LANG)
 
 
 def sample(adapter: str, path: str, out: str, k: int = 4, batch: int = 4) -> None:
@@ -464,9 +467,31 @@ def jscore(teacher: str, adapter: str, path: str, name: str, batch: int = 4) -> 
     json.dump({"result": res, "by_kind": by, "samples": samples}, open(f"jscore_{name}.json", "w"), indent=1)
 
 
+def translate(teacher: str, path: str, out: str, n: int = 60) -> None:
+    """Held-out prompts with the farmer's SMS in another language (DURE_LANG), for a first test of that language."""
+    L = converse.lang_pack(LANG)
+    tok, model = load_teacher(teacher)
+    rows = [json.loads(x) for x in open(path, encoding="utf-8") if x.strip()][:n]
+    ask = (f"Translate this SMS from a smallholder coffee farmer into {L.NAME}. Keep it short and natural, as a farmer "
+           "would type it; keep numbers and names as they are. Use only Latin letters (a-z), as in 'mera paisa kab aayega', "
+           "never Devanagari. Reply with the translation only.")
+    with open(out, "w", encoding="utf-8") as f:
+        for i in range(0, len(rows), 12):
+            part = rows[i:i + 12]
+            for x, t in zip(part, chat(tok, model, [[{"role": "system", "content": ask}, {"role": "user", "content": x["msg"]}]
+                                                     for x in part], 80)):
+                t = " ".join(t.strip().strip('"').split())[:300]
+                if not t or (LANG == "hi" and re.search(r"[\u0900-\u097f]", t)):
+                    continue                            # an SMS in Latin letters is what this pack is for
+                f.write(json.dumps({**x, "msg_en": x["msg"], "msg": t,
+                                    "user": x["user"].rsplit("FARMER NOW:", 1)[0] + "FARMER NOW: " + t}, ensure_ascii=False) + "\n")
+    print(f"translated {len(rows)} prompts into {L.NAME}", flush=True)
+
+
 if __name__ == "__main__":
     a = sys.argv
     {"judge": lambda: judge(a[2], a[3], a[4]), "hard": lambda: hard(int(a[2]), a[3], *(int(v) for v in a[4:5])),
      "teach": lambda: teach(a[2], a[3], a[4]), "reading": lambda: reading(int(a[2]), a[3]),
      "sample": lambda: sample(a[2], a[3], a[4], *(int(v) for v in a[5:6])), "pairs": lambda: pairs(a[2], a[3], a[4]),
-     "jscore": lambda: jscore(a[2], a[3], a[4], a[5])}[a[1]]()
+     "jscore": lambda: jscore(a[2], a[3], a[4], a[5]),
+     "translate": lambda: translate(a[2], a[3], a[4], *(int(v) for v in a[5:6]))}[a[1]]()

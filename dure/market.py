@@ -1086,7 +1086,7 @@ class Market:
             return False
         msg = r["text"]
         if not r["answered"] and hand_off:
-            msg += "\n" + converse.HANDOFF_TAIL
+            msg += "\n" + converse.handoff_tail(r.get("lang"))
             if self.operator:
                 self.operator.request_approval(
                     "farmer_followup", {"farmer_id": p["id"], "topic": "question", "at": self.nows()},
@@ -1183,8 +1183,7 @@ class Market:
             "This is a complaint. Acknowledge it kindly in a few words and give the facts that bear on it. Do not "
             "say the officer will call: Dure adds that line itself."))
         if r:
-            self._send_ai(p, r["text"] + "\n" + "I've passed your message to the Dure officer, who will call you by "
-                                              "tomorrow. You don't need to send it again.", text,
+            self._send_ai(p, r["text"] + "\n" + converse.lang_pack(r.get("lang")).COMPLAINT_TAIL, text,
                           f"complaint: {r['how']}, facts {' '.join(r['used']) or '-'}")
             return
         self.send(p["phone"], self.tr(p, "followup", what=what))

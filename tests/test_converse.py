@@ -261,3 +261,31 @@ def test_check_refuses_third_person_answers():
     facts = {"F1": "Keep the sacks off the floor and covered from rain."}
     assert converse.check("The farmer should keep the sacks covered from rain.", ["F1"], facts, "it rained") is not None
     assert converse.check("Keep your sacks off the floor and covered from rain.", ["F1"], facts, "it rained") is None
+
+
+def test_a_farmer_in_a_language_without_a_tested_pack_gets_dures_own_texts():
+    llm = FakeConverse({"used": [], "reply": "Hello Ana, good to hear from you today.", "answered": True, "unknown": ""})
+    rt = market_with(llm)
+    rt.market.lang_of = lambda who: "tet"            # a Tetum speaker
+    say(rt, rt.gateway, "+67077000001", "is dure free?")
+    assert llm.prompts == []                          # no Tetum pack: the Small AI never answers in English instead
+
+
+def test_a_new_language_pack_maps_its_day_words_to_the_facts():
+    import types
+    from dure.ai import lang
+    xx = types.ModuleType("xx")
+    for k in dir(converse.EN):
+        if k.isupper():
+            setattr(xx, k, getattr(converse.EN, k))
+    import re
+    xx.NAME, xx.STYLE = "Testish", "plain Testish"
+    xx.WHEN = re.compile(r"\b(kinta|segunda|ohin|aban)\b", re.I)
+    xx.CANON = {"kinta": "thursday", "segunda": "monday", "ohin": "today", "aban": "tomorrow"}
+    lang._CACHE["xx"] = xx
+    facts = {"F1": "Buyers bid Thursday 08:00 for grade A coffee."}
+    assert converse.check("Comprador sira bid Kinta 08:00 ba grade A.", ["F1"], facts, "", "xx") is None
+    assert "days" in converse.check("Comprador sira bid Segunda 08:00.", ["F1"], facts, "", "xx")
+    assert "Write the reply in Testish" in converse.system("xx") and "plain Testish" in converse.system("xx")
+    assert converse.system("en") == converse.SYSTEM and "Write the reply in" not in converse.SYSTEM
+    assert lang.pack("../etc") is None and lang.pack("zz") is None

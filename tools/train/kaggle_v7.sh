@@ -116,7 +116,16 @@ done
 set -e
 echo "best: $BEST_NAME" | tee -a "$OUT/rounds.tsv"
 
-stamp "5/5 full reading score of the best version, merge, GGUF"
+stamp "5/5 full reading score of the best version | first Hindi test (no Hindi training yet), merge, GGUF"
+# Hindi in Latin letters (dure/ai/lang/hi.py): the farmer's SMS translated by the teacher, the best version answers
+# in Hindi from the English facts, Dure's Hindi check and the judge (also: is it Hindi?) score it. Same 60 prompts in
+# English for comparison.
+(set +e; head -n 60 held_r.jsonl > held_60.jsonl
+ CUDA_VISIBLE_DEVICES=1 DURE_LANG=hi python -u gen_v7.py translate "$TEACHER" held_60.jsonl held_hi.jsonl 60
+ CUDA_VISIBLE_DEVICES=1 DURE_LANG=hi python -u gen_v7.py jscore "$TEACHER" "$BEST" held_hi.jsonl best_hi
+ CUDA_VISIBLE_DEVICES=1 python -u gen_v7.py jscore "$TEACHER" "$BEST" held_60.jsonl best_en60
+ cp held_hi.jsonl jscore_best_hi.json jscore_best_en60.json "$OUT/") > "$OUT/logs/5-hindi.log" 2>&1 &
+HI_PID=$!
 (CUDA_VISIBLE_DEVICES=0 python -u eval_hf.py "$BEST" best 2>&1 | grep -E "all fields|total|Error" | tee "$OUT/logs/5-read.log") || true
 python - "$BEST" "$OUT/best/merged" <<'PY'
 import os, sys, torch
@@ -127,6 +136,8 @@ m = PeftModel.from_pretrained(AutoModelForCausalLM.from_pretrained(b, torch_dtyp
 m.save_pretrained(sys.argv[2]); AutoTokenizer.from_pretrained(b).save_pretrained(sys.argv[2]); print("merged", sys.argv[1])
 PY
 cp -r "$BEST" "$OUT/best/adapter"
+wait "$HI_PID" || true
+grep -E "^best_|translated|Error" "$OUT/logs/5-hindi.log" || true
 cp jscore_*.json eval_*.json "$OUT/" 2>/dev/null || true
 cd "$OUT"
 git init -q llama.cpp && git -C llama.cpp fetch -q --depth 1 https://github.com/ggml-org/llama.cpp 4227c9be4268ac844921b90f31595f81236bd317 && git -C llama.cpp checkout -q FETCH_HEAD
