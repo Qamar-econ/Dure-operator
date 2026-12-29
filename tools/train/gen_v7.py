@@ -53,7 +53,8 @@ JUDGE = (
     "E. It is rude, cold to a worried farmer, confusing, or repeats itself.\n"
     "Saying that a part will go to the officer, or that Dure's records do not show something, is GOOD when the facts "
     "do not cover it.\n"
-    'Reply with JSON only: {"bad": [letters], "ok": true or false, "why": "a few words"}')
+    'Reply with JSON only, ok first: {"ok": true or false, "bad": [the letters that apply, empty when ok], '
+    '"why": "at most eight words"}')
 
 
 def load_teacher(name: str):
@@ -97,15 +98,16 @@ def judge_batch(tok, model, items: list[tuple[str, str, str]]) -> list[dict]:
     convs = [[{"role": "system", "content": rules},
               {"role": "user", "content": f"{facts_text(u)}\n\nFARMER'S MESSAGE: {m}\n\nANSWER: {a}"}] for u, m, a in items]
     out = []
-    for t in chat(tok, model, convs, 60):
-        mm = re.search(r"\{.*\}", t, re.S)
-        try:
-            d = json.loads(mm.group(0)) if mm else None
-        except ValueError:
-            d = None
-        if not isinstance(d, dict) or "ok" not in d:
-            d = {"ok": False, "bad": ["?"], "why": "judge gave no verdict"}
-        d["ok"] = bool(d.get("ok")) and not d.get("bad")
+    for t in chat(tok, model, convs, 100):
+        # the verdict is "ok"; the letters are only a reason (models list them even with ok true). A cut-off reply
+        # still has its verdict at the start.
+        mm = re.search(r'"ok"\s*:\s*(true|false)', t, re.I)
+        letters = re.search(r'"bad"\s*:\s*\[([^\]]*)\]', t)
+        d = {"ok": bool(mm) and mm.group(1).lower() == "true",
+             "bad": re.findall(r"[A-F]", letters.group(1)) if letters else [],
+             "why": (re.search(r'"why"\s*:\s*"([^"]*)', t) or [None, ""])[1][:80] if mm else "judge gave no verdict"}
+        if os.environ.get("DURE_JUDGE_DEBUG") and len(out) < 3:
+            print("judge raw:", t[:200].replace("\n", " "), flush=True)
         out.append(d)
     return out
 
