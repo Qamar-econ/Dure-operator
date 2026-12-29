@@ -1182,7 +1182,10 @@ function drawer(content, onclose) {
   d._onclose = onclose;
   document.body.append(scrim, d);
   document.documentElement.classList.add("has-drawer");       // the page behind does not scroll while a drawer is open
-  (content.querySelector && content.querySelector("button, a, input, textarea") || d).focus?.({ preventScroll: true });
+  // focus a form's first field, else the close button: never the first action button (a person's drawer opened with
+  // focus on "Deactivate", one Enter away from its dialog)
+  (content.querySelector && content.querySelector("form input:not([type=hidden]), form select, form textarea") ||
+    d.querySelector(".xbtn") || d).focus?.({ preventScroll: true });
 }
 function closeDrawer() {
   document.querySelectorAll(".drawer").forEach(d => { if (d._onclose) d._onclose(); d.remove(); });
@@ -2242,7 +2245,7 @@ async function openPerson(pid, opt = {}) {
     el("button", { class: "ghost", onclick: () => confirm((p.active ? "Deactivate " : "Activate ") + p.name + "?") && act(() => api(`/api/participants/${pid}/active`, { on: !p.active }), "Saved", () => openPerson(pid)) }, p.active ? "Deactivate" : "Activate"));
   const hist = p.role === "farmer" ? table([{ h: "Week", f: l => l.week }, { h: "Lot", f: l => l.code }, { h: "Kg", num: 1, f: l => n0(l.kg) }, { h: "Said", f: l => gdot(l.stated_grade) },
     { h: "Photo", f: l => gdot(l.photo_grade) }, { h: "Checked", f: l => gdot(l.final_grade) },
-    { h: "Sold in", f: l => ({ contract: "fixed order", grade: "grade pool", blended: "mixed lot" })[l.pool] || "" },
+    { h: "Sold in", f: l => ({ contract: "fixed", grade: "pool", blended: "mixed" })[l.pool] || "" },
     { h: "Price", num: 1, f: l => l.offered_price ? money(l.offered_price) : "-" },
     { h: "Paid", num: 1, f: l => l.amount ? money(l.amount) : "" }, { h: "Status", f: l => el("span", {}, tag(words(l.status)), unsoldNote(l)) }], d.lots, { empty: "No offers yet." }) :
     p.role === "buyer" ? el("div", { class: "stack" }, el("h3", {}, "Demand survey answers"), table([{ h: "Week", f: r => r.week }, { h: "Grade", f: r => gdot(r.grade) }, { h: "Kg", num: 1, f: r => n0(r.kg) },
@@ -2312,6 +2315,15 @@ function msgBubble(r, pr, fromDure) {
       read = el("div", { class: "read" }, `Read as ${f.join(", ")}`, who ? el("span", { class: "by" }, who) : null,
         rd.second && rd.second.act && by.act === "Small AI" ? el("span", { class: "by", title: "The Small AI's reading is the one Dure acted on; the intent model's is a second opinion." }, `second opinion, intent model: ${words(rd.second.act)}${rd.second.topic ? " / " + words(rd.second.topic) : ""} (${Math.round(rd.second.confidence * 100)}%)`) : null);
     }
+  }
+  // Dure's answers say who wrote them: the Small AI from Dure's records (and that every fact was checked), or Dure's
+  // own text, with the reason when a Small AI draft was refused
+  if (fromDure && !read && r.parser && /^(answer|complaint):/.test(r.parser)) {
+    const how = r.parser.replace(/^(answer|complaint):\s*/, "");
+    const txt = /^Small AI, checked by the operator/.test(how) ? "Written by the Small AI, sent after your check" :
+      /^Small AI/.test(how) ? "Written by the Small AI from Dure's records, every fact checked" + (/rest to officer/.test(how) ? "; the rest went to the officer" : "") :
+      /^Dure \((.+)\)/.test(how) ? `Dure's own text (the Small AI's draft was not used: ${how.match(/^Dure \((.+)\)/)[1]})` : "Dure's own text";
+    read = el("div", { class: "read" }, el("span", { class: "by" }, txt));
   }
   return el("div", { class: "msg " + (fromDure ? "dure" : "them") }, el("div", { class: "bub" + (r.media ? " ph" : "") }, kids),
     el("div", { class: "meta" }, hm(r.created_at), fromDure && r.status !== "sent" ? " " + r.status : ""), read);
