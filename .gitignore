@@ -27,3 +27,4 @@ android-testphone/local.properties
 /photos/
 tools/**/photos/
 dure/web/static/photos/
+tools/train/jscore_*.json
