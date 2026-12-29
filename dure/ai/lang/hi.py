@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 
-from .en import BAD, GENERIC, LOTCODE  # noqa: F401  (the same in every language)
+from .en import BAD, CAP_OK as _EN_CAP, COMMON as _EN_COMMON, GENERIC, LOTCODE  # noqa: F401  (the same in every language)
 
 CODE = "hi"
 NAME = "Hindi written in Latin letters (as people type SMS)"
@@ -35,9 +35,10 @@ FORECAST = re.compile(r"\b(daam|dam|bhav|keemat|kimat|price)\b.{0,25}\b(badhega|
                       r"zyada hoga|upar jayega|neeche jayega|will go up|will go down)\b", re.I)
 OFFICER = re.compile(r"\bofficer\b.{0,30}\b(call karenge|phone karenge|jawab denge|sampark karenge|will call)\b", re.I)
 CAP_OK = {"I", "Dure", "YES", "NO", "NEXT", "HELP", "OK", "SMS", "REG", "A", "B", "C", "Grade", "Namaste", "Ji", "Aap",
-          "Aapka", "Aapki", "Aapke", "Dhanyavaad", "Shukriya", "Haan", "Nahin", "Nahi", "Kripya", "Maaf", "Achha", "Theek"}
+          "Aapka", "Aapki", "Aapke", "Dhanyavaad", "Shukriya", "Haan", "Nahin", "Nahi", "Kripya", "Maaf", "Achha", "Theek"} | _EN_CAP
 COMMON = set("haan han nahin nahi ji aap aapka aapki aapke theek thik hai dhanyavaad dhanyawad shukriya namaste kripya "
-             "lekin aur toh to abhi bas achha accha maaf kijiye sab yeh ye woh wo agar jab tab phir fir".split())
+             "lekin aur toh to abhi bas achha accha maaf kijiye sab yeh ye woh wo agar jab tab phir fir".split()) | _EN_COMMON
+# (farmers and the model mix English into Hindi SMS: "Yes", "I'll" are not names)
 THIRD = re.compile(r"\b(yeh|ye|is|us) kisan\b|\bkisan ko chahiye\b|\bkisan ne\b", re.I)
 ADMIT = re.compile(r"\b(galti ho gayi|galti hui|meri galti|hamari galti|humari galti|main check kar|main dekh(ta|ti) hoon|"
                    r"main pata kar|hum check kar)\w*", re.I)
