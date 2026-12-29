@@ -413,9 +413,10 @@ function widgets(o) {
 
 // ------------------------------------------------------------------ Overview by step: what matters now
 function cycleSteps(sv) {
-  if (!sv) return null;
+  // between cycles the headline already says so: no one-step stepper repeating "Between cycles" under it
+  if (!sv || sv.stage === "idle") return null;
   const i = sv.steps.findIndex(x => x.key === sv.stage);
-  return el("ol", { class: "stepper", "aria-label": "Where this cycle is" }, sv.stage === "idle" ? el("li", { class: "now" }, "Between cycles") :
+  return el("ol", { class: "stepper", "aria-label": "Where this cycle is" },
     sv.steps.map((x, k) => el("li", { class: k < i ? "done" : k === i ? "now" : "" }, x.name)));
 }
 const until = (s) => { const ms = tOf(s) - tOf(ST.now); if (ms <= 0) return "now"; const h = Math.floor(ms / HOUR), mi = Math.round((ms % HOUR) / 60000); return h >= 48 ? `${Math.round(h / 24)} days` : h >= 3 ? `${Math.round(ms / HOUR)} h` : h ? `${h} h ${mi} min` : `${mi} min`; };
@@ -769,9 +770,13 @@ function simWait(onReady) {
   document.querySelectorAll(".dk").forEach(x => { x.hidden = true; });      // the floating inbox belongs to the simulation being replaced
   document.body.classList.remove("dk-float", "dk-push-r", "dk-push-l");
   const bar = el("i"), line = el("div", { class: "small muted" }, ""), pctT = el("b", {}, "0%");
+  // the size comes from the hub (dure/hub.py), so this text can never drift from the simulation it describes
+  const intro = el("p", {}, "Dure is playing out five past weeks with virtual farmers, buyers and drivers, so the charts, the price engine and Dure Mind have a history. Every message goes through the same Dure you will use.");
+  fetch("/api/hub").then(r => r.json()).then(h => { const s = (h || {}).sim || {}; if (s.farmers)
+    intro.textContent = `Dure is playing out ${s.weeks || 5} past weeks with ${s.farmers} virtual farmers, ${s.buyers} buyers and ${s.drivers} drivers, so the charts, the price engine and Dure Mind have a history. Every message goes through the same Dure you will use.`; }).catch(() => null);
   const box = el("div", { class: "simwait" }, el("div", { class: "card" },
     el("h2", {}, "Preparing the simulation"),
-    el("p", {}, "Dure is playing out five past weeks with 60 virtual farmers, 10 buyers and 6 drivers, so the charts, the price engine and Dure Mind have a history. Every message goes through the same Dure you will use."),
+    intro,
     el("div", { class: "pbar" }, bar), el("div", { class: "row" }, pctT, line),
     el("button", { class: "ghost", onclick: () => { clearInterval(iv); switchModeTo("live"); } }, "Go to the live market instead")));
   $("auth").classList.add("hidden"); $("app").classList.add("hidden");

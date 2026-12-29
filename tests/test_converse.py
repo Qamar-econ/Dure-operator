@@ -172,3 +172,42 @@ def test_models_that_never_learned_the_task_keep_v1_answers():
     assert not converse.supported(NS(model_path="dure-reader-v5-3b-q4_k_m.gguf"))
     assert converse.supported(NS(model_path="Llama-Dure-reader-v6-3b-q4_k_m.gguf"))
     assert converse.check("The truck comes at [insert time here].", [], FACTS) == "off-limits wording"
+
+
+def test_mixed_lot_minimum_uses_the_settlement_average():
+    """A mixed lot of grade C coffee is settled at the pool price (weight C / average C = 1), so a minimum just under
+    the pool price is met; it used to be compared with pool price x C/B and turned away."""
+    from dure.market import Market
+    w = {"A": 1.15, "B": 1.0, "C": 0.75}
+    lots = [{"kg": 55, "prelim_grade": "C", "ask_price": 2.05}, {"kg": 30, "prelim_grade": "C", "ask_price": 2.05},
+            {"kg": 55, "prelim_grade": "C", "ask_price": 2.08}]
+    bw = Market.blend_wavg(lots, w, 2.08)
+    assert abs(bw - 0.75) < 1e-9 and 2.08 * w["C"] / bw >= 2.05
+    mixed = [{"kg": 50, "prelim_grade": "A", "ask_price": None}, {"kg": 50, "prelim_grade": "C", "ask_price": 5.0}]
+    assert abs(Market.blend_wavg(mixed, w, 2.0) - 1.15) < 1e-9      # the C lot cannot be met, so the average is A's
+
+
+def test_plans_avoid_public_holidays():
+    from datetime import datetime
+    from dure import planning
+    from dure.clock import SimClock as SC
+    rt = build(Settings(), ":memory:", SC(datetime(2026, 12, 29, 13, 0)), SimGateway())
+    sg = planning.suggest(rt.market)
+    assert not any(planning.holiday(rt.market, planning.parse(v)) for v in sg["times"].values())
+    assert any("New Year" in w for w in sg["why"])
+    t = planning.lay_out("short", "2026-12-30")              # bids would land on 1 January
+    assert any("public holiday" in w for w in planning.check(rt.market, sg["crop"], t)["warnings"])
+
+
+def test_unpicked_alert_waits_for_the_working_day_and_clears():
+    from dure.sim import Simulator
+    s = Simulator(seed=7)
+    s.run_week()
+    s.run_week()
+    assert not s.rt.db.q("SELECT 1 FROM alerts WHERE seen=0 AND text LIKE '%not picked up%'")
+
+
+def test_buyer_told_plainly_when_farmers_kept_everything():
+    import inspect
+    from dure.market import Market
+    assert "nothing to collect or pay" in inspect.getsource(Market)

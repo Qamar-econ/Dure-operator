@@ -1,7 +1,7 @@
 # Simulation
 
 Choose **Simulation** on the sign-in screen (or run `python -m dure --demo`). Dure builds a market
-of 60 virtual farmers, 10 buyers, 6 truck drivers and an intake inspector, plays five past weeks
+of 100 virtual farmers, 10 buyers, 6 truck drivers and an intake inspector, plays five past weeks
 so the dashboard has history (about a minute), and then waits for you to plan a cycle.
 
 Every virtual person talks to Dure only by SMS (MMS for photos), through the same code path as a

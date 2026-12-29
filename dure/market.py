@@ -2454,6 +2454,24 @@ class Market:
             self.rep(a["buyer_id"], "no_confirm", -10, self.auction_label(au))
         self.price_lots(au)
 
+    @staticmethod
+    def blend_wavg(lots: list, weights: dict, bp: float) -> float:
+        """The grade-weight average the mixed lot will be settled with (pay = pool price x weight / average), worked
+        out over the lots whose minimum that pay meets. Settlement uses the lots that sold, so the minimum check uses
+        the same rule: comparing with the grade B weight wrongly turned away coffee in a mixed lot of mostly grade C."""
+        pool = [l for l in lots if l.get("kg")]
+        if not pool or not bp:
+            return weights.get("B") or 1.0
+        avg = lambda xs: sum(weights[l["prelim_grade"]] * l["kg"] for l in xs) / (sum(l["kg"] for l in xs) or 1)
+        w = avg(pool)
+        for _ in range(8):                                     # settles in two or three rounds
+            ok = [l for l in pool if not l.get("ask_price") or l["ask_price"] <= bp * weights[l["prelim_grade"]] / w + 1e-9]
+            nw = avg(ok) if ok else w
+            if abs(nw - w) < 1e-9:
+                break
+            w = nw
+        return w or 1.0
+
     def _take_turns(self, au, book, lots, bp, weights, sold, gname):
         """Who sells when farmers offered more than buyers took ("turns" allocation): every sack of every farmer whose
         minimum the pool price meets stands in one line. Everyone's first sack comes before anyone's second; within a
@@ -2469,10 +2487,12 @@ class Market:
         turn_of: dict = {}                              # sacks each farmer already has in the line (across lots)
         tier: dict = {}                                 # 0 newcomer, 1 proven, 2 proven with a poor record
         ok = []
+        bw = self.blend_wavg(lots, weights, bp) if book == "blended" else 1.0
         for l in sorted(lots, key=lambda x: x["id"]):
-            est = bp * (weights[l["prelim_grade"]] / (weights.get("B") or 1) if book == "blended" else 1)
+            est = bp * (weights[l["prelim_grade"]] / bw if book == "blended" else 1)
             if l["ask_price"] and l["ask_price"] > est + 1e-9:
-                why[l["id"]] = f"The price for {gname} coffee ({money(est)}/kg) was below your minimum of {money(l['ask_price'])}/kg."
+                what = f"grade {l['prelim_grade']} coffee in the mixed lot" if book == "blended" else f"{gname} coffee"
+                why[l["id"]] = f"The price for {what} ({money(est)}/kg) was below your minimum of {money(l['ask_price'])}/kg."
                 continue
             ok.append(l)
         # the size of a turn follows the day: sold kg shared by the farmers who can sell, in 25 kg steps between
@@ -2560,13 +2580,14 @@ class Market:
             # reputation of the standing-order level or more first (a good record sells first), then the lots most
             # at risk of losing quality
             bp = meta["books"][book]["price"]
+            bw = self.blend_wavg(lots, weights, bp) if book == "blended" else 1.0
             def _fits(l):
                 if not bp:
                     return 1
                 want = l["ask_price"]
                 if want is None:
                     return 1
-                est = bp * (weights[l["prelim_grade"]] / (weights.get("B") or 1) if book == "blended" else 1)
+                est = bp * (weights[l["prelim_grade"]] / bw if book == "blended" else 1)
                 return 0 if want <= est else 2
             # a farmer with a strike (a grade that did not match) goes behind everyone else, as in the turns rule:
             # the quality-risk score counts strikes (+10 each), so on its own it would sell their coffee first
@@ -2735,7 +2756,11 @@ class Market:
                 self.db.x("UPDATE allocations SET kg=? WHERE id=?", (final, a["id"]))
                 pick = self.times(self.db.one("SELECT * FROM weeks WHERE id=?", (au["week_id"],)))["pickup"]
                 what = self.book_words(book)
-                if final < a["kg"]:
+                if final <= 0:
+                    # the farmers kept all of it: nothing to collect and nothing to pay for this product
+                    self.send_to(a["buyer_id"], f"The farmers have answered: they kept all {a['kg']:,.0f} kg of {what} you "
+                                                f"won at {money(a['price'])}/kg, so there is nothing to collect or pay for it.")
+                elif final < a["kg"]:
                     self.send_to(a["buyer_id"], f"The farmers have answered: {final:,.0f} kg of the {a['kg']:,.0f} kg of {what} "
                                                 f"you won is yours, at {money(a['price'])}/kg. Pickup is {pick:%A}, and every "
                                                 f"sack is weighed and checked at intake.")
@@ -2948,11 +2973,20 @@ class Market:
                 "SELECT COUNT(*) FROM lots WHERE week_id=? AND status IN ('yes','picked')", (w["id"],)):
             self.set_phase(w["id"], "settle")      # also when nothing sold: the cycle must still close
             codes = {l["code"] for l in self.db.q("SELECT code FROM lots WHERE week_id=?", (w["id"],))}
-            for a in self.db.q("SELECT id, text FROM alerts WHERE seen=0 AND text LIKE 'Lots not picked up%'"):
+            # the alert reads "27 lots not picked up or not checked: ..." (it once began "Lots not picked up"), so match
+            # the phrase anywhere: the old match never cleared it and every cycle left a stale warning behind
+            for a in self.db.q("SELECT id, text FROM alerts WHERE seen=0 AND text LIKE '%not picked up%'"):
                 if any(c in a["text"] for c in codes):  # the overdue pickup has been dealt with
                     self.db.x("UPDATE alerts SET seen=1 WHERE id=?", (a["id"],))
             w = reread()
-        if w["phase"] == "pickup" and now >= t["pickup"] + timedelta(days=1, hours=18):
+        # overdue from the evening of the next working day after pickup: a Friday pickup is checked on Monday (Dure is
+        # closed at weekends), so a Saturday warning about coffee "not checked" was raised for every normal cycle
+        # (in the old automatic weekly mode the cycle stops being advanced when the next week starts on Monday, so
+        # there the warning keeps its Saturday evening)
+        from .planning import add_workdays
+        due = (add_workdays(t["pickup"].replace(hour=0, minute=0), 1) + timedelta(hours=18) if self.planning()
+               else t["pickup"] + timedelta(days=1, hours=18))
+        if w["phase"] == "pickup" and now >= due:
             left = self.db.q("SELECT code, status, kg FROM lots WHERE week_id=? AND status IN ('yes','picked')", (w["id"],))
             if left and not self.db.flag(f"pickup_overdue:{w['id']}"):
                 codes = [l["code"] for l in left]

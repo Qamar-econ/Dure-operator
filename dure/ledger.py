@@ -296,6 +296,7 @@ def live(m, weeks: int = 4) -> dict:
         fees_due = round(max(0.0, sum(i["fee"] for i in inv) - (got.get("fee") or 0)), 2)
         d = {"id": aid, "label": label, "invoiced": round(sum(i["total"] for i in inv), 2), "received": round(got.get("prepay") or 0, 2),
              "paid_farmers": round(got.get("payout_farmer") or 0, 2), "paid_drivers": round(got.get("payout_driver") or 0, 2),
+             "fee": round(got.get("fee") or 0, 2), "refunded": round((got.get("refund") or 0) + (got.get("forfeit") or 0), 2),
              "held": held, "owed_farmers": owed_f, "farmers_waiting": len(far), "owed_drivers": owed_d, "refunds_due": refunds,
              "fees_due": fees_due, "buyers_owe": round(sum(x[1] for x in owe), 2)}
         deals.append(d)

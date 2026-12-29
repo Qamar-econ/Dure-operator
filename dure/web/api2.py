@@ -520,6 +520,8 @@ def register(app, ctx: dict) -> None:
         names = {f"{r['role']}:{r['id']}": r["name"] for r in db.q("SELECT id, role, name FROM participants")}
         for r in rows:
             r["from"] = names.get(r["credit"], r["credit"]); r["to"] = names.get(r["debit"], r["debit"])
+            if r.get("ref") in names:                     # "buyer:103" on a fee line: say whose payment it came from
+                r["ref"] = names[r["ref"]]
         return {"ledger": rows, "economics": ledger.economics(m), "live": ledger.live(m),
                 "escrow": round(ledger.balance(m, "escrow"), 2), "fees": round(ledger.balance(m, "dure:fees"), 2)}
 
