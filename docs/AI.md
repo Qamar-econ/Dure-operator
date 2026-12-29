@@ -30,6 +30,34 @@ How a message is read (`ai/understand.py`):
    menu of what Dure answers by itself (1 sell, 2 price, 3 my offer, 4 pickup, 5 payment, 6 weather,
    7 coffee care, 8 the officer).
 
+### Grounded answers (v1.1)
+
+Questions, complaints, small talk, unclear texts and a question sent with an offer are answered by the Small AI
+in its own words, from facts it must cite (`ai/converse.py`). Dure gathers the facts that could matter: the
+farmer's coffee and money, Dure's answer for every topic the message touches (not only one), and rule cards
+(`ai/knowledge.py`, written from the current settings). They are numbered F1, F2, ... and the model writes
+grammar-constrained JSON: the facts it used, the SMS, whether it answered everything, and what it could not
+answer. Before anything is sent Dure checks the SMS against the facts it cited:
+
+- every number, day, date, time and name must be in a cited fact, and keep its meaning there ("the truck comes
+  08:00" is refused when 08:00 is when buyers bid);
+- it may not say Dure did something, admit a mistake, offer to look into something, promise a price, payment or
+  refund, forecast prices or promise an officer call;
+- plain SMS alphabet, at most 320 characters, no lot codes.
+
+A reply that fails is sampled again (temperature 0.4, then 0.7, three tries in all); if none passes, Dure sends
+its own text as before. A part the facts do not answer is never guessed: Dure adds its own line that the officer
+will reply and raises a task. Offers, read-backs, prices, YES/NO, sales and payments keep Dure's fixed texts.
+
+At the start of a pilot, `ai.review_replies` holds each grounded answer as a task ("Check Dure's answer"): **Send
+it** sends it word for word, **I'll reply myself** leaves it to the operator. `field_labels.py prefs` turns those
+decisions into preference pairs for training. `ai.converse = false` returns to v1.0 behaviour.
+
+`tools/eval_converse.py` scores a model on 22 held-out messages (several questions at once, questions outside the
+topics, worry, wrong premises, pushing for promises, hidden instructions) at two moments of a cycle.
+`tools/train/gen_converse.py` builds the training data for this task and `tools/train/kaggle_v6.sh` trains Small
+AI v6 (read + phrase + grounded answers). The Small AI now runs with a 2,048-token context.
+
 The facts of an answer come from `talk.py` and the database. With a model that learned the phrase
 task (v5), the Small AI then rewrites them to answer what the farmer actually asked
 (`ai/phrase.py`). Its text is sent only if every number in it is in Dure's facts, it fits the plain
@@ -108,5 +136,5 @@ pass.
 
 The Small AI runs with a 512-token context (its prompt is one SMS), about 170 MB less than before.
 About 4.5 GB of memory with every model loaded (about 1 GB without the Small AI); the Small AI takes
-about two seconds per message on four cores with AVX2. 16 GB of memory recommended, 8 GB minimum,
+about two seconds per message on four cores with AVX2. 16 GB of memory minimum (the grounded answers need the Small AI loaded with a 2,048-token context),
 about 6 GB of free disk.

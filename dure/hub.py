@@ -21,6 +21,8 @@ from .security import token_hash
 
 SIM_WEEKS = 5
 SIM_FARMERS = 100
+SIM_BUYERS = 10          # the simulator's default for this many farmers (sim.py)
+SIM_DRIVERS = 6
 
 
 class Hub:
@@ -41,7 +43,8 @@ class Hub:
         self.want = start_mode if start_mode in ("live", "sim") else "live"
         self.mode = "live"
         self.mode_file = mode_file
-        self.progress = {"state": "idle", "pct": 0.0, "weeks": SIM_WEEKS, "sim_now": None, "error": None}
+        self.progress = {"state": "idle", "pct": 0.0, "weeks": SIM_WEEKS, "sim_now": None, "error": None,
+                         "farmers": SIM_FARMERS, "buyers": SIM_BUYERS, "drivers": SIM_DRIVERS}
         live_app.state.hub = self
 
     # ------------------------------------------------------------------ the simulation, prepared in the background

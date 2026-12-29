@@ -396,7 +396,7 @@ function widgets(o) {
   const w5 = T("w-esc", `Buyers' money Dure holds until farmers are paid: ${money(k.escrow)}\n` + (cov === null ? "Nothing is owed right now." : `Covers ${Math.round(cov * 100)}% of what is owed.`),
     head("Money held"), el("b", { class: "big" }, money(k.escrow)),
     el("div", { class: "vault" }, el("div", { class: "vb" }, el("u", { style: `width:${cov === null ? (k.escrow > 0 ? 100 : 0) : Math.min(100, cov * 100)}%` }), cov !== null && cov < 1 ? el("i", {}) : null)),
-    el("span", { class: "ws" }, cov === null ? (k.escrow > 0.5 ? "refunds and fees to settle" : "nothing held") : cov >= 1 ? `covers owed ${cov >= 10 ? "10×+" : cov.toFixed(1) + "×"}` : `covers ${Math.round(cov * 100)}% of owed`));
+    el("span", { class: "ws" }, cov === null ? (k.escrow > 0.5 ? "refunds, fees due" : "nothing held") : cov >= 1 ? `covers owed ${cov >= 10 ? "10×+" : cov.toFixed(1) + "×"}` : `covers ${Math.round(cov * 100)}% of owed`));
   let w6 = null;
   if (wx) {
     const sky = wx.kind === "sun" ? (wx.night ? "night" : "clear") : wx.kind === "cloud" ? (wx.night ? "night" : "cloudy") : "rainy";
@@ -412,10 +412,13 @@ function widgets(o) {
 }
 
 // ------------------------------------------------------------------ Overview by step: what matters now
+// "grade A coffee for fixed buyers" -> "grade A, fixed buyers"; "grade B coffee" -> "grade B": fits the narrow cards
+const shortBook = (n) => String(n || "").replace(/ coffee for fixed buyers/i, ", fixed buyers").replace(/ coffee\b/i, "");
 function cycleSteps(sv) {
-  if (!sv) return null;
+  // between cycles the headline already says so: no one-step stepper repeating "Between cycles" under it
+  if (!sv || sv.stage === "idle") return null;
   const i = sv.steps.findIndex(x => x.key === sv.stage);
-  return el("ol", { class: "stepper", "aria-label": "Where this cycle is" }, sv.stage === "idle" ? el("li", { class: "now" }, "Between cycles") :
+  return el("ol", { class: "stepper", "aria-label": "Where this cycle is" },
     sv.steps.map((x, k) => el("li", { class: k < i ? "done" : k === i ? "now" : "" }, x.name)));
 }
 const until = (s) => { const ms = tOf(s) - tOf(ST.now); if (ms <= 0) return "now"; const h = Math.floor(ms / HOUR), mi = Math.round((ms % HOUR) / 60000); return h >= 48 ? `${Math.round(h / 24)} days` : h >= 3 ? `${Math.round(ms / HOUR)} h` : h ? `${h} h ${mi} min` : `${mi} min`; };
@@ -472,11 +475,16 @@ function stageCards(o, offered, pool) {
     const cf = sv.confirms, okn = cf.filter(c => c.confirmed).length;
     return [card("Buyers confirming", au.confirm_close ? el("span", { class: "muted small" }, `closes in ${until(au.confirm_close)}`) : null,
       el("div", { class: "split" }, bigDonut([{ c: "#3a8a4c", v: okn }, { c: GRID, v: cf.length - okn }], `${okn}/${cf.length}`, "confirmed"),
-        el("div", { class: "lrows" }, cf.map(c => el("div", {}, el("i", { class: "dot", style: `background:${c.confirmed ? "#3a8a4c" : GRID}` }),
-          el("span", {}, `${c.buyer}: ${kg(c.kg)} ${c.name}`), el("b", {}, money(c.price))))))),
-      card("Auction result", null, table([{ h: "Product", f: b => cap(b.name) }, { h: "Kg", num: 1, f: b => n0(b.sold_kg ?? b.kg) },
+        // who still has to confirm comes first; once more than seven, the confirmed ones fold into one line so the card
+        // stays the height of the donut instead of a 15-row list
+        (() => { const rows = [...cf].sort((a, b) => (a.confirmed ? 1 : 0) - (b.confirmed ? 1 : 0)), cap = 7;
+          const shown = rows.length > cap ? rows.slice(0, cap) : rows, rest = rows.slice(shown.length);
+          return el("div", { class: "lrows" }, ...shown.map(c => el("div", {}, el("i", { class: "dot", style: `background:${c.confirmed ? "#3a8a4c" : GRID}` }),
+            el("span", {}, `${c.buyer}: ${kg(c.kg)} ${shortBook(c.name)}`), el("b", {}, money(c.price)))),
+            rest.length ? el("div", { class: "muted small" }, `and ${rest.length} more (${rest.filter(c => c.confirmed).length} confirmed)`) : null); })())),
+      card("Auction result", null, table([{ h: "Product", f: b => cap(shortBook(b.name)) }, { h: "Kg", num: 1, f: b => n0(b.sold_kg ?? b.kg) },
         { h: "Price", num: 1, f: b => b.price ? money(b.price) : "-" },
-        { h: "vs baseline", num: 1, f: b => b.price && b.baseline ? el("span", { class: b.price >= b.baseline ? "up" : "down" }, `${b.price >= b.baseline ? "+" : ""}${((b.price / b.baseline - 1) * 100).toFixed(1)}%`) : "" }], au.books))];
+        { h: "vs base", num: 1, f: b => b.price && b.baseline ? el("span", { class: b.price >= b.baseline ? "up" : "down" }, `${b.price >= b.baseline ? "+" : ""}${((b.price / b.baseline - 1) * 100).toFixed(1)}%`) : "" }], au.books))];
   }
   if (sv.stage === "decide") {
     const v = (sv.votes || {}).counts || {}, yes = v.yes || { n: 0, kg: 0 }, no = v.no || { n: 0, kg: 0 }, wait = v.waiting || { n: 0, kg: 0 };
@@ -485,15 +493,15 @@ function stageCards(o, offered, pool) {
     if (held && !tot) return [card("Your decision first", null, el("div", { class: "stack" },
       el("p", {}, "Some prices came in below the lowest price farmers should get. Accept them or keep the coffee for the next auction; farmers are asked once you decide."),
       el("a", { class: "btn primary", href: "#", onclick: (e) => { e.preventDefault(); openTasks(); } }, "Decide now"))),
-      card("Auction result", null, table([{ h: "Product", f: b => cap(b.name) }, { h: "Kg", num: 1, f: b => n0(b.sold_kg ?? b.kg) },
+      card("Auction result", null, table([{ h: "Product", f: b => cap(shortBook(b.name)) }, { h: "Kg", num: 1, f: b => n0(b.sold_kg ?? b.kg) },
         { h: "Price", num: 1, f: b => b.price ? money(b.price) : "-" }, { h: "", f: b => b.held ? tag("below minimum price", "warn") : "" },
-        { h: "vs baseline", num: 1, f: b => b.price && b.baseline ? el("span", { class: b.price >= b.baseline ? "up" : "down" }, `${b.price >= b.baseline ? "+" : ""}${((b.price / b.baseline - 1) * 100).toFixed(1)}%`) : "" }], au.books))];
+        { h: "vs base", num: 1, f: b => b.price && b.baseline ? el("span", { class: b.price >= b.baseline ? "up" : "down" }, `${b.price >= b.baseline ? "+" : ""}${((b.price / b.baseline - 1) * 100).toFixed(1)}%`) : "" }], au.books))];
     return [card("Farmers deciding", sv.votes && sv.votes.vote_close ? el("span", { class: "muted small" }, `answers close in ${until(sv.votes.vote_close)}`) : null,
       el("div", { class: "split" }, bigDonut([{ c: "#3a8a4c", v: yes.n, tip: "Sold" }, { c: "#a8452a", v: no.n, tip: "Keeping it" }, { c: GRID, v: wait.n, tip: "No answer yet" }], `${yes.n}/${tot}`, "said yes"),
         legendRows([["#3a8a4c", "Yes, sell", `${yes.n} · ${kg(yes.kg)}`], ["#a8452a", "No, keep it", `${no.n} · ${kg(no.kg)}`], [GRID, "No answer yet", `${wait.n} · ${kg(wait.kg)}`]]))),
-      card("Auction result", null, au ? table([{ h: "Product", f: b => cap(b.name) }, { h: "Kg", num: 1, f: b => n0(b.sold_kg ?? b.kg) },
+      card("Auction result", null, au ? table([{ h: "Product", f: b => cap(shortBook(b.name)) }, { h: "Kg", num: 1, f: b => n0(b.sold_kg ?? b.kg) },
         { h: "Price", num: 1, f: b => b.price ? money(b.price) : b.held ? tag("waiting for you", "warn") : b.rejected ? tag("not sold", "bad") : "-" },
-        { h: "vs baseline", num: 1, f: b => b.price && b.baseline ? el("span", { class: b.price >= b.baseline ? "up" : "down" }, `${b.price >= b.baseline ? "+" : ""}${((b.price / b.baseline - 1) * 100).toFixed(1)}%`) : "" }], au.books) : el("p", { class: "muted" }, "No auction."))];
+        { h: "vs base", num: 1, f: b => b.price && b.baseline ? el("span", { class: b.price >= b.baseline ? "up" : "down" }, `${b.price >= b.baseline ? "+" : ""}${((b.price / b.baseline - 1) * 100).toFixed(1)}%`) : "" }], au.books) : el("p", { class: "muted" }, "No auction."))];
   }
   if (sv.stage === "pickup" || sv.stage === "pay") {
     const pp = sv.pipeline || {}, pmax = Math.max(1, pp.sold || 0);
@@ -769,9 +777,13 @@ function simWait(onReady) {
   document.querySelectorAll(".dk").forEach(x => { x.hidden = true; });      // the floating inbox belongs to the simulation being replaced
   document.body.classList.remove("dk-float", "dk-push-r", "dk-push-l");
   const bar = el("i"), line = el("div", { class: "small muted" }, ""), pctT = el("b", {}, "0%");
+  // the size comes from the hub (dure/hub.py), so this text can never drift from the simulation it describes
+  const intro = el("p", {}, "Dure is playing out five past weeks with virtual farmers, buyers and drivers, so the charts, the price engine and Dure Mind have a history. Every message goes through the same Dure you will use.");
+  fetch("/api/hub").then(r => r.json()).then(h => { const s = (h || {}).sim || {}; if (s.farmers)
+    intro.textContent = `Dure is playing out ${s.weeks || 5} past weeks with ${s.farmers} virtual farmers, ${s.buyers} buyers and ${s.drivers} drivers, so the charts, the price engine and Dure Mind have a history. Every message goes through the same Dure you will use.`; }).catch(() => null);
   const box = el("div", { class: "simwait" }, el("div", { class: "card" },
     el("h2", {}, "Preparing the simulation"),
-    el("p", {}, "Dure is playing out five past weeks with 60 virtual farmers, 10 buyers and 6 drivers, so the charts, the price engine and Dure Mind have a history. Every message goes through the same Dure you will use."),
+    intro,
     el("div", { class: "pbar" }, bar), el("div", { class: "row" }, pctT, line),
     el("button", { class: "ghost", onclick: () => { clearInterval(iv); switchModeTo("live"); } }, "Go to the live market instead")));
   $("auth").classList.add("hidden"); $("app").classList.add("hidden");

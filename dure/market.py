@@ -777,6 +777,8 @@ class Market:
             return
         state = dict(state, _text=text)
         getattr(self, f"_in_{role}")(p, it, state)
+        if role == "farmer" and it.intent in self.SIDE_AFTER:
+            self._side_question(p, it, text)
         if on_behalf:
             self.send(on_behalf, f"Received for Dure farmer {p['farmer_code']}. Replies go to the farmer's own phone.", channel)
 
@@ -901,6 +903,10 @@ class Market:
                 self.send(ph, self.talk.answer(p, t, "", f"{p['id']}:menu{n}"))
             return
         if i == "handoff":
+            # a question outside Dure's topics: the facts and rule cards may still answer it (or part of it);
+            # what they do not answer goes to the officer, as before
+            if self._converse(p, state.get("_text", ""), []):
+                return
             return self._handoff(p, state.get("_text", ""))
         if i == "carry":
             return self._carry(p)
@@ -913,10 +919,19 @@ class Market:
         if i == "question":
             if state.get("choices"):
                 self.set_convo(ph, {k: v for k, v in state.items() if k not in ("choices", "_text")})
+            if self._converse(p, state.get("_text", ""), it.fields.get("topics") or []):
+                return
             return self._questions(p, it.fields.get("topics") or ["help"], state.get("_text", ""))
         if i == "complaint":
             return self._complaint(p, it.fields.get("topic"), state.get("_text", ""))
         if i in ("greeting", "thanks", "off_topic"):
+            if self._converse(p, state.get("_text", ""), [], focus={
+                    "greeting": "The farmer is greeting Dure. Greet back by name in one sentence and add what matters "
+                                "about their coffee, if anything.",
+                    "thanks": "The farmer is thanking Dure. Reply in one short, friendly sentence.",
+                    "off_topic": "The message is not about coffee or Dure. Decline kindly in one or two sentences, say "
+                                 "what Dure can help with, and mention HELP."}[i], hand_off=False):
+                return
             fn = {"greeting": self.talk.greeting, "thanks": self.talk.thanks, "off_topic": self.talk.off_topic}[i]
             self.send(ph, fn(p, state.get("_text", ""), f"{p['id']}:{state.get('_text', '')}"))
             return
@@ -1034,7 +1049,65 @@ class Market:
             self.send(ph, self.tr(p, "already_registered"))
             return
         self.set_convo(ph, {"menu": 1})
+        if i == "unknown" and self._converse(p, state.get("_text", ""), [], hand_off=False, focus=(
+                "Dure could not tell what this message wants. If the facts answer it, answer. Otherwise ask one short "
+                "question to find out, and mention that they can text how much coffee they have, or HELP.")):
+            return
         self.send(ph, self.tr(p, "not_understood"))
+
+    # farmer intents after which a question in the same SMS is answered too ("150 kg, and when is pickup?")
+    SIDE_AFTER = ("sell", "edit", "cancel", "carry", "yes", "no")
+    QPART = re.compile(r"(?:^|(?<=[.!?,;]))\s*([^.!?;]*\?)|(?:^|(?<=[.!?]))\s*((?:when|what|how|who|why|where|which|can|could|is|are|"
+                       r"will|do|does|should)\b[^.!?]*)", re.I)
+
+    def _side_question(self, p, it, text: str) -> None:
+        """An action and a question in one SMS: the action was handled by Dure's own texts; the question gets a
+        grounded answer as a second SMS. Only a clear question part counts, and nothing that is about the action."""
+        if not text or "?" not in text and not re.search(r"[.!,;]\s*(when|what|how|who|why|where|which)\b", text, re.I):
+            return
+        parts = [(a or b).strip() for a, b in self.QPART.findall(text) if (a or b).strip()]
+        qs = [q for q in parts if len(q.split()) >= 3 and not re.fullmatch(r"(?i)\W*(ok|okay|right|yes|no)\W*\?*", q)]
+        if not qs:
+            return
+        q = " ".join(qs)[:240]
+        self._converse(p, q, [], hand_off=True, focus=(
+            f"The farmer's {it.intent.replace('_', ' ')} request in the same SMS (\"{' '.join(text.split())[:160]}\") "
+            "was already handled by another message. Answer only the question below, in one or two sentences."))
+
+    def _converse(self, p, text: str, topics: list, extra: list | tuple = (), focus: str = "", hand_off: bool = True) -> bool:
+        """A grounded answer in the Small AI's own words (dure/ai/converse.py). False when no model may answer or no
+        reply passed the checks: the caller then sends Dure's own text. What the facts do not answer goes to the
+        officer as a task, and Dure adds its own line saying so."""
+        from .ai import converse
+        if not text or not text.strip():
+            return False
+        r = converse.answer(self, p, text, topics, extra, focus)
+        if not r:
+            return False
+        msg = r["text"]
+        if not r["answered"] and hand_off:
+            msg += "\n" + converse.HANDOFF_TAIL
+            if self.operator:
+                self.operator.request_approval(
+                    "farmer_followup", {"farmer_id": p["id"], "topic": "question", "at": self.nows()},
+                    f"{p['name']} asked: \u201c{text[:200]}\u201d Dure answered what its records cover"
+                    + (f"; missing: {r['unknown']}" if r["unknown"] else "") + ". Reply or call them, and note what you did.")
+            self.set_convo(p["phone"], {"menu": 1})
+        self._send_ai(p, msg, text, f"answer: {r['how']}, facts {' '.join(r['used']) or '-'}"
+                      + ("" if r["answered"] else ", rest to officer"))
+        return True
+
+    def _send_ai(self, p, msg: str, asked: str, parser: str) -> None:
+        """Send an answer the Small AI wrote, or in review mode (settings: ai.review_replies) hand it to the operator
+        first: "Send it" sends it word for word, otherwise the operator replies in their own words."""
+        if getattr(self.s.ai, "review_replies", False) and self.operator:
+            self.operator.request_approval(
+                "review_reply", {"farmer_id": p["id"], "text": msg, "asked": asked[:300], "at": self.nows()},
+                f"{p['name']} wrote: \u201c{asked[:200]}\u201d Dure's answer: \u201c{msg}\u201d")
+            return
+        self.send(p["phone"], msg)
+        self.db.x("UPDATE messages SET parser=? WHERE id=(SELECT MAX(id) FROM messages WHERE phone=? AND direction='out')",
+                  (parser, p["phone"]))
 
     def _questions(self, p, topics: list, text: str = "") -> None:
         """Answer a farmer's question from the market's own numbers (dure/talk.py)."""
@@ -1081,6 +1154,7 @@ class Market:
     def _complaint(self, p, topic: str | None, text: str) -> None:
         """A complaint goes to a person: an Alerts task with the farmer's words, and a kind reply. A complaint about a
         grade that was checked becomes a formal re-test of the sealed sample."""
+        chk_sent = False
         if topic == "grade":
             l = self.db.one("SELECT * FROM lots WHERE farmer_id=? AND status IN ('inspected','settled','rejected') "
                             "AND updated_at>=? ORDER BY updated_at DESC LIMIT 1",
@@ -1096,12 +1170,22 @@ class Market:
                 return
             if chk:
                 self.send(p["phone"], chk[0])
+                chk_sent = True
         what = {"payment": "your payment", "grade": "your grade", "pickup": "the pickup", "price": "the price"}.get(topic or "", "this")
         lot = self.db.one("SELECT code FROM lots WHERE farmer_id=? ORDER BY updated_at DESC LIMIT 1", (p["id"],))
         if self.operator:
             self.operator.request_approval("farmer_followup", {"farmer_id": p["id"], "topic": topic or "service",
                                                                "lot": lot["code"] if lot else None, "at": self.nows()},
                                            f"{p['name']} ({topic or 'general'}): \u201c{text[:200]}\u201d Call them back and note what you did.")
+        from .ai import converse
+        r = None if chk_sent else converse.answer(self, p, text, [topic] if topic else [], focus=(
+            "This is a complaint. Acknowledge it kindly in a few words and give the facts that bear on it. Do not "
+            "say the officer will call: Dure adds that line itself."))
+        if r:
+            self._send_ai(p, r["text"] + "\n" + "I've passed your message to the Dure officer, who will call you by "
+                                              "tomorrow. You don't need to send it again.", text,
+                          f"complaint: {r['how']}, facts {' '.join(r['used']) or '-'}")
+            return
         self.send(p["phone"], self.tr(p, "followup", what=what))
 
     def _sell(self, p, it: Intent, state: dict, w: dict) -> None:
@@ -1855,6 +1939,11 @@ class Market:
             if opens > self.now + timedelta(minutes=1) and r1 - opens < timedelta(hours=2):
                 r1, r2 = opens + timedelta(hours=3), opens + timedelta(hours=6)
         planned = kind == "main" and opens and opens > self.now
+        # an auction under way answers the questions that asked whether to open it early or postpone it: clear them, so
+        # an "open the auction now, 6 h early" task does not wait in Alerts a day after the auction opened
+        if kind == "main":
+            self.db.x("UPDATE approvals SET status='cleared', resolved_at=?, resolved_by=? WHERE status='pending' AND "
+                      "action IN ('early_auction','postpone_week')", (self.nows(), "Dure (auction opened)"))
         aid = self.db.x("INSERT INTO auctions(week_id,kind,status,round1_close,round2_close,opens_at) VALUES(?,?,?,?,?,?)",
                         (w["id"], kind, "planned" if planned else "round1", iso(r1), iso(r2), iso(opens) if opens else None))
         ids = [l["id"] for l in lots]
@@ -2370,6 +2459,24 @@ class Market:
             self.rep(a["buyer_id"], "no_confirm", -10, self.auction_label(au))
         self.price_lots(au)
 
+    @staticmethod
+    def blend_wavg(lots: list, weights: dict, bp: float) -> float:
+        """The grade-weight average the mixed lot will be settled with (pay = pool price x weight / average), worked
+        out over the lots whose minimum that pay meets. Settlement uses the lots that sold, so the minimum check uses
+        the same rule: comparing with the grade B weight wrongly turned away coffee in a mixed lot of mostly grade C."""
+        pool = [l for l in lots if l.get("kg")]
+        if not pool or not bp:
+            return weights.get("B") or 1.0
+        avg = lambda xs: sum(weights[l["prelim_grade"]] * l["kg"] for l in xs) / (sum(l["kg"] for l in xs) or 1)
+        w = avg(pool)
+        for _ in range(8):                                     # settles in two or three rounds
+            ok = [l for l in pool if not l.get("ask_price") or l["ask_price"] <= bp * weights[l["prelim_grade"]] / w + 1e-9]
+            nw = avg(ok) if ok else w
+            if abs(nw - w) < 1e-9:
+                break
+            w = nw
+        return w or 1.0
+
     def _take_turns(self, au, book, lots, bp, weights, sold, gname):
         """Who sells when farmers offered more than buyers took ("turns" allocation): every sack of every farmer whose
         minimum the pool price meets stands in one line. Everyone's first sack comes before anyone's second; within a
@@ -2385,10 +2492,12 @@ class Market:
         turn_of: dict = {}                              # sacks each farmer already has in the line (across lots)
         tier: dict = {}                                 # 0 newcomer, 1 proven, 2 proven with a poor record
         ok = []
+        bw = self.blend_wavg(lots, weights, bp) if book == "blended" else 1.0
         for l in sorted(lots, key=lambda x: x["id"]):
-            est = bp * (weights[l["prelim_grade"]] / (weights.get("B") or 1) if book == "blended" else 1)
+            est = bp * (weights[l["prelim_grade"]] / bw if book == "blended" else 1)
             if l["ask_price"] and l["ask_price"] > est + 1e-9:
-                why[l["id"]] = f"The price for {gname} coffee ({money(est)}/kg) was below your minimum of {money(l['ask_price'])}/kg."
+                what = f"grade {l['prelim_grade']} coffee in the mixed lot" if book == "blended" else f"{gname} coffee"
+                why[l["id"]] = f"The price for {what} ({money(est)}/kg) was below your minimum of {money(l['ask_price'])}/kg."
                 continue
             ok.append(l)
         # the size of a turn follows the day: sold kg shared by the farmers who can sell, in 25 kg steps between
@@ -2476,16 +2585,20 @@ class Market:
             # reputation of the standing-order level or more first (a good record sells first), then the lots most
             # at risk of losing quality
             bp = meta["books"][book]["price"]
+            bw = self.blend_wavg(lots, weights, bp) if book == "blended" else 1.0
             def _fits(l):
                 if not bp:
                     return 1
                 want = l["ask_price"]
                 if want is None:
                     return 1
-                est = bp * (weights[l["prelim_grade"]] / (weights.get("B") or 1) if book == "blended" else 1)
+                est = bp * (weights[l["prelim_grade"]] / bw if book == "blended" else 1)
                 return 0 if want <= est else 2
-            lots.sort(key=lambda l: (_fits(l), 0 if (l["rep"] or 0) >= self.s.guardrails.premium_reputation else 1,
-                                     -(l["risk"] or 0), l["id"]))
+            # a farmer with a strike (a grade that did not match) goes behind everyone else, as in the turns rule:
+            # the quality-risk score counts strikes (+10 each), so on its own it would sell their coffee first
+            lots.sort(key=lambda l: (_fits(l), 1 if (l.get("strikes") or 0) else 0,
+                                     0 if (l["rep"] or 0) >= self.s.guardrails.premium_reputation else 1,
+                                     -((l["risk"] or 0) - 10 * (l.get("strikes") or 0)), l["id"]))
             cum, chosen, why = 0.0, [], {}
             cap = sold * 1.10                                   # within the buyers' ±10% delivery tolerance
             gname = {"blended": "mixed-grade"}.get(book, f"grade {book[-1]}" if book.startswith("grade-") else book)
@@ -2510,7 +2623,8 @@ class Market:
                                     + (f"Only {left:,.0f} kg was left when your turn came, too little for your "
                                        f"{l['kg']:,.0f} kg (sacks are not split)." if left >= 1 else
                                        "Lots ahead in line filled it: first those whose minimum the price met, then "
-                                       "reputation 70+, then the lots most at risk of losing quality."))
+                                       "farmers without a warning, then reputation 70+, then the lots most at risk of "
+                                       "losing quality."))
             wavg = (sum(weights[l["prelim_grade"]] * l["kg"] for l in chosen) / cum) if cum else 1.0
             meta["books"][book]["wavg"] = wavg
             for l in lots:
@@ -2635,6 +2749,7 @@ class Market:
         if r0.get("_backfill_round", 2 if r0.get("_backfill_done") else 0) < self.s.guardrails.backfill_rounds and \
                 self.start_backfill(dict(au, result=json.dumps(r0))):
             return   # the vote stays open 90 more minutes for the second-chance offers
+        shrunk: set = set()                 # buyers whose award the farmers' answers made smaller
         for book in {self.book_of(l) for l in self.db.q("SELECT * FROM lots WHERE auction_id=?", (au["id"],))}:
             yes_kg = sum(l["kg"] for l in self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='yes'", (au["id"],))
                          if self.book_of(l) == book)
@@ -2648,6 +2763,12 @@ class Market:
                 pick = self.times(self.db.one("SELECT * FROM weeks WHERE id=?", (au["week_id"],)))["pickup"]
                 what = self.book_words(book)
                 if final < a["kg"]:
+                    shrunk.add(a["buyer_id"])
+                if final <= 0:
+                    # the farmers kept all of it: nothing to collect and nothing to pay for this product
+                    self.send_to(a["buyer_id"], f"The farmers have answered: they kept all {a['kg']:,.0f} kg of {what} you "
+                                                f"won at {money(a['price'])}/kg, so there is nothing to collect or pay for it.")
+                elif final < a["kg"]:
                     self.send_to(a["buyer_id"], f"The farmers have answered: {final:,.0f} kg of the {a['kg']:,.0f} kg of {what} "
                                                 f"you won is yours, at {money(a['price'])}/kg. Pickup is {pick:%A}, and every "
                                                 f"sack is weighed and checked at intake.")
@@ -2655,6 +2776,19 @@ class Market:
                     self.send_to(a["buyer_id"], f"All set: the farmers confirmed all {final:,.0f} kg of {what} at "
                                                 f"{money(a['price'])}/kg. Pickup is {pick:%A}, and every sack is weighed "
                                                 f"and checked at intake.")
+        # what each buyer whose award shrank now owes: they were told a total when they confirmed, before the farmers
+        # answered, and paying that old total is why most deals ended with refunds of 15 to 20% of what came in
+        if shrunk:
+            from . import ledger
+            for inv in ledger.invoices(self, au["id"]):
+                if inv["buyer_id"] not in shrunk:
+                    continue
+                due = round(inv["total"] - inv["received"], 2)
+                self.send_to(inv["buyer_id"], f"Your total for this deal is now about {money(inv['total'])}"
+                                              + (f" and you have paid {money(inv['received'])}" if inv["received"] > 0.004 else "")
+                                              + (f": please send {money(due)} before pickup." if due > 0.004 else
+                                                 ": nothing more is due, and what you paid over comes back after the check."
+                                                 if inv["received"] > 0.004 else "."))
         self.db.x("UPDATE auctions SET status='done' WHERE id=?", (au["id"],))
         from . import dispatch
         lots = self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='yes'", (au["id"],))
@@ -2860,11 +2994,20 @@ class Market:
                 "SELECT COUNT(*) FROM lots WHERE week_id=? AND status IN ('yes','picked')", (w["id"],)):
             self.set_phase(w["id"], "settle")      # also when nothing sold: the cycle must still close
             codes = {l["code"] for l in self.db.q("SELECT code FROM lots WHERE week_id=?", (w["id"],))}
-            for a in self.db.q("SELECT id, text FROM alerts WHERE seen=0 AND text LIKE 'Lots not picked up%'"):
+            # the alert reads "27 lots not picked up or not checked: ..." (it once began "Lots not picked up"), so match
+            # the phrase anywhere: the old match never cleared it and every cycle left a stale warning behind
+            for a in self.db.q("SELECT id, text FROM alerts WHERE seen=0 AND text LIKE '%not picked up%'"):
                 if any(c in a["text"] for c in codes):  # the overdue pickup has been dealt with
                     self.db.x("UPDATE alerts SET seen=1 WHERE id=?", (a["id"],))
             w = reread()
-        if w["phase"] == "pickup" and now >= t["pickup"] + timedelta(days=1, hours=18):
+        # overdue from the evening of the next working day after pickup: a Friday pickup is checked on Monday (Dure is
+        # closed at weekends), so a Saturday warning about coffee "not checked" was raised for every normal cycle
+        # (in the old automatic weekly mode the cycle stops being advanced when the next week starts on Monday, so
+        # there the warning keeps its Saturday evening)
+        from .planning import add_workdays
+        due = (add_workdays(t["pickup"].replace(hour=0, minute=0), 1) + timedelta(hours=18) if self.planning()
+               else t["pickup"] + timedelta(days=1, hours=18))
+        if w["phase"] == "pickup" and now >= due:
             left = self.db.q("SELECT code, status, kg FROM lots WHERE week_id=? AND status IN ('yes','picked')", (w["id"],))
             if left and not self.db.flag(f"pickup_overdue:{w['id']}"):
                 codes = [l["code"] for l in left]

@@ -749,8 +749,8 @@ def test_auction_plan_review_edit_approve_and_deadline():
     v7 = s.m.edit_plan(au["id"], {"blended": 0}, {}, "maria")               # an empty mixed lot is allowed
     assert abs(v7["total_kg"] - total) < 0.01 and v7["books"].get("blended", {"kg": 0})["kg"] < mixed
     import pytest as _pt
-    with _pt.raises(ValueError):
-        s.m.edit_plan(au["id"], {}, {"blended": 0.01}, "maria")          # outside the allowed band
+    with _pt.raises(ValueError):                                         # outside the allowed band
+        s.m.edit_plan(au["id"], {}, {next(iter(v7["start"])): 0.01}, "maria")
     # nobody approves: bidding opens with the plan at the deadline, and buyers see opening prices
     s.run_until(datetime(2026, 11, 12, 8, 15), operator=False)
     au = s.rt.db.one("SELECT * FROM auctions WHERE id=?", (au["id"],))

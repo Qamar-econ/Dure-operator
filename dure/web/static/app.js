@@ -614,7 +614,7 @@ const AICON = {
   info: ["M10 3a7 7 0 100 14 7 7 0 000-14z", "M10 9v4.5 M10 6.6h.1"],
 };
 const ACT_ICON = { approve_auction_plan: "gavel", early_auction: "gavel", express_auction: "bolt", postpone_week: "calendar", pay_farmers: "banknote", pay_drivers: "truck",
-  refund_buyer: "refund", buyer_not_prepaid: "wallet", award_truck_over_cap: "truck", verify_farmer: "usercheck", farmer_followup: "phone", resolve_dispute: "scales",
+  refund_buyer: "refund", buyer_not_prepaid: "wallet", award_truck_over_cap: "truck", verify_farmer: "usercheck", farmer_followup: "phone", review_reply: "message", resolve_dispute: "scales",
   apply_quality_penalty: "flag", review_photo: "camera", review_competition: "eye", accept_below_reserve: "tag" };
 const TXT_ICON = [[/opened with Dure's plan|auction plan/i, "gavel"], [/PIN|locked/i, "lock"], [/phone|USB|SMS .*(send|sent)|carrier/i, "phone"], [/photo/i, "camera"],
   [/registration|sign-ups?/i, "userplus"], [/cash|paid|pay |payment/i, "banknote"], [/subscription/i, "card"], [/inspector/i, "clipboard"], [/not picked up|truck|driver/i, "truck"],
@@ -641,15 +641,18 @@ function taskCard(t, compact) {
   return el("article", { class: `task${urgent ? " urgent" : ""}` },
     el("div", { class: "t" }, el("span", { class: "tt" }, aIcon(ACT_ICON[t.action] || "info", urgent ? "urgent" : "decide"), t.title), el("span", { class: "muted small" }, ago(t.created_at))),
     el("div", { class: "why", title: compact ? t.reason : null }, compact ? t.reason.split(/(?<=[.!?])\s+/).slice(0, 2).join(" ") : t.reason),
+    // the decision first (one or two buttons), then the ways to look into it as one quiet line of links, so a task
+    // card never wraps its buttons into two loose rows
     el("div", { class: "acts" },
       el("button", { class: "primary", onclick: () => decide(true) }, t.approve_label),
       t.remind ? el("button", { onclick: () => act(() => api(`/api/approvals/${t.id}/remind`, {}), null, r => { toast(r.result === "reminded" ? "Reminder sent by SMS" : r.result === "already reminded" ? "Already reminded in the last 6 hours" : "Nothing left to pay"); return refresh(); }) }, "Remind by SMS") : null,
-      el("button", { onclick: () => decide(false) }, t.reject_label),
-      el("button", { class: "ghost", onclick: () => openEvidence(t) }, "Evidence"),
-      t.action === "farmer_followup" && t.person_id ? el("button", { class: "ghost", onclick: () => openPerson(t.person_id, { write: true }) }, "Send SMS") : null,
-      t.action === "farmer_followup" && t.person_id ? el("button", { class: "ghost", onclick: () => callPerson(t.person_id, t.person_name || "the farmer", "") }, "Call") : null,
-      t.deal_id ? el("button", { class: "ghost", onclick: () => go("deals", t.deal_id) }, "Open deal") : null,
-      t.person_id && !compact ? el("button", { class: "ghost", onclick: () => openPerson(t.person_id) }, "Open person") : null));
+      el("button", { onclick: () => decide(false) }, t.reject_label)),
+    el("div", { class: "more" }, ...[
+      el("button", { class: "link", onclick: () => openEvidence(t) }, "Evidence"),
+      ["farmer_followup", "review_reply"].includes(t.action) && t.person_id ? el("button", { class: "link", onclick: () => openPerson(t.person_id, { write: true }) }, "Send SMS") : null,
+      t.action === "farmer_followup" && t.person_id ? el("button", { class: "link", onclick: () => callPerson(t.person_id, t.person_name || "the farmer", "") }, "Call") : null,
+      t.deal_id ? el("button", { class: "link", onclick: () => go("deals", t.deal_id) }, "Open deal") : null,
+      t.person_id && !compact ? el("button", { class: "link", onclick: () => openPerson(t.person_id) }, "Open person") : null].filter(Boolean)));
 }
 
 // ------------------------------------------------------------------ charts
@@ -1179,7 +1182,10 @@ function drawer(content, onclose) {
   d._onclose = onclose;
   document.body.append(scrim, d);
   document.documentElement.classList.add("has-drawer");       // the page behind does not scroll while a drawer is open
-  (content.querySelector && content.querySelector("button, a, input, textarea") || d).focus?.({ preventScroll: true });
+  // focus a form's first field, else the close button: never the first action button (a person's drawer opened with
+  // focus on "Deactivate", one Enter away from its dialog)
+  (content.querySelector && content.querySelector("form input:not([type=hidden]), form select, form textarea") ||
+    d.querySelector(".xbtn") || d).focus?.({ preventScroll: true });
 }
 function closeDrawer() {
   document.querySelectorAll(".drawer").forEach(d => { if (d._onclose) d._onclose(); d.remove(); });
@@ -1590,8 +1596,10 @@ function dealSummary(d) {
       panel("Farmers' answers", "", segBar([{ label: "sold", v: (d.votes.yes || 0) + (d.votes.sold || 0), color: "#3a8a4c" }, { label: "deciding", v: d.votes.priced || 0, color: "#d0951c", dark: true },
         { label: "said no", v: d.votes.no || 0, color: "#9c4a28" }, { label: "no buyer", v: d.votes.unsold || 0, color: "#ddd4c2", dark: true }], 0, "lots"),
         el("div", { class: "small muted", style: "margin-top:8px" }, "Farmers who say no keep their coffee, with no penalty. Unanswered prices count as no.")),
-      panel("Money", "", el("div", { class: "facts" }, fact(money(d.money.invoiced), "invoiced to buyers"), fact(money(d.money.in), "received into escrow"),
+      // what came in, then where all of it went: farmers, drivers, Dure's fee, refunds and what is still held add up to it
+      panel("Money", `invoiced ${money(d.money.invoiced)}`, el("div", { class: "facts" }, fact(money(d.money.in), "received from buyers"),
         fact(money(d.money.out.payout_farmer), "paid to farmers"), fact(money(d.money.out.payout_driver), "paid to drivers"), fact(money(d.money.out.fee), "Dure fee"),
+        fact(money((d.money.out.refund || 0) + (d.money.out.forfeit || 0)), (d.money.out.forfeit || 0) > 0.004 ? "refunds and deposits" : "refunded to buyers"),
         fact(money(d.money.escrow), "still held")))),
     books.length ? null : el("p", { class: "muted" }, "No products."));
 }
@@ -2089,14 +2097,14 @@ async function PAGES_people(args) {
   const role = ROLES.find(r => r[0] === args[0]) ? args[0] : "farmer";
   const rows = await api("/api/people?role=" + role);
   const now = tOf(ST.now || new Date().toISOString());
-  const q = el("input", { type: "search", placeholder: "Search by name, village, phone or code", style: "min-width:260px" });
+  const q = el("input", { type: "search", placeholder: "Name, village, phone or code", "aria-label": "Search by name, village, phone or code", style: "min-width:260px" });
   const repCol = [{ h: "Reputation", num: 1, k: r => r.reputation, f: r => repBar(r.reputation) },
     { h: "6-week trend", num: 1, k: r => r.rep_change, f: r => repCell(r), csv: r => r.rep_change }];
   const cols = {
     farmer: [{ h: "Name", k: r => r.name, csv: r => r.name, f: r => el("span", {}, r.name, r.verified ? null : tag("needs check", "warn"), r.suspended_until && tOf(r.suspended_until) > now ? tag("paused", "bad") : null) },
       { h: "Code", k: r => r.code, f: r => r.code }, { h: "Village", k: r => r.village, f: r => r.village || "" },
       { h: "Offers", num: 1, k: r => r.lots, f: r => r.lots }, { h: "Sold", num: 1, k: r => r.sales, f: r => r.sales }, { h: "Earned", num: 1, k: r => r.earned, f: r => money(r.earned) },
-      { h: "Unpaid", num: 1, k: r => r.unpaid, f: r => r.unpaid ? money(r.unpaid) : "" },
+      { h: "Unpaid", num: 1, k: r => r.unpaid, f: r => r.unpaid ? money(r.unpaid) : "-" },
       { h: "Grade kept", num: 1, k: r => r.grade_match, f: r => r.grade_match === null ? el("span", { class: "muted" }, "-") : el("span", { "data-tip": "Share of checked lots whose grade matched what the farmer said" }, r.grade_match + "%") },
       ...repCol, { h: "Last SMS", k: r => r.last_message ? tOf(r.last_message) : null, csv: r => r.last_message, f: r => ago(r.last_message) },
       { h: "Phone", k: null, csv: r => r.phone, f: null }],
@@ -2237,7 +2245,7 @@ async function openPerson(pid, opt = {}) {
     el("button", { class: "ghost", onclick: () => confirm((p.active ? "Deactivate " : "Activate ") + p.name + "?") && act(() => api(`/api/participants/${pid}/active`, { on: !p.active }), "Saved", () => openPerson(pid)) }, p.active ? "Deactivate" : "Activate"));
   const hist = p.role === "farmer" ? table([{ h: "Week", f: l => l.week }, { h: "Lot", f: l => l.code }, { h: "Kg", num: 1, f: l => n0(l.kg) }, { h: "Said", f: l => gdot(l.stated_grade) },
     { h: "Photo", f: l => gdot(l.photo_grade) }, { h: "Checked", f: l => gdot(l.final_grade) },
-    { h: "Sold in", f: l => ({ contract: "fixed order", grade: "grade pool", blended: "mixed lot" })[l.pool] || "" },
+    { h: "Sold in", f: l => ({ contract: "fixed", grade: "pool", blended: "mixed" })[l.pool] || "" },
     { h: "Price", num: 1, f: l => l.offered_price ? money(l.offered_price) : "-" },
     { h: "Paid", num: 1, f: l => l.amount ? money(l.amount) : "" }, { h: "Status", f: l => el("span", {}, tag(words(l.status)), unsoldNote(l)) }], d.lots, { empty: "No offers yet." }) :
     p.role === "buyer" ? el("div", { class: "stack" }, el("h3", {}, "Demand survey answers"), table([{ h: "Week", f: r => r.week }, { h: "Grade", f: r => gdot(r.grade) }, { h: "Kg", num: 1, f: r => n0(r.kg) },
@@ -2307,6 +2315,15 @@ function msgBubble(r, pr, fromDure) {
       read = el("div", { class: "read" }, `Read as ${f.join(", ")}`, who ? el("span", { class: "by" }, who) : null,
         rd.second && rd.second.act && by.act === "Small AI" ? el("span", { class: "by", title: "The Small AI's reading is the one Dure acted on; the intent model's is a second opinion." }, `second opinion, intent model: ${words(rd.second.act)}${rd.second.topic ? " / " + words(rd.second.topic) : ""} (${Math.round(rd.second.confidence * 100)}%)`) : null);
     }
+  }
+  // Dure's answers say who wrote them: the Small AI from Dure's records (and that every fact was checked), or Dure's
+  // own text, with the reason when a Small AI draft was refused
+  if (fromDure && !read && r.parser && /^(answer|complaint):/.test(r.parser)) {
+    const how = r.parser.replace(/^(answer|complaint):\s*/, "");
+    const txt = /^Small AI, checked by the operator/.test(how) ? "Written by the Small AI, sent after your check" :
+      /^Small AI/.test(how) ? "Written by the Small AI from Dure's records, every fact checked" + (/rest to officer/.test(how) ? "; the rest went to the officer" : "") :
+      /^Dure \((.+)\)/.test(how) ? `Dure's own text (the Small AI's draft was not used: ${how.match(/^Dure \((.+)\)/)[1]})` : "Dure's own text";
+    read = el("div", { class: "read" }, el("span", { class: "by" }, txt));
   }
   return el("div", { class: "msg " + (fromDure ? "dure" : "them") }, el("div", { class: "bub" + (r.media ? " ph" : "") }, kids),
     el("div", { class: "meta" }, hm(r.created_at), fromDure && r.status !== "sent" ? " " + r.status : ""), read);
@@ -2501,7 +2518,8 @@ async function PAGES_money(args) {
     T.buyers_owe > 0.01 ? el("div", { class: "small muted", style: "margin-top:8px" }, `Buyers still owe ${money(T.buyers_owe)} on top.`) : null);
   const deals = el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "Deals with money moving"), el("span", { class: "muted small" }, "click a deal")),
     table([{ h: "Deal", f: d => el("b", {}, d.label) }, { h: "Received", num: 1, f: d => money(d.received) },
-      { h: "To farmers", num: 1, f: d => money(d.paid_farmers) }, { h: "To drivers", num: 1, f: d => money(d.paid_drivers) }, { h: "Held", num: 1, f: d => money(d.held) },
+      { h: "To farmers", num: 1, f: d => money(d.paid_farmers) }, { h: "To drivers", num: 1, f: d => money(d.paid_drivers) },
+      { h: "Refunded", num: 1, f: d => d.refunded ? money(d.refunded) : "-" }, { h: "Held", num: 1, f: d => money(d.held) },
       { h: "Waiting", f: d => d.farmers_waiting ? tag(`${d.farmers_waiting} farmer${d.farmers_waiting > 1 ? "s" : ""}`, "warn") : d.buyers_owe > 0.01 ? tag("buyer owes", "warn") : d.refunds_due > 0.01 ? tag("refund", "") : tag("settled", "good") }],
       L.deals, { empty: "No deal has money yet.", click: d => go("deals", d.id, "money") }));
   // Dure's own margin: small tiles with the last weeks as a line, instead of tall charts

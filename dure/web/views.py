@@ -159,6 +159,17 @@ def deal_detail(m, deal_id) -> dict | None:
                        "plan": (plan.get("books") or {}).get(book),
                        "line": (result.get("_pricing", {}).get("books", {}).get(book, {}) or {}).get("line"),
                        "unit": (result.get("_pricing", {}).get("books", {}).get(book, {}) or {}).get("unit")}
+    # once lots are priced, "sold" is what actually goes to buyers after farmers' minimums and answers (the auction's
+    # own sold_kg is what buyers would take, before that): a mixed lot whose farmers' minimums were not met showed
+    # "sold 71%, farmers paid $2.08" beside a card saying "No sale"
+    if "_pricing" in result:
+        gone = ("priced", "yes", "picked", "inspected", "settled", "rejected")
+        for book, b in books.items():
+            if b["contract"]:
+                continue
+            now = sum(l["kg"] for l in lots if l["book"] == book and l["status"] in gone)
+            if now <= 0:                    # otherwise keep the buyers' take, the figure the product card shows too
+                b["sold_kg"], b["clearing"] = 0, None
     allocs = db.q("SELECT a.*, p.name buyer FROM allocations a JOIN participants p ON p.id=a.buyer_id WHERE a.auction_id=? "
                   "ORDER BY a.book, a.price DESC", (au["id"],))
     jobs = _jobs_for(db, codes)

@@ -42,7 +42,8 @@ h3 { font-size: 17px; }
 .auth .wordmark { height: 44px; }
 .mark { width: 32px; height: 32px; border-radius: 8px; display: block; }
 .modepick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.modepick button { text-align: left; padding: 12px; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--paper); cursor: pointer; }
+.modepick button { text-align: left; padding: 12px; border: 1.5px solid var(--line); border-radius: var(--r); background: var(--paper); cursor: pointer;
+  display: flex; flex-direction: column; justify-content: flex-start; align-items: flex-start; }   /* both cards start at the top, whatever their length */
 .modepick button b { display: block; font-family: var(--head); font-size: 16px; }
 .modepick button[aria-pressed="true"] { border-color: var(--leaf); background: var(--leaf2); }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink2); }
@@ -124,6 +125,9 @@ main { padding: 22px; max-width: 1560px; margin: 0 auto; }
 .task .t { font: 600 16px var(--head); display: flex; justify-content: space-between; gap: 8px; }
 .task .why { color: var(--ink2); font-size: 14px; }
 .task .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.task .more { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: -2px; }
+.task .more button.link { background: none; border: 0; padding: 2px 0; min-height: 0; font: 500 13px var(--body, inherit); color: var(--ink2); cursor: pointer; box-shadow: none; }
+.task .more button.link:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .empty-rail { padding: 18px; border: 1.5px dashed #d8cfbd; border-radius: 12px; color: var(--muted); text-align: center; }
 
 /* journal */
@@ -1572,3 +1576,12 @@ html[data-theme="dark"] .stack.decide > .lbl { color: var(--ink); }
 html[data-theme="dark"] .count, html[data-theme="dark"] .nav .count, html[data-theme="dark"] .top #inboxbtn .k { color: #1b0f0a; }
 html[data-theme="dark"] .small.up { color: var(--green); }
 html[data-theme="dark"] .small.down { color: var(--cherry); }
+
+/* Alerts: a soft shadow at the bottom edge while more items are below (it disappears at the end), so a task cut by
+   the card's height reads as "scroll for more", not as a broken card. CSS only: the cover scrolls with the content. */
+.ov-r .card.alerts, .dk-body .card.alerts {
+  background:
+    linear-gradient(transparent, var(--paper) 70%) center bottom / 100% 36px no-repeat local,
+    radial-gradient(farthest-side at 50% 100%, rgba(20, 30, 50, .16), transparent) center bottom / 100% 12px no-repeat scroll,
+    var(--paper);
+}

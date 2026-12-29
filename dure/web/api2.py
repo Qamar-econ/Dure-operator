@@ -24,6 +24,7 @@ from . import registry, views
 
 TASK_KIND = {
     "farmer_followup": ("people", "Call a farmer back"),
+    "review_reply": ("people", "Check Dure's answer"),
     "accept_below_reserve": ("price", "Low price"), "award_truck_over_cap": ("truck", "Truck over budget"),
     "apply_quality_penalty": ("people", "Quality penalty"), "resolve_dispute": ("people", "Grade dispute"),
     "postpone_week": ("market", "Postpone the auction"), "early_auction": ("market", "Early auction"),
@@ -32,13 +33,13 @@ TASK_KIND = {
     "review_competition": ("market", "Check competition"), "review_photo": ("quality", "Same photo twice"), "express_auction": ("market", "Express auction"),
     "approve_auction_plan": ("market", "Auction plan"), "close_unpicked": ("truck", "Pickup not confirmed"),
 }
-APPROVE_LABEL = {"farmer_followup": "Done, I replied", "pay_farmers": "Money sent", "pay_drivers": "Money sent", "refund_buyer": "Money sent", "verify_farmer": "Approve farmer",
+APPROVE_LABEL = {"farmer_followup": "Done, I replied", "review_reply": "Send it", "pay_farmers": "Money sent", "pay_drivers": "Money sent", "refund_buyer": "Money sent", "verify_farmer": "Approve farmer",
                  "buyer_not_prepaid": "Allow on credit", "accept_below_reserve": "Accept price",
                  "award_truck_over_cap": "Book truck", "apply_quality_penalty": "Apply penalty",
                  "resolve_dispute": "Order re-test", "postpone_week": "Postpone", "early_auction": "Open auction",
                  "review_competition": "Note on record", "review_photo": "Note on record", "approve_auction_plan": "Approve plan",
                  "close_unpicked": "Close without it"}
-REJECT_LABEL = {"farmer_followup": "Not needed", "buyer_not_prepaid": "Drop buyer", "verify_farmer": "Refuse", "accept_below_reserve": "Refuse price",
+REJECT_LABEL = {"farmer_followup": "Not needed", "review_reply": "I'll reply myself", "buyer_not_prepaid": "Drop buyer", "verify_farmer": "Refuse", "accept_below_reserve": "Refuse price",
                 "resolve_dispute": "Keep result", "review_competition": "Normal", "review_photo": "Different photos", "pay_farmers": "Not yet",
                 "pay_drivers": "Not yet", "refund_buyer": "Not yet", "approve_auction_plan": "Review", "close_unpicked": "Keep waiting"}
 
@@ -519,6 +520,8 @@ def register(app, ctx: dict) -> None:
         names = {f"{r['role']}:{r['id']}": r["name"] for r in db.q("SELECT id, role, name FROM participants")}
         for r in rows:
             r["from"] = names.get(r["credit"], r["credit"]); r["to"] = names.get(r["debit"], r["debit"])
+            if r.get("ref") in names:                     # "buyer:103" on a fee line: say whose payment it came from
+                r["ref"] = names[r["ref"]]
         return {"ledger": rows, "economics": ledger.economics(m), "live": ledger.live(m),
                 "escrow": round(ledger.balance(m, "escrow"), 2), "fees": round(ledger.balance(m, "dure:fees"), 2)}
 

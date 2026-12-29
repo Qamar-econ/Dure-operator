@@ -5,6 +5,19 @@ history for developers.
 
 ## Unreleased
 
+- Grounded answers: the Small AI answers the whole SMS (several questions, questions outside Dure's topics,
+  complaints, small talk, a question sent with an offer) from facts it cites, checked before sending
+  (`dure/ai/converse.py`, `dure/ai/knowledge.py`; docs/AI.md). Unanswered parts go to the officer with Dure's own
+  line. Review mode (`ai.review_replies`) holds each answer for the operator. The Small AI context is 2,048 tokens.
+- The answer rewording check (`ai/phrase.py`) now also refuses changed days, dates, names and claims ("today"
+  could become "Monday" before).
+- Buyers pay as they bid: a buyer's invoice follows kg x their own bid within a product (it followed kg alone, so
+  every buyer paid the pool average and a low bidder could pay more than their bid). Invoices still add up to what
+  the farmers are paid.
+- `allocation = "lots"`: a farmer with a strike no longer sells first (the risk score counted strikes).
+- Tools: `tools/eval_converse.py`, `tools/train/gen_converse.py`, `tools/train/kaggle_v6.sh`,
+  `field_labels.py prefs`.
+
 - Charts: the day labels on the time axis thin out as the history grows (every other day, then weekly, then every two weeks), so a month of history no longer prints the names on top of each other.
 - Dure's app window: "Open in its own window" (the inbox, or a tab dragged out) opens a window of the app, still signed in. Before, the app window handed the address to the default browser, which showed a second, signed-out Dure. A browser still gets an ordinary pop-up.
 

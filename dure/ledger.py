@@ -85,9 +85,14 @@ def invoices(m, auction_id: int) -> list[dict]:
     b = m.s.billing
     allocs = db.q("SELECT a.*, p.name FROM allocations a JOIN participants p ON p.id=a.buyer_id WHERE a.auction_id=? "
                   "AND a.dropped=0 AND a.confirmed=1 AND a.kg>0", (auction_id,))
-    if not allocs:
+    # buyers who paid in but whose whole award the farmers kept (0 kg) still need an invoice: with nothing to buy,
+    # their balance is a refund. Leaving them out left their prepayment in escrow with no refund ever raised.
+    paid_in = {int(r["credit"].split(":")[1]): r["amt"] for r in db.q(
+        "SELECT credit, SUM(amount) amt FROM ledger WHERE auction_id=? AND debit='escrow' AND credit LIKE 'buyer:%' "
+        "GROUP BY credit", (auction_id,))}
+    if not allocs and not paid_in:
         return []
-    freight = _deal_freight(m, auction_id) if b.freight_paid_by == "buyer" else 0.0
+    freight = _deal_freight(m, auction_id) if b.freight_paid_by == "buyer" and allocs else 0.0
     total_kg = sum(a["kg"] for a in allocs) or 1.0
     lots = db.q("SELECT * FROM lots WHERE auction_id=?", (auction_id,))
     checked = {l["id"]: l for l in lots if l["status"] in ("inspected", "settled", "rejected")}
@@ -105,8 +110,12 @@ def invoices(m, auction_id: int) -> list[dict]:
                         if l["id"] in checked)
         est_rest = sum(l["kg"] * (l["offered_price"] or 0) for l in book_lots if l in pending)
         all_checked = not any(l in pending for l in book_lots)
+        # pay as bid: each buyer's part of the product follows what they bid for it (kg x their own price), not
+        # their kg alone. The intake check's changes (weight, grade) scale every buyer's part alike, so together
+        # they are still exactly what the farmers are paid out of escrow.
+        bid_val = sum(a["kg"] * a["price"] for a in rows)
         for a in rows:
-            share = a["kg"] / book_kg
+            share = (a["kg"] * a["price"] / bid_val) if bid_val > 0 else a["kg"] / book_kg
             inv = out.setdefault(a["buyer_id"], {"buyer_id": a["buyer_id"], "buyer": a["name"], "kg": 0.0, "goods": 0.0,
                                                  "final": True, "deposit_paid": bool(a["deposit_received"])})
             inv["kg"] += a["kg"]
@@ -132,6 +141,11 @@ def invoices(m, auction_id: int) -> list[dict]:
         fr = _apportion(freight, {bid: inv["kg"] for bid, inv in out.items()})
         for bid, inv in out.items():
             inv["freight_exact"] = fr[bid]
+    for bid in paid_in:
+        if bid not in out:
+            name = db.val("SELECT name FROM participants WHERE id=?", (bid,)) or f"buyer {bid}"
+            out[bid] = {"buyer_id": bid, "buyer": name, "kg": 0.0, "goods": 0.0, "final": True, "deposit_paid": True,
+                        "goods_exact": 0.0, "freight_exact": 0.0}
     res = []
     for bid, inv in out.items():
         inv["goods"] = inv.pop("goods_exact", round(inv["goods"], 2))
@@ -292,6 +306,7 @@ def live(m, weeks: int = 4) -> dict:
         fees_due = round(max(0.0, sum(i["fee"] for i in inv) - (got.get("fee") or 0)), 2)
         d = {"id": aid, "label": label, "invoiced": round(sum(i["total"] for i in inv), 2), "received": round(got.get("prepay") or 0, 2),
              "paid_farmers": round(got.get("payout_farmer") or 0, 2), "paid_drivers": round(got.get("payout_driver") or 0, 2),
+             "fee": round(got.get("fee") or 0, 2), "refunded": round((got.get("refund") or 0) + (got.get("forfeit") or 0), 2),
              "held": held, "owed_farmers": owed_f, "farmers_waiting": len(far), "owed_drivers": owed_d, "refunds_due": refunds,
              "fees_due": fees_due, "buyers_owe": round(sum(x[1] for x in owe), 2)}
         deals.append(d)

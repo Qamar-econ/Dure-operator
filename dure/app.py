@@ -142,9 +142,10 @@ SMALL_AI_FILES = ("Llama-Dure-reader-v51-3b-q4_k_m.gguf", "dure-reader-v51-3b-q4
 
 
 def small_ai_ctx(path: str) -> int:
-    """Context for the Small AI. Dure's fine-tune reads one SMS with a one-line instruction (under 300 tokens), so 512
-    is enough and saves about 170 MB against 2048."""
-    return 512
+    """Context for the Small AI. Reading one SMS needs under 300 tokens, but a grounded answer (dure/ai/converse.py)
+    carries the facts, the last few messages and the reply: about 1,200 tokens. 2048 costs about 170 MB more than 512,
+    well inside the 16 GB Dure asks for."""
+    return 2048
 
 
 def load_small_ai(settings: Settings):

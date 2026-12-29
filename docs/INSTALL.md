@@ -7,7 +7,7 @@ The [operator manual](manual/Dure-Prototype-Operator-Manual.pdf) explains every 
 | | Minimum | Recommended |
 | --- | --- | --- |
 | Laptop | Windows 10 or 11, 64-bit, 4 CPU cores with AVX2 | same |
-| Memory | 8 GB | 16 GB (the Small AI uses about 3.5 GB) |
+| Memory | 16 GB | 16 GB or more (the Small AI uses about 3.7 GB) |
 | Disk | 6 GB free | 10 GB |
 | Phones (live market) | two Android phones (Android 8+), each with a SIM card and a USB cable | phones kept in a locked box, SIM PIN set |
 | Phone (practice) | any Android phone with USB debugging, no SIM needed | |

@@ -127,6 +127,22 @@ def label_for(times: dict) -> str:
     return f"W{wa:02d}" if wa == wb else f"W{wa:02d}-{wb:02d}"
 
 
+# Fixed-date public holidays, by the market's time zone. Timor-Leste: Law 10/2005 as amended (government press
+# releases on timor-leste.gov.tl). Holidays that move each year (Good Friday, Corpus Christi, Idul Fitri, Idul Adha)
+# are not listed: the operator checks those when planning.
+HOLIDAYS = {
+    "Asia/Dili": {"01-01": "New Year's Day", "03-03": "Veterans Day", "05-01": "Labour Day",
+                  "05-20": "Restoration of Independence Day", "08-30": "Popular Consultation Day", "11-01": "All Saints Day",
+                  "11-02": "All Souls Day", "11-12": "National Youth Day", "11-28": "Proclamation of Independence Day",
+                  "12-07": "Memorial Day", "12-08": "Immaculate Conception", "12-25": "Christmas Day",
+                  "12-31": "National Heroes Day"},
+}
+
+
+def holiday(m, t: datetime) -> str | None:
+    return HOLIDAYS.get(getattr(m.s, "timezone", ""), {}).get(t.strftime("%m-%d"))
+
+
 def check(m, crop: str, times: dict, exclude_id: int | None = None) -> dict:
     """Dure Mind's check of a planned cycle. Errors stop it from being fixed; warnings are for the operator to weigh."""
     errors, warnings, notes = [], [], []
@@ -149,6 +165,9 @@ def check(m, crop: str, times: dict, exclude_id: int | None = None) -> dict:
     for k, name, _ in STAGES:
         if is_weekend(t[k]):
             errors.append(f"{name} falls on a {t[k]:%A}. Dure is closed at weekends; move it to a weekday.")
+        elif holiday(m, t[k]):
+            warnings.append(f"{name} falls on {holiday(m, t[k])} ({t[k]:%a %d %b}), a public holiday: buyers, drivers "
+                            f"and inspectors may not work. Move it to the next working day.")
     if t["intake_open"] < m.now - timedelta(minutes=1):
         errors.append("Offers would open in the past. Pick a later start, or start now.")
     # clashes: one cycle of a crop at a time, from offers opening to the day after pickup
@@ -183,7 +202,8 @@ def check(m, crop: str, times: dict, exclude_id: int | None = None) -> dict:
         lo, hi = c["season"]
         if not (lo <= mo <= hi):
             warnings.append(f"{t['intake_open']:%B} is outside the main {crop} harvest ({datetime(2000, lo, 1):%B} to "
-                            f"{datetime(2000, hi, 1):%B}): expect little supply. A 2-week cycle pools more.")
+                            f"{datetime(2000, hi, 1):%B}): expect less coffee than at harvest. The estimate below says "
+                            f"whether this length fills an auction.")
         # what the last cycles brought in
         past = m.db.q("SELECT w.id, w.label, COALESCE(SUM(l.kg),0) kg FROM weeks w LEFT JOIN lots l ON l.week_id=w.id "
                       "WHERE w.phase='closed' GROUP BY w.id ORDER BY w.id DESC LIMIT 4")
@@ -232,8 +252,20 @@ def suggest(m) -> dict:
                f"default" + ("" if peak else ", but a thin season may need 1 or 2 weeks to fill a truck (the check will say)"))
     if not last:
         why.insert(0, "this is the first cycle")
-    return {"crop": crop, "preset": preset, "start": day.strftime("%Y-%m-%d"),
-            "times": lay_out(preset, day.strftime("%Y-%m-%d")), "why": why}
+    # no step on a public holiday: move the start a working day at a time (at most two weeks)
+    times = lay_out(preset, day.strftime("%Y-%m-%d"))
+    skipped: list[str] = []
+    for _ in range(10):
+        hit = next((holiday(m, parse(v)) for v in times.values() if holiday(m, parse(v))), None)
+        if not hit:
+            break
+        if hit not in skipped:
+            skipped.append(hit)
+        day = next_workday(day + timedelta(days=1))
+        times = lay_out(preset, day.strftime("%Y-%m-%d"))
+    if skipped:
+        why.append(f"it starts {day:%a %d %b} so that no step falls on {' or '.join(skipped)}")
+    return {"crop": crop, "preset": preset, "start": day.strftime("%Y-%m-%d"), "times": times, "why": why}
 
 
 # ------------------------------------------------------------------ saving

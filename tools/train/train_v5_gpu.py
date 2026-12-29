@@ -28,7 +28,9 @@ from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
 BASE = os.environ.get("DURE_BASE", "unsloth/Llama-3.2-3B-Instruct")      # ungated copy of meta-llama/Llama-3.2-3B-Instruct
-EPOCHS, LR, BS, ACC = 1.0, 2e-4, 8, 2
+# v6 rows with facts are about 1,200 tokens: DURE_ACC=4 keeps two sequences per step on a T4
+EPOCHS = float(os.environ.get("DURE_EPOCHS", "1.0"))
+LR, BS, ACC = 2e-4, 8, int(os.environ.get("DURE_ACC", "2"))
 
 
 def llama_prompt(system: str, user: str) -> str:

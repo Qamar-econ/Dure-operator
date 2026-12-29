@@ -168,6 +168,15 @@ class Operator:
             if approve:
                 n = self.m.release_unpicked(p.get("lots", []))
                 self.log("operator", act, p, f"closed without {n} unpicked lot(s)", "approve", True)
+        elif act == "review_reply":
+            # review mode: the operator read the Small AI's answer; "Send it" sends it word for word. Otherwise the
+            # operator replies in their own words (Send SMS); both are kept as training data (field_labels.py)
+            if approve:
+                f = self.m.participant(p["farmer_id"])
+                if f:
+                    self.m.send(f["phone"], p["text"])
+                    self.m.db.x("UPDATE messages SET parser=? WHERE id=(SELECT MAX(id) FROM messages WHERE phone=? AND "
+                                "direction='out')", ("answer: Small AI, checked by the operator", f["phone"]))
         elif act == "early_auction":
             if approve:
                 self._do("early_auction", {})
@@ -446,9 +455,11 @@ class Operator:
                                               f"(the deposit goes to the farmers).")
                     if inv["final"] and inv["balance"] < -0.01:
                         self.request_approval("refund_buyer", {"auction_id": au["id"], "buyer_id": inv["buyer_id"]},
-                                              f"{inv['buyer']} prepaid {money(-inv['balance'])} more than the final invoice "
-                                              f"for {label} (checked weight and grades). Send the refund first (Dure does not move "
-                                              f"money), then press Money sent.")
+                                              (f"{inv['buyer']} prepaid {money(-inv['balance'])} for {label}, but the farmers "
+                                               f"kept all the coffee they won, so nothing is owed. " if inv["kg"] <= 0 else
+                                               f"{inv['buyer']} prepaid {money(-inv['balance'])} more than the final invoice "
+                                               f"for {label} (checked weight and grades). ")
+                                              + "Send the refund first (Dure does not move money), then press Money sent.")
                 ledger.take_fees(m, au["id"])
                 pend = db.q("SELECT s.*, l.updated_at checked_at FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE l.auction_id=? AND s.status='pending'",
                             (au["id"],))

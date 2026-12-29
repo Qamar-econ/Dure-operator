@@ -47,18 +47,21 @@ class LocalLLM:
         except Exception as e:  # llama.cpp missing or model failed to load
             self.error = f"llama.cpp unavailable: {e}"
 
-    def json(self, system: str, user: str, schema: dict, max_tokens: int | None = None) -> dict | None:
+    def json(self, system: str, user: str, schema: dict, max_tokens: int | None = None,
+             temperature: float = 0.1, top_p: float = 0.95, seed: int | None = None) -> dict | None:
+        """Grammar-constrained JSON: the model can only write text that matches `schema`."""
         if not self.available:
             return None
         with self._lock:
             t0 = time.time()
             try:
+                kw = {"seed": seed} if seed is not None else {}
                 out = self._llm.create_chat_completion(
                     messages=[{"role": "system", "content": system},
                               {"role": "user", "content": user}],
                     response_format={"type": "json_object", "schema": schema},
-                    temperature=0.1,
-                    max_tokens=max_tokens or self.max_tokens,
+                    temperature=temperature, top_p=top_p,
+                    max_tokens=max_tokens or self.max_tokens, **kw,
                 )
                 text = out["choices"][0]["message"]["content"]
                 return json.loads(text)
@@ -98,6 +101,34 @@ class LocalLLM:
                 out = self._llm.create_completion(prompt=p, temperature=0, max_tokens=max_tokens,
                                                   stop=stop or ["<|eot_id|>", "\n"])
                 return out["choices"][0]["text"]
+            except Exception as e:
+                self.error = f"inference failed: {e}"
+                return None
+            finally:
+                self.last_latency_s = round(time.time() - t0, 2)
+
+    def complete_json(self, prompt: str, schema: dict, max_tokens: int = 220, temperature: float = 0.4,
+                      top_p: float = 0.9, seed: int | None = None) -> dict | None:
+        """Grammar-constrained JSON from a prompt written in the model's exact chat layout (Dure's fine-tunes are
+        trained on that layout, so no chat template is applied: what the model sees here is what it saw in training)."""
+        if not self.available:
+            return None
+        with self._lock:
+            t0 = time.time()
+            try:
+                from llama_cpp import LlamaGrammar  # type: ignore
+                key = json.dumps(schema, sort_keys=True)
+                cache = self.__dict__.setdefault("_grammars", {})
+                if key not in cache:
+                    if len(cache) > 32:
+                        cache.clear()
+                    cache[key] = LlamaGrammar.from_json_schema(json.dumps(schema), verbose=False)
+                p = self._llm.tokenize(prompt.encode("utf-8"), add_bos=False, special=True) \
+                    if prompt.startswith("<|begin_of_text|>") else prompt
+                kw = {"seed": seed} if seed is not None else {}
+                out = self._llm.create_completion(prompt=p, grammar=cache[key], temperature=temperature, top_p=top_p,
+                                                  max_tokens=max_tokens, **kw)
+                return json.loads(out["choices"][0]["text"])
             except Exception as e:
                 self.error = f"inference failed: {e}"
                 return None
