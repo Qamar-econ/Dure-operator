@@ -1093,11 +1093,21 @@ class Market:
                     f"{p['name']} asked: \u201c{text[:200]}\u201d Dure answered what its records cover"
                     + (f"; missing: {r['unknown']}" if r["unknown"] else "") + ". Reply or call them, and note what you did.")
             self.set_convo(p["phone"], {"menu": 1})
+        self._send_ai(p, msg, text, f"answer: {r['how']}, facts {' '.join(r['used']) or '-'}"
+                      + ("" if r["answered"] else ", rest to officer"))
+        return True
+
+    def _send_ai(self, p, msg: str, asked: str, parser: str) -> None:
+        """Send an answer the Small AI wrote, or in review mode (settings: ai.review_replies) hand it to the operator
+        first: "Send it" sends it word for word, otherwise the operator replies in their own words."""
+        if getattr(self.s.ai, "review_replies", False) and self.operator:
+            self.operator.request_approval(
+                "review_reply", {"farmer_id": p["id"], "text": msg, "asked": asked[:300], "at": self.nows()},
+                f"{p['name']} wrote: \u201c{asked[:200]}\u201d Dure's answer: \u201c{msg}\u201d")
+            return
         self.send(p["phone"], msg)
         self.db.x("UPDATE messages SET parser=? WHERE id=(SELECT MAX(id) FROM messages WHERE phone=? AND direction='out')",
-                  (f"answer: {r['how']}, facts {' '.join(r['used']) or '-'}" + ("" if r["answered"] else ", rest to officer"),
-                   p["phone"]))
-        return True
+                  (parser, p["phone"]))
 
     def _questions(self, p, topics: list, text: str = "") -> None:
         """Answer a farmer's question from the market's own numbers (dure/talk.py)."""
@@ -1172,10 +1182,9 @@ class Market:
             "This is a complaint. Acknowledge it kindly in a few words and give the facts that bear on it. Do not "
             "say the officer will call: Dure adds that line itself."))
         if r:
-            self.send(p["phone"], r["text"] + "\n" + "I've passed your message to the Dure officer, who will call you by "
-                                                    "tomorrow. You don't need to send it again.")
-            self.db.x("UPDATE messages SET parser=? WHERE id=(SELECT MAX(id) FROM messages WHERE phone=? AND direction='out')",
-                      (f"complaint: {r['how']}, facts {' '.join(r['used']) or '-'}", p["phone"]))
+            self._send_ai(p, r["text"] + "\n" + "I've passed your message to the Dure officer, who will call you by "
+                                              "tomorrow. You don't need to send it again.", text,
+                          f"complaint: {r['how']}, facts {' '.join(r['used']) or '-'}")
             return
         self.send(p["phone"], self.tr(p, "followup", what=what))
 

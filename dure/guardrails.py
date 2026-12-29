@@ -30,6 +30,7 @@ ACTIONS: dict[str, dict] = {
     "resolve_dispute":      {"level": "approve", "params": {}, "desc": "Order a re-test of the sealed sample."},
     "review_photo":         {"level": "approve", "params": {}, "desc": "Two lots were sent with what looks like the same photo."},
     "farmer_followup":      {"level": "approve", "params": {}, "desc": "A farmer complained or asked for a person: call them back."},
+    "review_reply":         {"level": "approve", "params": {}, "desc": "Check an answer the Small AI wrote before it is sent (review mode)."},
     "approve_auction_plan": {"level": "approve", "params": {}, "desc": "Review the products and starting prices before bidding opens."},
 }
 

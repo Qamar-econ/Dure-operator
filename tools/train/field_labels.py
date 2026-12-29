@@ -10,6 +10,9 @@
       The labelled rows become training rows (field_v5.jsonl, added with: gen_reader_v5.py 6000 phrase_v5.jsonl
       field_v5.jsonl) and every fifth row a held-out test case (test_field.json), so a retrained model is also
       scored on real messages it never saw. SMS text is erased after the retention period, so export regularly.
+
+  python field_labels.py prefs path/to/dure.db [prefs_review.jsonl]
+      Review mode's decisions as preference pairs for the answer task (Small AI's answer vs the operator's own).
 """
 from __future__ import annotations
 
@@ -56,5 +59,34 @@ def rows(path: str) -> None:
     print(f"{len(train)} training rows, {len(test)} held-out test cases")
 
 
+def prefs(db: str, out: str = "prefs_review.jsonl") -> None:
+    """Review mode (ai.review_replies) -> preference pairs for the answer task. "Send it" marks the Small AI's answer
+    as good; "I'll reply myself" plus the operator's own SMS to that farmer within a day gives a better answer
+    (chosen) against the Small AI's (rejected). Text only: no phone numbers or names leave the database."""
+    c = sqlite3.connect(db)
+    c.row_factory = sqlite3.Row
+    n_ok = n_pair = 0
+    with open(out, "w", encoding="utf-8") as f:
+        for a in c.execute("SELECT * FROM approvals WHERE action='review_reply' AND status IN ('approved','rejected') "
+                           "ORDER BY id").fetchall():
+            p = json.loads(a["params"] or "{}")
+            row = {"asked": p.get("asked", ""), "ai": p.get("text", ""), "verdict": a["status"]}
+            if a["status"] == "rejected":
+                ph = c.execute("SELECT phone FROM participants WHERE id=?", (p.get("farmer_id"),)).fetchone()
+                own = c.execute("SELECT text FROM messages WHERE phone=? AND direction='out' AND created_at>=? AND "
+                                "created_at<=datetime(?, '+1 day') AND COALESCE(parser,'') NOT LIKE 'answer%' AND "
+                                "COALESCE(parser,'') NOT LIKE 'complaint%' ORDER BY id LIMIT 1",
+                                (ph["phone"] if ph else "", a["resolved_at"], a["resolved_at"])).fetchone() if ph else None
+                if not own:
+                    continue
+                row["operator"] = own["text"]
+                n_pair += 1
+            else:
+                n_ok += 1
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    print(f"{n_ok} answers the operator sent as written, {n_pair} pairs where the operator wrote a better one -> {out}")
+
+
 if __name__ == "__main__":
-    {"export": lambda: export(*sys.argv[2:4]), "rows": lambda: rows(sys.argv[2])}[sys.argv[1]]()
+    {"export": lambda: export(*sys.argv[2:4]), "rows": lambda: rows(sys.argv[2]),
+     "prefs": lambda: prefs(*sys.argv[2:4])}[sys.argv[1]]()

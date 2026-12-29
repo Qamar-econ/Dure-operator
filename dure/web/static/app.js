@@ -614,7 +614,7 @@ const AICON = {
   info: ["M10 3a7 7 0 100 14 7 7 0 000-14z", "M10 9v4.5 M10 6.6h.1"],
 };
 const ACT_ICON = { approve_auction_plan: "gavel", early_auction: "gavel", express_auction: "bolt", postpone_week: "calendar", pay_farmers: "banknote", pay_drivers: "truck",
-  refund_buyer: "refund", buyer_not_prepaid: "wallet", award_truck_over_cap: "truck", verify_farmer: "usercheck", farmer_followup: "phone", resolve_dispute: "scales",
+  refund_buyer: "refund", buyer_not_prepaid: "wallet", award_truck_over_cap: "truck", verify_farmer: "usercheck", farmer_followup: "phone", review_reply: "message", resolve_dispute: "scales",
   apply_quality_penalty: "flag", review_photo: "camera", review_competition: "eye", accept_below_reserve: "tag" };
 const TXT_ICON = [[/opened with Dure's plan|auction plan/i, "gavel"], [/PIN|locked/i, "lock"], [/phone|USB|SMS .*(send|sent)|carrier/i, "phone"], [/photo/i, "camera"],
   [/registration|sign-ups?/i, "userplus"], [/cash|paid|pay |payment/i, "banknote"], [/subscription/i, "card"], [/inspector/i, "clipboard"], [/not picked up|truck|driver/i, "truck"],
@@ -646,7 +646,7 @@ function taskCard(t, compact) {
       t.remind ? el("button", { onclick: () => act(() => api(`/api/approvals/${t.id}/remind`, {}), null, r => { toast(r.result === "reminded" ? "Reminder sent by SMS" : r.result === "already reminded" ? "Already reminded in the last 6 hours" : "Nothing left to pay"); return refresh(); }) }, "Remind by SMS") : null,
       el("button", { onclick: () => decide(false) }, t.reject_label),
       el("button", { class: "ghost", onclick: () => openEvidence(t) }, "Evidence"),
-      t.action === "farmer_followup" && t.person_id ? el("button", { class: "ghost", onclick: () => openPerson(t.person_id, { write: true }) }, "Send SMS") : null,
+      ["farmer_followup", "review_reply"].includes(t.action) && t.person_id ? el("button", { class: "ghost", onclick: () => openPerson(t.person_id, { write: true }) }, "Send SMS") : null,
       t.action === "farmer_followup" && t.person_id ? el("button", { class: "ghost", onclick: () => callPerson(t.person_id, t.person_name || "the farmer", "") }, "Call") : null,
       t.deal_id ? el("button", { class: "ghost", onclick: () => go("deals", t.deal_id) }, "Open deal") : null,
       t.person_id && !compact ? el("button", { class: "ghost", onclick: () => openPerson(t.person_id) }, "Open person") : null));

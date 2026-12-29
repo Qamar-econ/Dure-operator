@@ -150,3 +150,17 @@ def test_check_allows_common_words_but_not_false_admissions():
     assert converse.check("I'm glad to help. Farmers pay nothing, not even the truck.", ["F3"], FACTS) is None
     assert "admits" in converse.check("Sorry, I made a mistake with your price.", [], FACTS)
     assert "admits" in converse.check("Let me check the condition of your coffee.", [], FACTS)
+
+
+def test_review_mode_waits_for_the_operator():
+    llm = FakeConverse(lambda user: {"used": ["F1"], "reply": "Hello Ana, good to hear from you.", "answered": True, "unknown": ""})
+    rt = market_with(llm)
+    rt.market.s.ai.review_replies = True
+    before = len(rt.gateway.inbox_of.get("+67077000001", []))
+    say(rt, rt.gateway, "+67077000001", "good morning dure")
+    assert len(rt.gateway.inbox_of.get("+67077000001", [])) == before            # nothing sent yet
+    a = rt.db.one("SELECT * FROM approvals WHERE action='review_reply' AND status='pending'")
+    assert a and "Hello Ana" in a["params"]
+    rt.operator.resolve(a["id"], True, "tester")
+    rt.step()
+    assert rt.gateway.inbox_of["+67077000001"][-1] == "Hello Ana, good to hear from you."

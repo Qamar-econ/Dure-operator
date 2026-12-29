@@ -88,6 +88,7 @@ class AIConfig:
     n_threads: int = 0                      # 0 = let llama.cpp decide
     phrase_answers: bool = True             # answers to farmers' questions in the Small AI's words, numbers checked (dure/ai/phrase.py)
     converse: bool = True                   # grounded answers: the Small AI answers the whole SMS from cited facts (dure/ai/converse.py)
+    review_replies: bool = False            # pilot start: each grounded answer waits for the operator's OK before it is sent
 
 
 @dataclass

@@ -168,6 +168,15 @@ class Operator:
             if approve:
                 n = self.m.release_unpicked(p.get("lots", []))
                 self.log("operator", act, p, f"closed without {n} unpicked lot(s)", "approve", True)
+        elif act == "review_reply":
+            # review mode: the operator read the Small AI's answer; "Send it" sends it word for word. Otherwise the
+            # operator replies in their own words (Send SMS); both are kept as training data (field_labels.py)
+            if approve:
+                f = self.m.participant(p["farmer_id"])
+                if f:
+                    self.m.send(f["phone"], p["text"])
+                    self.m.db.x("UPDATE messages SET parser=? WHERE id=(SELECT MAX(id) FROM messages WHERE phone=? AND "
+                                "direction='out')", ("answer: Small AI, checked by the operator", f["phone"]))
         elif act == "early_auction":
             if approve:
                 self._do("early_auction", {})

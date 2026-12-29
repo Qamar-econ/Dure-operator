@@ -46,6 +46,15 @@ re-test of the sealed sample.
 - Run the Test Phone and Relay apps on the market's real phones for a full cycle.
 - Decide whether weather enters the price formula.
 
+## Small AI: next base model
+
+The Small AI is Llama 3.2 3B (2024). Newer small open models with wider language coverage (for South Asian and
+African languages) are Apache-2.0 Qwen3.5 (0.8B to 9B) and Gemma 4 (E2B, E4B). The pinned llama-cpp-python 0.3.16
+cannot load Qwen3.5 GGUF files yet (tested 2026-12-29), so the step is: upgrade llama.cpp (Windows build included),
+then compare candidates with the same harnesses (reading sets, `tools/eval_converse.py`, speed on 4 laptop cores,
+memory, licence, tokens per word in the target language). A smaller student distilled from the current model is
+the other path to faster answers on cheaper laptops.
+
 ## Later
 
 - Other crops. Dure runs coffee in US dollars only; a crop is added as a profile in `dure/config.py`
