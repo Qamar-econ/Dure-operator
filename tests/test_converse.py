@@ -164,3 +164,11 @@ def test_review_mode_waits_for_the_operator():
     rt.operator.resolve(a["id"], True, "tester")
     rt.step()
     assert rt.gateway.inbox_of["+67077000001"][-1] == "Hello Ana, good to hear from you."
+
+
+def test_models_that_never_learned_the_task_keep_v1_answers():
+    from types import SimpleNamespace as NS
+    assert not converse.supported(NS(model_path="Llama-Dure-reader-v51-3b-q4_k_m.gguf"))
+    assert not converse.supported(NS(model_path="dure-reader-v5-3b-q4_k_m.gguf"))
+    assert converse.supported(NS(model_path="Llama-Dure-reader-v6-3b-q4_k_m.gguf"))
+    assert converse.check("The truck comes at [insert time here].", [], FACTS) == "off-limits wording"

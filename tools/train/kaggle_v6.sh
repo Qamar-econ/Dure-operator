@@ -54,9 +54,10 @@ echo "== 5/7 QLoRA on Llama 3.2 3B"
 DURE_ACC=4 python train_v5_gpu.py reader_v6.jsonl "$OUT/v6" 2>&1 | grep -E "step [0-9]*00/|done|Error|error" | tee "$OUT/5-train.log"
 
 echo "== 6/7 score: reading (same as the app) and grounded answers on held-out prompts"
-python eval_hf.py "$OUT/v6/adapter" v6 2>&1 | grep -E "all fields|total" | tee "$OUT/6-eval.log"
-python gen_converse.py score "$OUT/v6/adapter" converse_held.jsonl v6 2>&1 | grep -E "^v6" | tee -a "$OUT/6-eval.log"
-python gen_converse.py score none converse_held.jsonl base 2>&1 | grep -E "^base" | tee -a "$OUT/6-eval.log"
+# scoring never stops the run: the GGUF is built either way, and a failed score shows in the log
+(python eval_hf.py "$OUT/v6/adapter" v6 2>&1 | grep -E "all fields|total|Error" | tee "$OUT/6-eval.log") || true
+(python gen_converse.py score "$OUT/v6/adapter" converse_held.jsonl v6 2>&1 | grep -E "^v6|Error" | tee -a "$OUT/6-eval.log") || true
+(python gen_converse.py score none converse_held.jsonl base 2>&1 | grep -E "^base|Error" | tee -a "$OUT/6-eval.log") || true
 cp score_*.json eval_*.json "$OUT/" 2>/dev/null || true
 
 echo "== 7/7 GGUF Q4_K_M"

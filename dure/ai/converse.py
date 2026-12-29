@@ -62,7 +62,7 @@ FORECAST = re.compile(r"\bprices?\s+(will|is going to|are going to|should|must)\
                       r"be higher|be lower|improve)\b", re.I)
 OFFICER = re.compile(r"\bofficer\b.{0,25}\b(will|is going to|shall)\s+(call|reply|phone|contact|text)\b", re.I)
 CODE = re.compile(r"\b[SB]-?\d{3,5}\b")
-BAD = re.compile(r"\b(as an ai|language model|i am an ai|http|www\.)\b", re.I)
+BAD = re.compile(r"\b(as an ai|language model|i am an ai|http|www\.|insert|placeholder)\b|[\[\]{}<>]", re.I)
 CAP_OK = {"I", "Dure", "YES", "NO", "NEXT", "HELP", "OK", "SMS", "REG", "A", "B", "C", "Grade", "Thank", "Thanks", "Sorry",
           "Please", "Good", "Your", "You", "The", "This", "That", "It", "If", "When", "We", "Yes", "No"}
 # common words that start a sentence or come before a comma, not names
@@ -244,11 +244,18 @@ def history(m, p, text: str, n: int = 4) -> str:
     return "\n".join(lines)
 
 
+def supported(llm) -> bool:
+    """Dure's fine-tunes before v6 never learned this task (on the test messages v5.1 wrote placeholders and
+    answers no fact supports), so they keep v1.0's answers. v6 and later, and general instruct models, may answer."""
+    v = re.search(r"dure-reader-v(\d+)", str(getattr(llm, "model_path", "")), re.I)
+    return not (v and v.group(1) in {"1", "2", "3", "4", "5", "51"})
+
+
 def usable(m) -> object | None:
     llm = m.small_ai
     if not getattr(m.s.ai, "converse", True) or m.understander.fast or llm is None or not getattr(llm, "available", False):
         return None
-    return llm
+    return llm if supported(llm) else None
 
 
 def build(m, p, text: str, topics: list[str] | tuple = (), extra: list[str] | tuple = (), focus: str = "") -> tuple:
