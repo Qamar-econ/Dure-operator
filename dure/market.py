@@ -1103,7 +1103,8 @@ class Market:
         if getattr(self.s.ai, "review_replies", False) and self.operator:
             self.operator.request_approval(
                 "review_reply", {"farmer_id": p["id"], "text": msg, "asked": asked[:300], "at": self.nows()},
-                f"{p['name']} wrote: \u201c{asked[:200]}\u201d Dure's answer: \u201c{msg}\u201d")
+                f"{p['name']} wrote: \u201c{asked[:200]}\u201d The Small AI wrote an answer from Dure's records: "
+                f"read it, fix it if needed, and send it. Answer: \u201c{msg}\u201d")
             return
         self.send(p["phone"], msg)
         self.db.x("UPDATE messages SET parser=? WHERE id=(SELECT MAX(id) FROM messages WHERE phone=? AND direction='out')",

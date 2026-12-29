@@ -166,6 +166,31 @@ def test_review_mode_waits_for_the_operator():
     assert rt.gateway.inbox_of["+67077000001"][-1] == "Hello Ana, good to hear from you."
 
 
+def test_review_mode_sends_the_operators_edit_and_keeps_the_pair(tmp_path):
+    llm = FakeConverse(lambda user: {"used": ["F1"], "reply": "Hello Ana, good to hear from you.", "answered": True, "unknown": ""})
+    rt = market_with(llm)
+    rt.market.s.ai.review_replies = True
+    say(rt, rt.gateway, "+67077000001", "good morning dure")
+    a = rt.db.one("SELECT * FROM approvals WHERE action='review_reply' AND status='pending'")
+    rt.operator.resolve(a["id"], True, "tester", text="  Good morning Ana!   How is the harvest? ")
+    rt.step()
+    assert rt.gateway.inbox_of["+67077000001"][-1] == "Good morning Ana! How is the harvest?"
+    m = rt.db.one("SELECT parser FROM messages WHERE phone='+67077000001' AND direction='out' ORDER BY id DESC LIMIT 1")
+    assert m["parser"] == "answer: Small AI, edited by the operator"
+    import json, sqlite3, sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "train"))
+    import field_labels
+    path = tmp_path / "db.sqlite"
+    with sqlite3.connect(path) as c:
+        rt.db.conn.backup(c)
+    out = tmp_path / "prefs.jsonl"
+    field_labels.prefs(str(path), str(out))
+    rows = [json.loads(x) for x in out.read_text().splitlines()]
+    assert rows[-1]["verdict"] == "edited" and rows[-1]["operator"] == "Good morning Ana! How is the harvest?"
+    assert rows[-1]["ai"] == "Hello Ana, good to hear from you."
+
+
 def test_models_that_never_learned_the_task_keep_v1_answers():
     from types import SimpleNamespace as NS
     assert not converse.supported(NS(model_path="Llama-Dure-reader-v51-3b-q4_k_m.gguf"))

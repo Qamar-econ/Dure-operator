@@ -39,7 +39,7 @@ APPROVE_LABEL = {"farmer_followup": "Done, I replied", "review_reply": "Send it"
                  "resolve_dispute": "Order re-test", "postpone_week": "Postpone", "early_auction": "Open auction",
                  "review_competition": "Note on record", "review_photo": "Note on record", "approve_auction_plan": "Approve plan",
                  "close_unpicked": "Close without it"}
-REJECT_LABEL = {"farmer_followup": "Not needed", "review_reply": "I'll reply myself", "buyer_not_prepaid": "Drop buyer", "verify_farmer": "Refuse", "accept_below_reserve": "Refuse price",
+REJECT_LABEL = {"farmer_followup": "Not needed", "review_reply": "Don't send", "buyer_not_prepaid": "Drop buyer", "verify_farmer": "Refuse", "accept_below_reserve": "Refuse price",
                 "resolve_dispute": "Keep result", "review_competition": "Normal", "review_photo": "Different photos", "pay_farmers": "Not yet",
                 "pay_drivers": "Not yet", "refund_buyer": "Not yet", "approve_auction_plan": "Review", "close_unpicked": "Keep waiting"}
 

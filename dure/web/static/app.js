@@ -116,15 +116,15 @@ const TERMS = {
   "Opening price": "Where bids start: 2 to 6% under the fair price, and never under the middle of the farmers' minimums.",
   "Pool price": "What every farmer in a product is paid: the kg-weighted average of the bids that bought it, top-ups included.",
   "Last call": "After the sealed bids, buyers who bid may take what is left at their own bid, highest bid first.",
-  "Minimum": "The lowest price a farmer accepts. At or above it Dure says YES for them; they can change to NO within 2 hours (record -3).",
-  "Record": "0 to 100. Rises when a farmer delivers what was promised at the stated grade; falls on no-shows, wrong grades or a NO after an automatic YES.",
+  "Minimum": "The lowest price a farmer accepts. At or above it Dure says YES for them; they can change to NO within 2 hours (reputation -3).",
+  "Reputation": "0 to 100 (farmers see it as their \"record\" in SMS). Rises when a farmer delivers what was promised at the stated grade; falls on no-shows, wrong grades or a NO after an automatic YES.",
   "Share": "The kg one turn sells: the day's sold kg divided by the farmers in the line, 25 to 50 kg. Everyone's first share comes before anyone's second.",
   "Offers sold": "Offers that found a buyer, as a share of all offers in the cycle.",
   "Escrow": "Buyers pay in before pickup; Dure pays farmers and drivers out of it after the intake check.",
   "Intake check": "The hand check at pickup. It sets the final grade and kg, and so the pay.",
 };
 const TERM_ALIAS = { "fair price": "Fair price", "fair": "Fair price", "opening": "Opening price", "opened at": "Opening price", "pool price": "Pool price",
-  "average price per kg": "Pool price", "price": "Pool price", "last call": "Last call", "minimum": "Minimum", "record": "Record", "reputation": "Record",
+  "average price per kg": "Pool price", "price": "Pool price", "last call": "Last call", "minimum": "Minimum", "record": "Reputation", "reputation": "Reputation",
   "share": "Share", "offers sold": "Offers sold", "escrow": "Escrow", "held in escrow now": "Escrow", "intake check": "Intake check" };
 function term(label) {
   if (typeof label !== "string") return label;
@@ -634,13 +634,20 @@ function alertRow(a, when = true) {
 }
 function taskCard(t, compact) {
   const urgent = /critical|drop|not prepaid/i.test(t.reason) || t.action === "buyer_not_prepaid";
+  // review mode: the Small AI's answer sits in a box the operator can fix before sending; the edit is kept as training data
+  const draft = !compact && t.action === "review_reply" && t.params && t.params.text ? el("textarea", { class: "draft", rows: 4, maxlength: 480, "aria-label": "Answer to send" }, t.params.text) : null;
+  const count = draft ? el("span", { class: "muted small" }) : null;
+  if (draft) { const n = () => { const v = draft.value.trim(); count.textContent = `${v.length} characters, ${v.length <= 160 ? 1 : Math.ceil(v.length / 153)} SMS${v !== t.params.text.trim() ? " · edited" : ""}`; }; draft.addEventListener("input", n); n(); }
   const decide = (approve) => {
     if (t.money && approve && !confirm(`${t.approve_label}: ${t.reason}`)) return;
-    act(() => api(`/api/approvals/${t.id}`, { approve }), approve ? `${t.approve_label}: done` : "Noted");
+    if (draft && approve && !draft.value.trim()) { toast("The answer is empty"); return; }
+    const body = draft && approve && draft.value.trim() !== t.params.text.trim() ? { approve, text: draft.value.trim() } : { approve };
+    act(() => api(`/api/approvals/${t.id}`, body), approve ? (body.text ? "Your edited answer was sent" : `${t.approve_label}: done`) : "Noted");
   };
   return el("article", { class: `task${urgent ? " urgent" : ""}` },
     el("div", { class: "t" }, el("span", { class: "tt" }, aIcon(ACT_ICON[t.action] || "info", urgent ? "urgent" : "decide"), t.title), el("span", { class: "muted small" }, ago(t.created_at))),
-    el("div", { class: "why", title: compact ? t.reason : null }, compact ? t.reason.split(/(?<=[.!?])\s+/).slice(0, 2).join(" ") : t.reason),
+    el("div", { class: "why", title: compact ? t.reason : null }, compact ? t.reason.split(/(?<=[.!?])\s+/).slice(0, 2).join(" ") : draft ? t.reason.replace(/\s*Answer: \u201c[\s\S]*$/, "") : t.reason),
+    draft ? el("div", { class: "draftbox" }, draft, count) : null,
     // the decision first (one or two buttons), then the ways to look into it as one quiet line of links, so a task
     // card never wraps its buttons into two loose rows
     el("div", { class: "acts" },
@@ -1894,7 +1901,7 @@ function turnGrid(m, width, maxH) {
   const widest = Math.max(5, ...fs.map(f => `${n0(f.sold)}/${n0(f.kg)}`.length)), tf = Math.max(8, Math.min(11 * big, cw / (widest * 0.6)));   // narrow columns: smaller type, never overlapping
   fs.forEach((f, i) => {
     const x = left + i * (cw + gx) + cw / 2;
-    g.append(svg("g", { class: "tu", "data-tip": `${f.name}${f.fresh ? " (new to Dure: first in each turn)" : f.poor ? " (poor record: last in each turn)" : ""}\nrecord ${n0(f.rep)} · minimum ${f.ask ? money(f.ask) : "any price"}\nsold ${n0(f.sold)} of ${n0(f.kg)} kg`, onclick: () => openPerson(f.id) },
+    g.append(svg("g", { class: "tu", "data-tip": `${f.name}${f.fresh ? " (new to Dure: first in each turn)" : f.poor ? " (low reputation: last in each turn)" : ""}\nreputation ${n0(f.rep)} · minimum ${f.ask ? money(f.ask) : "any price"}\nsold ${n0(f.sold)} of ${n0(f.kg)} kg`, onclick: () => openPerson(f.id) },
       svg("circle", { cx: x, cy: by + 14 * big, r: 14 * big, fill: f.poor ? "var(--tv-bad)" : f.fresh ? "var(--tv-fresh)" : TV.soft }),
       svg("text", { x, y: by + 18 * big, "font-size": 11 * big, "font-weight": 700, "text-anchor": "middle", fill: f.poor ? TV.red : TV.ink }, initials(f.name)),
       svg("text", { x, y: by + 46 * big, "font-size": tf, "text-anchor": "middle", fill: TV.ink2 }, f.ask ? money(f.ask) : "any"),
@@ -1932,7 +1939,7 @@ function turnRings(m, size) {
   fs.forEach((f, i) => {
     const a = a0s + (i + 0.5) / n * span, rr = outer + 26, x = c + rr * Math.cos(a), y = c + rr * Math.sin(a);
     const ring = f.sold >= f.kg - 0.5 ? "#5e8c55" : f.sold > 0 ? "#d39a2f" : TV.out;
-    g.append(svg("g", { class: "tu", "data-tip": `${f.name}${f.fresh ? " (new to Dure: first in each turn)" : f.poor ? " (poor record: last in each turn)" : ""}\nrecord ${n0(f.rep)} · minimum ${f.ask ? money(f.ask) : "any price"}\nsold ${n0(f.sold)} of ${n0(f.kg)} kg`, onclick: () => openPerson(f.id) },
+    g.append(svg("g", { class: "tu", "data-tip": `${f.name}${f.fresh ? " (new to Dure: first in each turn)" : f.poor ? " (low reputation: last in each turn)" : ""}\nreputation ${n0(f.rep)} · minimum ${f.ask ? money(f.ask) : "any price"}\nsold ${n0(f.sold)} of ${n0(f.kg)} kg`, onclick: () => openPerson(f.id) },
       svg("circle", { cx: x, cy: y, r: 17, fill: f.poor ? "var(--tv-bad)" : f.fresh ? "var(--tv-fresh)" : TV.soft, stroke: ring, "stroke-width": 2.5 }),
       svg("text", { x, y: y + 4, "font-size": 11, "font-weight": 700, "text-anchor": "middle", fill: f.poor ? TV.red : TV.ink }, initials(f.name))));
   });
@@ -1973,7 +1980,7 @@ function tvLegend() {
   const k = (cls, t) => el("span", {}, el("i", { class: "tvk " + cls }), t);
   return el("div", { class: "tv-legend" }, k("sold", "Sold · colour is the buyer"), k("lc", "Bought at the last call"), k("open", "Turn did not come"), k("next", "Moved to next pool"), k("no", "Farmer said no"),
     el("span", {}, el("i", { class: "tvk fresh" }, "AB"), "New to Dure: first in each turn"),
-    el("span", {}, el("i", { class: "tvk poor" }, "AB"), "Record under 60: last in each turn"));
+    el("span", {}, el("i", { class: "tvk poor" }, "AB"), "Reputation under 60: last in each turn"));
 }
 function tvBuyerRows(m) {
   const mx = Math.max(1, ...m.buyers.map(b => b.kg));
@@ -1985,7 +1992,7 @@ function tvBuyerRows(m) {
       el("i", { class: "bar" }, el("u", { style: `width:${b.kg / mx * 100}%;background:${m.bcol[b.name]}` })))) : el("p", { class: "muted small" }, "No buyer took this coffee."));
 }
 function tvFarmers(m) {
-  return el("div", { class: "tv-farmers" }, el("div", { class: "h" }, el("span", {}), el("span", {}, "Farmer"), el("span", {}, term("Minimum")), el("span", {}, "Sold / kg"), el("span", {}, term("Record"))),
+  return el("div", { class: "tv-farmers" }, el("div", { class: "h" }, el("span", {}), el("span", {}, "Farmer"), el("span", {}, term("Minimum")), el("span", {}, "Sold / kg"), el("span", {}, term("Reputation"))),
     m.farmers.map(f => {
       const all = f.sold >= f.kg - 0.5, st = all ? ["All sold", "good"] : f.sold > 0 ? ["Part sold", "warn"] : f.carried > 0 ? ["Next pool", "info"] : f.no > 0 ? ["Said no", "bad"] : ["Not reached", ""];
       return el("button", { type: "button", class: "row", onclick: () => openPerson(f.id), title: "Open their messages" },
@@ -2153,7 +2160,7 @@ async function PAGES_people(args) {
       el("div", { class: "seg", role: "group" }, ROLES.map(([k, l]) => el("button", { "aria-pressed": String(k === role), onclick: () => go("registry", k) }, l))),
       el("div", { class: "row" }, q, vsel, exp, el("button", { class: "primary", onclick: () => addPerson(role) }, role === "farmer" ? "Register a farmer" : "Add " + ROLES.find(r => r[0] === role)[1].toLowerCase().slice(0, -1)))),
     el("div", { class: "row", style: "justify-content:space-between;align-items:center" }, chips, count),
-    el("div", { class: "small muted" }, role === "farmer" ? "Farmers who sign up by SMS wait for your check. Click a farmer for history and record." :
+    el("div", { class: "small muted" }, role === "farmer" ? "Farmers who sign up by SMS wait for your check. Click a farmer for history and reputation." :
       role === "buyer" ? "Buyers state needs in their own words and bid with their PIN." :
         role === "driver" ? "Dure books trucks from this list. A driver silent for 30 minutes is replaced." : ""),
     role === "buyer" ? standingOrders() : null,
@@ -2242,7 +2249,7 @@ async function openPerson(pid, opt = {}) {
     p.role === "buyer" ? el("button", { onclick: () => confirm(`Record one month of subscription paid by ${p.name}?`) && act(() => api(`/api/people/${pid}/subscription`, { months: 1 }), "Subscription recorded", () => openPerson(pid)) }, "Subscription paid") : null,
     p.role !== "farmer" ? el("button", { onclick: async () => { if (!confirm("Issue a new PIN for " + p.name + "? The old PIN stops working.")) return;
       const x = await act(() => api(`/api/participants/${pid}/pin`, {}), null, async () => { }); if (x) drawer(el("div", { class: "stack" }, el("h2", {}, "New PIN for " + p.name), el("p", {}, "Give it to them in person; it will not be shown again."), el("div", { class: "secret" }, x.pin))); } }, "New PIN") : null,
-    el("button", { class: "ghost", onclick: () => confirm((p.active ? "Deactivate " : "Activate ") + p.name + "?") && act(() => api(`/api/participants/${pid}/active`, { on: !p.active }), "Saved", () => openPerson(pid)) }, p.active ? "Deactivate" : "Activate"));
+    el("button", { class: p.active ? "dangertext" : "ghost", onclick: () => confirm((p.active ? "Deactivate " : "Activate ") + p.name + "?") && act(() => api(`/api/participants/${pid}/active`, { on: !p.active }), "Saved", () => openPerson(pid)) }, p.active ? "Deactivate" : "Activate"));
   const hist = p.role === "farmer" ? table([{ h: "Week", f: l => l.week }, { h: "Lot", f: l => l.code }, { h: "Kg", num: 1, f: l => n0(l.kg) }, { h: "Said", f: l => gdot(l.stated_grade) },
     { h: "Photo", f: l => gdot(l.photo_grade) }, { h: "Checked", f: l => gdot(l.final_grade) },
     { h: "Sold in", f: l => ({ contract: "fixed", grade: "pool", blended: "mixed" })[l.pool] || "" },
@@ -2321,6 +2328,7 @@ function msgBubble(r, pr, fromDure) {
   if (fromDure && !read && r.parser && /^(answer|complaint):/.test(r.parser)) {
     const how = r.parser.replace(/^(answer|complaint):\s*/, "");
     const txt = /^Small AI, checked by the operator/.test(how) ? "Written by the Small AI, sent after your check" :
+      /^Small AI, edited by the operator/.test(how) ? "Small AI draft, edited by you before sending" :
       /^Small AI/.test(how) ? "Written by the Small AI from Dure's records, every fact checked" + (/rest to officer/.test(how) ? "; the rest went to the officer" : "") :
       /^Dure \((.+)\)/.test(how) ? `Dure's own text (the Small AI's draft was not used: ${how.match(/^Dure \((.+)\)/)[1]})` : "Dure's own text";
     read = el("div", { class: "read" }, el("span", { class: "by" }, txt));

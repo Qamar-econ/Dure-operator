@@ -68,6 +68,7 @@ class StandingOrder(BaseModel):
 
 class Decision(BaseModel):
     approve: bool
+    text: str = Field(default="", max_length=480)     # review mode: the operator's edit of the Small AI's answer
 
 
 class Inspection(BaseModel):
@@ -478,9 +479,9 @@ def create_app(rt: Runtime, data_dir: Path, port: int, loop=None, sim=None, no_w
     @app.post("/api/approvals/{aid}")
     def decide(aid: int, body: Decision, s=Depends(session), _l=Depends(write_lock)):
         fresh(s)
-        res = op.resolve(aid, body.approve, s["username"])
+        res = op.resolve(aid, body.approve, s["username"], text=body.text)
         db.x("UPDATE approvals SET resolved_by=? WHERE id=?", (s["username"], aid))
-        audit(s["username"], "approval", {"id": aid, "approve": body.approve, "result": res})
+        audit(s["username"], "approval", {"id": aid, "approve": body.approve, "edited": bool(body.text.strip()), "result": res})
         return {"result": res}
 
     @app.post("/api/approvals/{aid}/remind")

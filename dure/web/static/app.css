@@ -1585,3 +1585,15 @@ html[data-theme="dark"] .small.down { color: var(--cherry); }
     radial-gradient(farthest-side at 50% 100%, rgba(20, 30, 50, .16), transparent) center bottom / 100% 12px no-repeat scroll,
     var(--paper);
 }
+
+/* review mode: the Small AI's answer, editable before it is sent */
+.task .draftbox { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 2px; }
+.task .draftbox .asked { color: var(--muted, #6b7891); }
+.task textarea.draft { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; line-height: 1.4; padding: 8px 10px;
+  border: 1px solid var(--line, #d9e0ea); border-radius: 8px; resize: vertical; background: var(--paper, #fff); color: inherit; }
+.task textarea.draft:focus { outline: 2px solid var(--accent, #1f3a68); outline-offset: 1px; }
+
+/* Deactivate: red bold words, no box; keyboard focus shows as an underline, not a red frame */
+button.dangertext { border: none; background: none; padding: 8px 4px; cursor: pointer; font: inherit; font-weight: 700; color: var(--cherry, #b3261e); }
+button.dangertext:hover { text-decoration: underline; }
+button.dangertext:focus-visible { outline: none; text-decoration: underline; text-underline-offset: 3px; }

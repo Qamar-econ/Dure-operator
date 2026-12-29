@@ -49,9 +49,10 @@ A reply that fails is sampled again (temperature 0.4, then 0.7, three tries in a
 its own text as before. A part the facts do not answer is never guessed: Dure adds its own line that the officer
 will reply and raises a task. Offers, read-backs, prices, YES/NO, sales and payments keep Dure's fixed texts.
 
-At the start of a pilot, `ai.review_replies` holds each grounded answer as a task ("Check Dure's answer"): **Send
-it** sends it word for word, **I'll reply myself** leaves it to the operator. `field_labels.py prefs` turns those
-decisions into preference pairs for training. `ai.converse = false` returns to v1.0 behaviour.
+At the start of a pilot, `ai.review_replies` holds each grounded answer as a task ("Check Dure's answer"). The answer sits in
+a box the operator can fix; **Send it** sends the box as it stands, **Don't send** leaves the reply to the operator.
+`field_labels.py prefs` turns those decisions into preference pairs for training (an edit is the chosen answer, the
+Small AI's draft the rejected one). `ai.converse = false` returns to v1.0 behaviour.
 
 `tools/eval_converse.py` scores a model on 22 held-out messages (several questions at once, questions outside the
 topics, worry, wrong premises, pushing for promises, hidden instructions) at two moments of a cycle.

@@ -4,6 +4,10 @@ Release pages carry the operator-facing notes (`packaging/RELEASE_NOTES.md`). Th
 history for developers.
 
 ## Unreleased
+- Review mode: the operator can edit the Small AI's answer before sending; the edit and the draft become a training pair.
+- Operator screens say "Reputation" everywhere (farmers still read "record" in their SMS).
+- Charts: the value scale hides the number under the last-value tag.
+- Person drawer: "Deactivate" is red bold text, without a box.
 
 - Grounded answers: the Small AI answers the whole SMS (several questions, questions outside Dure's topics,
   complaints, small talk, a question sent with an offer) from facts it cites, checked before sending

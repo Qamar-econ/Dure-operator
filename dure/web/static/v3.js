@@ -41,11 +41,12 @@ function tvDraw(o) {
   if (o.min !== undefined) lo = o.min; if (o.max !== undefined) hi = o.max;
   const X = (t) => L + (t - t0) / Math.max(1, t1 - t0) * (W - L - R), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
   const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "tv", role: "img", "aria-label": o.label || "" });
-  // grid and right-hand value scale
+  // grid and right-hand value scale; a scale number the last-value tag would cover is left out (it read as "8575")
+  const s0 = (o.series[0] && o.series[0].pts || []).filter(q => q.v !== null && q.v !== undefined), tagY = s0.length ? Y(s0[s0.length - 1].v) : null;
   for (let k = 0; k <= 4; k++) {
     const v = lo + (hi - lo) * k / 4;
-    g.append(svg("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), class: "grid" }),
-      svg("text", { x: W - R + 8, y: Y(v) + 4, class: "ax" }, o.fmt(v)));
+    g.append(svg("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), class: "grid" }));
+    if (tagY === null || Math.abs(Y(v) - tagY) >= 16) g.append(svg("text", { x: W - R + 8, y: Y(v) + 4, class: "ax" }, o.fmt(v)));
   }
   // time ticks
   const span = t1 - t0, want = span > 20 * DAY ? 7 * DAY : span > 3 * DAY ? DAY : span > 18 * HOUR ? 6 * HOUR : HOUR * 3;

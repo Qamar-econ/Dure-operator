@@ -85,7 +85,7 @@ class Operator:
         self.log("operator", "remind_buyer", p, f"payment reminder sent by {by or 'the operator'}", "notify")
         return "reminded"
 
-    def resolve(self, approval_id: int, approve: bool, note: str = "") -> str:
+    def resolve(self, approval_id: int, approve: bool, note: str = "", text: str = "") -> str:
         a = self.m.db.one("SELECT * FROM approvals WHERE id=?", (approval_id,))
         if not a or a["status"] != "pending":
             return "not pending"
@@ -173,10 +173,16 @@ class Operator:
             # operator replies in their own words (Send SMS); both are kept as training data (field_labels.py)
             if approve:
                 f = self.m.participant(p["farmer_id"])
+                edited = " ".join((text or "").split())
+                edited = edited if edited and edited != " ".join(p["text"].split()) else ""
+                if edited:              # the operator fixed the draft: keep both for training (field_labels.py prefs)
+                    p["edited"] = edited
+                    self.m.db.x("UPDATE approvals SET params=? WHERE id=?", (json.dumps(p), approval_id))
                 if f:
-                    self.m.send(f["phone"], p["text"])
+                    self.m.send(f["phone"], edited or p["text"])
                     self.m.db.x("UPDATE messages SET parser=? WHERE id=(SELECT MAX(id) FROM messages WHERE phone=? AND "
-                                "direction='out')", ("answer: Small AI, checked by the operator", f["phone"]))
+                                "direction='out')", ("answer: Small AI, edited by the operator" if edited else
+                                                     "answer: Small AI, checked by the operator", f["phone"]))
         elif act == "early_auction":
             if approve:
                 self._do("early_auction", {})

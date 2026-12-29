@@ -61,7 +61,7 @@ def rows(path: str) -> None:
 
 def prefs(db: str, out: str = "prefs_review.jsonl") -> None:
     """Review mode (ai.review_replies) -> preference pairs for the answer task. "Send it" marks the Small AI's answer
-    as good; "I'll reply myself" plus the operator's own SMS to that farmer within a day gives a better answer
+    as good, or, when the operator edited it first, gives a pair (edit chosen, draft rejected); "I'll reply myself" plus the operator's own SMS to that farmer within a day gives a better answer
     (chosen) against the Small AI's (rejected). Text only: no phone numbers or names leave the database."""
     c = sqlite3.connect(db)
     c.row_factory = sqlite3.Row
@@ -71,7 +71,11 @@ def prefs(db: str, out: str = "prefs_review.jsonl") -> None:
                            "ORDER BY id").fetchall():
             p = json.loads(a["params"] or "{}")
             row = {"asked": p.get("asked", ""), "ai": p.get("text", ""), "verdict": a["status"]}
-            if a["status"] == "rejected":
+            if a["status"] == "approved" and p.get("edited"):
+                row["operator"] = p["edited"]          # the operator corrected the draft before sending
+                row["verdict"] = "edited"
+                n_pair += 1
+            elif a["status"] == "rejected":
                 ph = c.execute("SELECT phone FROM participants WHERE id=?", (p.get("farmer_id"),)).fetchone()
                 own = c.execute("SELECT text FROM messages WHERE phone=? AND direction='out' AND created_at>=? AND "
                                 "created_at<=datetime(?, '+1 day') AND COALESCE(parser,'') NOT LIKE 'answer%' AND "
