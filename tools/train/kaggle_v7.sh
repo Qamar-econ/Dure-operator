@@ -15,8 +15,8 @@ N_READ="${N_READ:-1200}"
 N_READ_OLD="${N_READ_OLD:-3000}"
 N_ROUNDP="${N_ROUNDP:-240}"
 ROUND_MIN="${ROUND_MIN:-85}"                  # a round takes about this long; none starts if it would end after the deadline
-# rounds stop starting so that the best version is scored and in GGUF by about 07:30 KST (12/30), and within Kaggle's 12 h
-DEADLINE="${DEADLINE:-$(date -d 2026-12-29T21:45:00Z +%s)}"
+# rounds stop starting so that the best version is scored and in GGUF by about 07:50 KST (12/30), and within Kaggle's 12 h
+DEADLINE="${DEADLINE:-$(date -d 2026-12-29T22:05:00Z +%s)}"
 CAP=$(( $(date +%s) + 10 * 3600 )); [ "$DEADLINE" -gt "$CAP" ] && DEADLINE=$CAP
 pip install -q fastapi uvicorn pydantic cryptography tzdata numpy reportlab pillow 2>/dev/null || true
 pip install -q "transformers>=4.51" peft accelerate bitsandbytes sentencepiece
