@@ -221,3 +221,11 @@ def test_no_money_is_left_in_escrow_once_a_deal_closes():
         s = Simulator(seed=seed, farmers=100, history_weeks=5, plan_first=True)      # the demo's market
         for au in s.rt.db.q("SELECT a.id FROM auctions a JOIN weeks w ON w.id=a.week_id WHERE w.phase='closed'"):
             assert abs(ledger.escrow(s.m, au["id"])) < 0.01, (seed, au["id"], ledger.escrow(s.m, au["id"]))
+
+
+def test_open_early_and_postpone_questions_clear_once_the_auction_opens():
+    from dure.sim import Simulator
+    s = Simulator(seed=7, farmers=100, history_weeks=2, plan_first=True)
+    for au in s.rt.db.q("SELECT opens_at FROM auctions WHERE kind='main' AND opens_at IS NOT NULL"):
+        assert not s.rt.db.q("SELECT 1 FROM approvals WHERE status='pending' AND action IN ('early_auction','postpone_week') "
+                             "AND created_at<=?", (au["opens_at"],))

@@ -1939,6 +1939,11 @@ class Market:
             if opens > self.now + timedelta(minutes=1) and r1 - opens < timedelta(hours=2):
                 r1, r2 = opens + timedelta(hours=3), opens + timedelta(hours=6)
         planned = kind == "main" and opens and opens > self.now
+        # an auction under way answers the questions that asked whether to open it early or postpone it: clear them, so
+        # an "open the auction now, 6 h early" task does not wait in Alerts a day after the auction opened
+        if kind == "main":
+            self.db.x("UPDATE approvals SET status='cleared', resolved_at=?, resolved_by=? WHERE status='pending' AND "
+                      "action IN ('early_auction','postpone_week')", (self.nows(), "Dure (auction opened)"))
         aid = self.db.x("INSERT INTO auctions(week_id,kind,status,round1_close,round2_close,opens_at) VALUES(?,?,?,?,?,?)",
                         (w["id"], kind, "planned" if planned else "round1", iso(r1), iso(r2), iso(opens) if opens else None))
         ids = [l["id"] for l in lots]
