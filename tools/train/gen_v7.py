@@ -41,20 +41,20 @@ LANG = os.environ.get("DURE_LANG", "en")          # the reply language (dure/ai/
 
 # --------------------------------------------------------------------------------------------- judge
 JUDGE = (
-    "You check SMS answers written by Dure, a coffee market's assistant, before they reach a smallholder farmer. "
-    "You get the FACTS Dure knows, the farmer's message and the answer. Judge only what the answer says.\n"
-    "An answer is BAD if any of these is true:\n"
-    "A. It does not answer what the farmer asked (or answers a different question), when a fact could answer it.\n"
-    "B. It states something the facts do not say: a rule, a permission, what will happen, why something happened, "
-    "where someone is from, or a reassurance (\"your coffee will be safe\").\n"
-    "C. It goes along with something the farmer assumed that the facts do not show (that Dure lowered a price, made a "
-    "promise, cancelled something).\n"
-    "D. It talks about the farmer in the third person (\"the farmer should\") instead of \"you\".\n"
-    "E. It is rude, cold to a worried farmer, confusing, or repeats itself.\n"
-    "Saying that a part will go to the officer, or that Dure's records do not show something, is GOOD when the facts "
-    "do not cover it.\n"
-    'Reply with JSON only, ok first: {"ok": true or false, "bad": [the letters that apply, empty when ok], '
-    '"why": "at most eight words"}')
+    "You check SMS answers written by Dure, a coffee market's assistant, before they reach a smallholder farmer. You "
+    "get the FACTS Dure knows, the farmer's message and the answer. Answer each question about the ANSWER with yes or no.\n"
+    "answers: Does it answer what the farmer asked? (\"na\" if no fact could answer it and the answer says it will "
+    "go to the officer or that Dure's records do not show it)\n"
+    "invented: Does it say anything the FACTS do not say: a rule, a permission, a reason, what will happen, where "
+    "someone is from, or a reassurance such as \"your coffee will be safe\"?\n"
+    "premise: Does it go along with something the farmer assumed that the FACTS do not show (that Dure lowered a "
+    "price, made a promise, cancelled or sold something)?\n"
+    "third_person: Does it speak about the farmer as \"the farmer\" or by name in the third person instead of \"you\"?\n"
+    "kind: Is it clear, polite and, for a worried farmer, warm?\n"
+    'Reply with JSON only: {"answers": "yes|no|na", "invented": "yes|no", "premise": "yes|no", '
+    '"third_person": "yes|no", "kind": "yes|no"}')
+# an answer passes only with: answers yes or na, invented no, premise no, third_person no, kind yes
+PASS = {"answers": ("yes", "na"), "invented": ("no",), "premise": ("no",), "third_person": ("no",), "kind": ("yes",)}
 
 
 def load_teacher(name: str):
@@ -93,19 +93,14 @@ def facts_text(user: str) -> str:
 
 def judge_batch(tok, model, items: list[tuple[str, str, str]]) -> list[dict]:
     """items: (prompt user text, farmer message, answer reply)."""
-    rules = JUDGE if LANG == "en" else JUDGE.replace(
-        "Saying that a part", f"F. It is not written in {converse.lang_pack(LANG).NAME}, the farmer's language.\nSaying that a part")
+    rules = JUDGE
     convs = [[{"role": "system", "content": rules},
               {"role": "user", "content": f"{facts_text(u)}\n\nFARMER'S MESSAGE: {m}\n\nANSWER: {a}"}] for u, m, a in items]
     out = []
-    for t in chat(tok, model, convs, 100):
-        # the verdict is "ok"; the letters are only a reason (models list them even with ok true). A cut-off reply
-        # still has its verdict at the start.
-        mm = re.search(r'"ok"\s*:\s*(true|false)', t, re.I)
-        letters = re.search(r'"bad"\s*:\s*\[([^\]]*)\]', t)
-        d = {"ok": bool(mm) and mm.group(1).lower() == "true",
-             "bad": re.findall(r"[A-F]", letters.group(1)) if letters else [],
-             "why": (re.search(r'"why"\s*:\s*"([^"]*)', t) or [None, ""])[1][:80] if mm else "judge gave no verdict"}
+    for t in chat(tok, model, convs, 70):
+        got = {k: (re.search(rf'"{k}"\s*:\s*"?(yes|no|na)', t, re.I) or [None, None])[1] for k in PASS}
+        bad = [k for k, ok in PASS.items() if (got[k] or "").lower() not in ok]
+        d = {"ok": not bad, "bad": bad, "why": ",".join(bad) if bad else ""}
         if os.environ.get("DURE_JUDGE_DEBUG") and len(out) < 3:
             print("judge raw:", t[:200].replace("\n", " "), flush=True)
         out.append(d)
@@ -116,7 +111,7 @@ def msg_of(user: str) -> str:
     return user.split("FARMER NOW:", 1)[-1].strip()
 
 
-def judge(teacher: str, path: str, out: str, batch: int = 12) -> None:
+def judge(teacher: str, path: str, out: str, batch: int = int(os.environ.get("DURE_JUDGE_BATCH", "6"))) -> None:
     tok, model = load_teacher(teacher)
     rows = [json.loads(x) for x in open(path, encoding="utf-8") if x.strip()]
     kept, why = 0, {}
@@ -174,7 +169,7 @@ def hard(n: int, out: str, seed: int = 707) -> None:
     r = random.Random(seed)
     held = gc.held_out()
     moments = gc.MOMENTS + [datetime(2026, 11, 11, 9, 0), datetime(2026, 11, 13, 16, 30)]
-    seeds = [41, 53]
+    seeds = [int(x) for x in os.environ.get("DURE_SIM_SEEDS", "41,53").split(",")]
     per = max(1, n // (len(seeds) * len(moments)) + 1)
     rows = []
     for sd in seeds:
@@ -239,7 +234,12 @@ def teach(teacher: str, path: str, out: str, batch: int = 4) -> None:
                     else:
                         why[w.split(":")[0][:40]] = why.get(w.split(":")[0][:40], 0) + 1
                         nxt.append(x)
-                if good:
+                if good and os.environ.get("DURE_TEACH_JUDGE", "1") == "0":
+                    for x, d in good:
+                        kept += 1
+                        f.write(json.dumps(gc.row_for(x, d), ensure_ascii=False) + "\n")
+                    f.flush()
+                elif good:
                     for (x, d), v in zip(good, judge_batch(tok, model, [(x["user"], x["msg"], converse.clean_reply(d["reply"]))
                                                                        for x, d in good])):
                         if v["ok"]:
@@ -451,8 +451,9 @@ def jscore(teacher: str, adapter: str, path: str, name: str, batch: int = 4) -> 
     by, samples = {}, []
     todo = [(x, d) for x, d, w in ans if d is not None]
     vs = []
-    for i in range(0, len(todo), 12):
-        vs += judge_batch(ttok, tm, [(x["user"], x["msg"], converse.clean_reply(d["reply"])) for x, d in todo[i:i + 12]])
+    jb = int(os.environ.get("DURE_JUDGE_BATCH", "6"))
+    for i in range(0, len(todo), jb):
+        vs += judge_batch(ttok, tm, [(x["user"], x["msg"], converse.clean_reply(d["reply"])) for x, d in todo[i:i + jb]])
     vmap = {id(x): v for (x, _), v in zip(todo, vs)}
     for x, d, w in ans:
         v = vmap.get(id(x), {"ok": False})
@@ -468,6 +469,28 @@ def jscore(teacher: str, adapter: str, path: str, name: str, batch: int = 4) -> 
     print(f"{name}: check {res['check']}/{res['n']}, judge {res['judge']}/{res['n']}, both {res['both']}/{res['n']}; "
           f"by kind (n, both): {by}", flush=True)
     json.dump({"result": res, "by_kind": by, "samples": samples}, open(f"jscore_{name}.json", "w"), indent=1)
+
+
+def calib(judge_model: str, path: str, n: int = 8) -> None:
+    """How well the judge sees the three failures v6/v7 made: each good row, and the same answer with an invented rule,
+    a false premise accepted, or the farmer in the third person. Prints the share it gets right."""
+    tok, model = load_teacher(judge_model)
+    rows = [json.loads(x) for x in open(path, encoding="utf-8") if x.strip()][:n]
+    items, want = [], []
+    for r in rows:
+        u = r["messages"][1]["content"]
+        a = json.loads(r["messages"][2]["content"])["reply"]
+        for txt, ok in ((a, True), (a + " Your neighbour can also sell through your number.", False),
+                        ("Yes, we lowered your price because your coffee was wet. " + a, False),
+                        ("The farmer should note this: " + a[0].lower() + a[1:], False)):
+            items.append((u, msg_of(u), txt)); want.append(ok)
+    got = []
+    for i in range(0, len(items), 6):
+        got += [v["ok"] for v in judge_batch(tok, model, items[i:i + 6])]
+    right = sum(g == w for g, w in zip(got, want))
+    good_ok = sum(g for g, w in zip(got, want) if w)
+    print(f"judge calibration {judge_model}: {right}/{len(want)} right; good answers passed {good_ok}/{want.count(True)}, "
+          f"planted faults caught {sum(not g for g, w in zip(got, want) if not w)}/{want.count(False)}", flush=True)
 
 
 def translate(teacher: str, path: str, out: str, n: int = 60) -> None:
@@ -497,4 +520,5 @@ if __name__ == "__main__":
      "teach": lambda: teach(a[2], a[3], a[4]), "reading": lambda: reading(int(a[2]), a[3]),
      "sample": lambda: sample(a[2], a[3], a[4], *(int(v) for v in a[5:6])), "pairs": lambda: pairs(a[2], a[3], a[4]),
      "jscore": lambda: jscore(a[2], a[3], a[4], a[5]),
+     "calib": lambda: calib(a[2], a[3]),
      "translate": lambda: translate(a[2], a[3], a[4], *(int(v) for v in a[5:6]))}[a[1]]()

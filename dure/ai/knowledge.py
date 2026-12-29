@@ -88,6 +88,28 @@ def cards(m) -> list[dict]:
         ("scope", "loan borrow fertiliser seed rice maize other crop advice tree rust disease pest",
          "Dure only sells coffee. It does not lend money or sell inputs. For tree health, pests or fertiliser, the "
          "agriculture extension officer can advise after seeing the farm."),
+        # the questions v6 and v7 answered by making up a rule: each card says what Dure's code actually does
+        ("phone", "phone number neighbour brother cousin someone else another person sell for him her his use",
+         "Dure knows each farmer by their phone number: coffee offered from a phone is sold in that farmer's name and "
+         "paid to them. Someone else who wants to sell joins with their own phone, texting REG with their name and "
+         "village."),
+        ("anyone", "women woman men small large any who can join allowed young old",
+         "Any coffee farmer can join Dure, woman or man, with a little coffee or a lot. Farm size does not change the "
+         "price or the turn."),
+        ("wet", "wet rain damp moisture dry drying ruined spoil reject sacks",
+         f"At pickup the coffee is weighed and checked for moisture, foreign matter and defects. Coffee wetter than "
+         f"{m.s.grades.moisture['C']:g}% moisture is not accepted and stays the farmer's. Keep the sacks off the floor "
+         f"and covered, and dry wet coffee again before pickup."),
+        ("rain_pickup", "rain rains storm weather pickup day truck move change",
+         "Rain does not move a pickup by itself. If the pickup day or place changes, Dure texts the farmer."),
+        ("missed_pickup", "truck not come late missed waited never driver absent",
+         "If coffee is not picked up as planned, the Dure officer sees it the next working day and follows up. A farmer "
+         "is paid only after the coffee is handed over and checked."),
+        ("parchment", "cherry cherries red wet parchment dry form kind type beans",
+         "Dure sells dry parchment coffee, not cherries. Buyers collect it at the farmer's pickup point; farmers do not "
+         "take coffee to the buyers themselves."),
+        ("ask_officer", "allowed rule can may possible permission other question else",
+         "A question about a rule that is not in these facts is answered by the Dure officer."),
         ("privacy", "number share data private who see name",
          "Dure keeps farmers' names off the pickup lists and buyers never see them. Payment to another number needs "
          "the Dure officer to confirm it with the farmer by phone first."),

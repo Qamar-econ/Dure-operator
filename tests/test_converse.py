@@ -289,3 +289,17 @@ def test_a_new_language_pack_maps_its_day_words_to_the_facts():
     assert "Write the reply in Testish" in converse.system("xx") and "plain Testish" in converse.system("xx")
     assert converse.system("en") == converse.SYSTEM and "Write the reply in" not in converse.SYSTEM
     assert lang.pack("../etc") is None and lang.pack("zz") is None
+
+
+def test_rule_cards_cover_the_questions_v6_and_v7_made_up_rules_for():
+    rt = market_with(None)
+    m = rt.market
+    for q, card in [("can my neighbour sell his coffee through my phone?", "phone"),
+                    ("what happens if it rains on pickup day?", "rain_pickup"),
+                    ("what if the truck does not come?", "missed_pickup"),
+                    ("can women register too", "anyone"),
+                    ("my coffee got wet, is it ruined", "wet"),
+                    ("can i sell cherry", "parchment")]:
+        assert card in [c["id"] for c in knowledge.search(m, q)], q
+    wet = next(c for c in knowledge.cards(m) if c["id"] == "wet")["text"]
+    assert f"{m.s.grades.moisture['C']:g}%" in wet           # written from the settings, not a fixed number
