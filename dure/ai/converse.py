@@ -70,6 +70,8 @@ COMMON = set("however also sorry yes no okay ok well so but and please thanks th
              "unfortunately first then now today tomorrow next last right fine alright of course i'm i'll i've i'd "
              "don't can't won't it's that's there's let's you're we're they're".split())
 # admitting a mistake Dure's records do not show, or offering to look into something: both are for the officer
+# v6 wrote about the farmer in the third person ("The farmer should cover the sacks") to the farmer himself
+THIRD = re.compile(r"\bthe (farmer|seller|user)('s)?\b", re.I)
 ADMIT = re.compile(r"\b((i|we) (made|have made) a mistake|my mistake|our mistake|our fault|my fault|sorry for the (mistake|error)|"
                    r"let me (check|look|find out|see)|i('ll| will) (check|look into|find out|ask)|we('ll| will) (check|look into))\b", re.I)
 HANDOFF_TAIL = "I've passed the rest of your message to the Dure officer, who will reply soon."
@@ -180,6 +182,8 @@ def check(reply: str, used: list[str], facts: dict[str, str], msg: str = "") -> 
         return "says Dure did something (only Dure's own texts report actions)"
     if PROMISE.search(r) or FORECAST.search(r):
         return "a promise or a price forecast"
+    if THIRD.search(r):
+        return "speaks of the farmer as someone else"
     if ADMIT.search(r):
         return "admits a mistake or offers to look into something (the officer does that)"
     if OFFICER.search(r):

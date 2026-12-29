@@ -254,3 +254,10 @@ def test_open_early_and_postpone_questions_clear_once_the_auction_opens():
     for au in s.rt.db.q("SELECT opens_at FROM auctions WHERE kind='main' AND opens_at IS NOT NULL"):
         assert not s.rt.db.q("SELECT 1 FROM approvals WHERE status='pending' AND action IN ('early_auction','postpone_week') "
                              "AND created_at<=?", (au["opens_at"],))
+
+
+def test_check_refuses_third_person_answers():
+    from dure.ai import converse
+    facts = {"F1": "Keep the sacks off the floor and covered from rain."}
+    assert converse.check("The farmer should keep the sacks covered from rain.", ["F1"], facts, "it rained") is not None
+    assert converse.check("Keep your sacks off the floor and covered from rain.", ["F1"], facts, "it rained") is None
