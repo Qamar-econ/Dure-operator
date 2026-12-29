@@ -2749,6 +2749,7 @@ class Market:
         if r0.get("_backfill_round", 2 if r0.get("_backfill_done") else 0) < self.s.guardrails.backfill_rounds and \
                 self.start_backfill(dict(au, result=json.dumps(r0))):
             return   # the vote stays open 90 more minutes for the second-chance offers
+        shrunk: set = set()                 # buyers whose award the farmers' answers made smaller
         for book in {self.book_of(l) for l in self.db.q("SELECT * FROM lots WHERE auction_id=?", (au["id"],))}:
             yes_kg = sum(l["kg"] for l in self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='yes'", (au["id"],))
                          if self.book_of(l) == book)
@@ -2761,6 +2762,8 @@ class Market:
                 self.db.x("UPDATE allocations SET kg=? WHERE id=?", (final, a["id"]))
                 pick = self.times(self.db.one("SELECT * FROM weeks WHERE id=?", (au["week_id"],)))["pickup"]
                 what = self.book_words(book)
+                if final < a["kg"]:
+                    shrunk.add(a["buyer_id"])
                 if final <= 0:
                     # the farmers kept all of it: nothing to collect and nothing to pay for this product
                     self.send_to(a["buyer_id"], f"The farmers have answered: they kept all {a['kg']:,.0f} kg of {what} you "
@@ -2773,6 +2776,19 @@ class Market:
                     self.send_to(a["buyer_id"], f"All set: the farmers confirmed all {final:,.0f} kg of {what} at "
                                                 f"{money(a['price'])}/kg. Pickup is {pick:%A}, and every sack is weighed "
                                                 f"and checked at intake.")
+        # what each buyer whose award shrank now owes: they were told a total when they confirmed, before the farmers
+        # answered, and paying that old total is why most deals ended with refunds of 15 to 20% of what came in
+        if shrunk:
+            from . import ledger
+            for inv in ledger.invoices(self, au["id"]):
+                if inv["buyer_id"] not in shrunk:
+                    continue
+                due = round(inv["total"] - inv["received"], 2)
+                self.send_to(inv["buyer_id"], f"Your total for this deal is now about {money(inv['total'])}"
+                                              + (f" and you have paid {money(inv['received'])}" if inv["received"] > 0.004 else "")
+                                              + (f": please send {money(due)} before pickup." if due > 0.004 else
+                                                 ": nothing more is due, and what you paid over comes back after the check."
+                                                 if inv["received"] > 0.004 else "."))
         self.db.x("UPDATE auctions SET status='done' WHERE id=?", (au["id"],))
         from . import dispatch
         lots = self.db.q("SELECT * FROM lots WHERE auction_id=? AND status='yes'", (au["id"],))
