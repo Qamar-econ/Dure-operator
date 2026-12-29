@@ -65,6 +65,13 @@ CODE = re.compile(r"\b[SB]-?\d{3,5}\b")
 BAD = re.compile(r"\b(as an ai|language model|i am an ai|http|www\.)\b", re.I)
 CAP_OK = {"I", "Dure", "YES", "NO", "NEXT", "HELP", "OK", "SMS", "REG", "A", "B", "C", "Grade", "Thank", "Thanks", "Sorry",
           "Please", "Good", "Your", "You", "The", "This", "That", "It", "If", "When", "We", "Yes", "No"}
+# common words that start a sentence or come before a comma, not names
+COMMON = set("however also sorry yes no okay ok well so but and please thanks thank hello hi dear good great sure "
+             "unfortunately first then now today tomorrow next last right fine alright of course i'm i'll i've i'd "
+             "don't can't won't it's that's there's let's you're we're they're".split())
+# admitting a mistake Dure's records do not show, or offering to look into something: both are for the officer
+ADMIT = re.compile(r"\b((i|we) (made|have made) a mistake|my mistake|our mistake|our fault|my fault|sorry for the (mistake|error)|"
+                   r"let me (check|look|find out|see)|i('ll| will) (check|look into|find out|ask)|we('ll| will) (check|look into))\b", re.I)
 HANDOFF_TAIL = "I've passed the rest of your message to the Dure officer, who will reply soon."
 
 
@@ -90,7 +97,7 @@ def names(text: str) -> set[str]:
         toks = re.findall(r"[A-Za-z][A-Za-z'-]*[,]?", s)
         for i, t in enumerate(toks):
             w = t.rstrip(",")
-            if not w[:1].isupper() or w in CAP_OK or w.isupper() and len(w) <= 4:
+            if not w[:1].isupper() or w in CAP_OK or w.lower() in COMMON or w.isupper() and len(w) <= 4:
                 continue
             if i == 0 and not t.endswith(","):
                 continue
@@ -173,6 +180,8 @@ def check(reply: str, used: list[str], facts: dict[str, str], msg: str = "") -> 
         return "says Dure did something (only Dure's own texts report actions)"
     if PROMISE.search(r) or FORECAST.search(r):
         return "a promise or a price forecast"
+    if ADMIT.search(r):
+        return "admits a mistake or offers to look into something (the officer does that)"
     if OFFICER.search(r):
         return "promises an officer call (Dure adds that line itself)"
     return None
@@ -219,7 +228,7 @@ def bundle(m, p, text: str, topics: list[str] | tuple = (), extra: list[str] | t
             facts.append(c["text"])
     out, size = {}, 0
     for f in facts:
-        if size + len(f) > 2200:
+        if size + len(f) > 1700:              # about 450 tokens: the prompt stays quick on a laptop CPU
             break
         out[f"F{len(out) + 1}"] = f
         size += len(f)

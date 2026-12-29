@@ -143,3 +143,10 @@ def test_buyers_pay_as_they_bid_and_escrow_still_balances():
         for lo, hi in zip(single, single[1:]):
             if hi["price"] > lo["price"] + 0.005:
                 assert inv[hi["buyer_id"]]["goods"] / hi["kg"] > inv[lo["buyer_id"]]["goods"] / lo["kg"]
+
+
+def test_check_allows_common_words_but_not_false_admissions():
+    assert converse.check("However, farmers pay nothing to use Dure, not even the truck.", ["F3"], FACTS) is None
+    assert converse.check("I'm glad to help. Farmers pay nothing, not even the truck.", ["F3"], FACTS) is None
+    assert "admits" in converse.check("Sorry, I made a mistake with your price.", [], FACTS)
+    assert "admits" in converse.check("Let me check the condition of your coffee.", [], FACTS)
