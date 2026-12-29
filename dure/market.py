@@ -2559,8 +2559,11 @@ class Market:
                     return 1
                 est = bp * (weights[l["prelim_grade"]] / (weights.get("B") or 1) if book == "blended" else 1)
                 return 0 if want <= est else 2
-            lots.sort(key=lambda l: (_fits(l), 0 if (l["rep"] or 0) >= self.s.guardrails.premium_reputation else 1,
-                                     -(l["risk"] or 0), l["id"]))
+            # a farmer with a strike (a grade that did not match) goes behind everyone else, as in the turns rule:
+            # the quality-risk score counts strikes (+10 each), so on its own it would sell their coffee first
+            lots.sort(key=lambda l: (_fits(l), 1 if (l.get("strikes") or 0) else 0,
+                                     0 if (l["rep"] or 0) >= self.s.guardrails.premium_reputation else 1,
+                                     -((l["risk"] or 0) - 10 * (l.get("strikes") or 0)), l["id"]))
             cum, chosen, why = 0.0, [], {}
             cap = sold * 1.10                                   # within the buyers' ±10% delivery tolerance
             gname = {"blended": "mixed-grade"}.get(book, f"grade {book[-1]}" if book.startswith("grade-") else book)
@@ -2585,7 +2588,8 @@ class Market:
                                     + (f"Only {left:,.0f} kg was left when your turn came, too little for your "
                                        f"{l['kg']:,.0f} kg (sacks are not split)." if left >= 1 else
                                        "Lots ahead in line filled it: first those whose minimum the price met, then "
-                                       "reputation 70+, then the lots most at risk of losing quality."))
+                                       "farmers without a warning, then reputation 70+, then the lots most at risk of "
+                                       "losing quality."))
             wavg = (sum(weights[l["prelim_grade"]] * l["kg"] for l in chosen) / cum) if cum else 1.0
             meta["books"][book]["wavg"] = wavg
             for l in lots:

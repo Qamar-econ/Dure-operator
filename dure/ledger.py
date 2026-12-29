@@ -105,8 +105,12 @@ def invoices(m, auction_id: int) -> list[dict]:
                         if l["id"] in checked)
         est_rest = sum(l["kg"] * (l["offered_price"] or 0) for l in book_lots if l in pending)
         all_checked = not any(l in pending for l in book_lots)
+        # pay as bid: each buyer's part of the product follows what they bid for it (kg x their own price), not
+        # their kg alone. The intake check's changes (weight, grade) scale every buyer's part alike, so together
+        # they are still exactly what the farmers are paid out of escrow.
+        bid_val = sum(a["kg"] * a["price"] for a in rows)
         for a in rows:
-            share = a["kg"] / book_kg
+            share = (a["kg"] * a["price"] / bid_val) if bid_val > 0 else a["kg"] / book_kg
             inv = out.setdefault(a["buyer_id"], {"buyer_id": a["buyer_id"], "buyer": a["name"], "kg": 0.0, "goods": 0.0,
                                                  "final": True, "deposit_paid": bool(a["deposit_received"])})
             inv["kg"] += a["kg"]

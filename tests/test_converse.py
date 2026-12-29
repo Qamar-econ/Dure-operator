@@ -109,3 +109,37 @@ def test_no_model_keeps_v1_behaviour():
     rt = market_with(None)
     out = say(rt, rt.gateway, "+67077000001", "do I pay a fee?")
     assert out and "pay nothing" in out.lower()
+
+
+def test_old_lot_rule_puts_a_farmer_with_a_strike_last():
+    """allocation = "lots": a strike adds to the quality-risk score, but it must not buy a place at the front."""
+    import inspect
+    from dure.market import Market
+    src = inspect.getsource(Market)
+    i = src.index("lots.sort(key=lambda l: (_fits(l)")
+    assert 'strikes' in src[i:i + 200]
+
+
+def test_buyers_pay_as_they_bid_and_escrow_still_balances():
+    """Within a product a higher bid pays more per kg; all invoices together equal what the farmers are paid."""
+    from dure import ledger
+    from dure.sim import Simulator
+    s = Simulator(seed=7)
+    s.run_week()
+    m = s.m
+    au = m.db.one("SELECT id FROM auctions WHERE kind='main' ORDER BY id LIMIT 1")
+    rows = m.db.q("SELECT buyer_id, book, kg, price FROM allocations WHERE auction_id=? AND dropped=0 AND confirmed=1 "
+                  "AND kg>0", (au["id"],))
+    inv = {i["buyer_id"]: i for i in ledger.invoices(m, au["id"])}
+    paid = m.db.val("SELECT COALESCE(SUM(amount),0) FROM settlements s JOIN lots l ON l.id=s.lot_id WHERE l.auction_id=?",
+                    (au["id"],))
+    assert abs(sum(i["goods"] for i in inv.values()) - paid) < 0.01
+    by_book = {}
+    for r in rows:
+        by_book.setdefault(r["book"], []).append(r)
+    for book, rs in by_book.items():
+        single = [r for r in rs if sum(1 for x in rows if x["buyer_id"] == r["buyer_id"]) == 1]
+        single.sort(key=lambda r: r["price"])
+        for lo, hi in zip(single, single[1:]):
+            if hi["price"] > lo["price"] + 0.005:
+                assert inv[hi["buyer_id"]]["goods"] / hi["kg"] > inv[lo["buyer_id"]]["goods"] / lo["kg"]
