@@ -13,8 +13,8 @@ TEACHER="${TEACHER:-Qwen/Qwen3-8B}"
 N_HARD="${N_HARD:-600}"
 N_READ="${N_READ:-1200}"
 N_READ_OLD="${N_READ_OLD:-3000}"
-N_ROUNDP="${N_ROUNDP:-320}"
-ROUND_MIN="${ROUND_MIN:-105}"                  # a round takes about this long; none starts if it would end after the deadline
+N_ROUNDP="${N_ROUNDP:-240}"
+ROUND_MIN="${ROUND_MIN:-85}"                  # a round takes about this long; none starts if it would end after the deadline
 # rounds stop starting so that the best version is scored and in GGUF by about 07:30 KST (12/30), and within Kaggle's 12 h
 DEADLINE="${DEADLINE:-$(date -d 2026-12-29T21:45:00Z +%s)}"
 CAP=$(( $(date +%s) + 10 * 3600 )); [ "$DEADLINE" -gt "$CAP" ] && DEADLINE=$CAP
