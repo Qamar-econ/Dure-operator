@@ -252,7 +252,36 @@ def deal_money(m, auction_id: int) -> dict:
            for k in ("payout_farmer", "payout_driver", "fee", "refund", "forfeit")}
     inv = invoices(m, auction_id)
     return {"in": round(inflow, 2), "out": out, "escrow": escrow(m, auction_id), "invoices": inv,
-            "invoiced": round(sum(i["total"] for i in inv), 2)}
+            "invoiced": round(sum(i["total"] for i in inv), 2), "refund_why": refund_reasons(m, auction_id)}
+
+
+def refund_reasons(m, auction_id: int) -> list[str]:
+    """Why buyers got money back on a deal, in the operator's words: buyers prepay the estimate before pickup, and
+    the intake check (and farmers who did not hand over) can only lower it. Counts and kg, not dollars: each buyer's
+    refund is their own pay-as-bid share of these."""
+    db = m.db
+    lots = db.q("SELECT l.*, i.grade AS checked FROM lots l LEFT JOIN inspections i ON i.id=(SELECT MAX(id) FROM inspections "
+                "WHERE lot_id=l.id) WHERE l.auction_id=?", (auction_id,))
+    out = []
+    rej = [l for l in lots if l["status"] == "rejected"]
+    if rej:
+        out.append(f"{len(rej)} lot{'s' if len(rej) != 1 else ''} refused at the intake check ({sum(l['kg'] or 0 for l in rej):g} kg)")
+    order = {"A": 0, "B": 1, "C": 2}
+    down = [l for l in lots if l["checked"] and l["prelim_grade"] in order and l["checked"] in order
+            and order[l["checked"]] > order[l["prelim_grade"]]]
+    if down:
+        out.append(f"{len(down)} lot{'s' if len(down) != 1 else ''} checked a grade lower than offered")
+    chk = [l for l in lots if l["status"] in ("inspected", "settled") and l["final_kg"] is not None and l["kg"]]
+    said, got = sum(l["kg"] for l in chk), sum(l["final_kg"] for l in chk)
+    if said and got < said * 0.995:
+        out.append(f"{said - got:g} kg less on the scale than declared ({(said - got) / said:.0%})")
+    noshow = [l for l in lots if l["status"] == "no" and db.val(
+        "SELECT 1 FROM reputation_events WHERE participant_id=? AND kind='no_show' AND note=?", (l["farmer_id"], l["code"]))]
+    if noshow:
+        out.append(f"{len(noshow)} farmer{'s' if len(noshow) != 1 else ''} not at the pickup point after saying yes "
+                   f"({sum(l['kg'] or 0 for l in noshow):g} kg)")
+    return out
+
 
 
 def economics(m) -> dict:

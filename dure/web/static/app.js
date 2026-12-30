@@ -1610,7 +1610,10 @@ function dealSummary(d) {
       panel("Money", `invoiced ${money(d.money.invoiced)}`, el("div", { class: "facts" }, fact(money(d.money.in), "received from buyers"),
         fact(money(d.money.out.payout_farmer), "paid to farmers"), fact(money(d.money.out.payout_driver), "paid to drivers"), fact(money(d.money.out.fee), "Dure fee"),
         fact(money((d.money.out.refund || 0) + (d.money.out.forfeit || 0)), (d.money.out.forfeit || 0) > 0.004 ? "refunds and deposits" : "refunded to buyers"),
-        fact(money(d.money.escrow), "still held")))),
+        fact(money(d.money.escrow), "still held")),
+        // buyers prepay the estimate before pickup; what the intake check finds can only lower it, so a refund is normal
+        (d.money.refund_why || []).length && (d.money.out.refund || 0) > 0.004 ? el("div", { class: "small muted", style: "margin-top:8px" },
+          "Refunded because: " + d.money.refund_why.join("; ") + ".") : null)),
     books.length ? null : el("p", { class: "muted" }, "No products."));
 }
 function signedPct(v) { const r = Math.round(v * 100); return (r > 0 ? "+" : r < 0 ? "−" : "") + Math.abs(r) + "%"; }

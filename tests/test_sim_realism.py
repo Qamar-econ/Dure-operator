@@ -27,3 +27,11 @@ def test_coffee_refused_at_the_check_is_not_an_integrity_error():
     s = Simulator(seed=31, farmers=100, history_weeks=4, plan_first=True)
     assert s.m.db.val("SELECT COUNT(*) FROM lots WHERE status='rejected'") > 0
     assert check(s.m) == []
+
+
+def test_a_deal_says_why_buyers_got_money_back():
+    from dure import ledger
+    s = Simulator(seed=31, farmers=100, history_weeks=4, plan_first=True)
+    why = [ledger.refund_reasons(s.m, a["id"]) for a in s.m.db.q("SELECT id FROM auctions WHERE status='done'")]
+    flat = " ".join(" ".join(w) for w in why)
+    assert "refused at the intake check" in flat and "not at the pickup point" in flat
