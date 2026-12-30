@@ -1597,3 +1597,11 @@ html[data-theme="dark"] .small.down { color: var(--cherry); }
 button.dangertext { border: none; background: none; padding: 8px 4px; cursor: pointer; font: inherit; font-weight: 700; color: var(--cherry, #b3261e); }
 button.dangertext:hover { text-decoration: underline; }
 button.dangertext:focus-visible { outline: none; text-decoration: underline; text-underline-offset: 3px; }
+
+/* short laptop screens (1366x768 is common in the field): the first-run form fits without scrolling to its button */
+@media (max-height: 820px) {
+  .auth-card { padding: 28px 40px; gap: 9px; }
+  .auth .wordmark { height: 36px; }
+  .auth-card input { padding-top: 7px; padding-bottom: 7px; }
+  .modepick button { padding: 8px 10px; }
+}

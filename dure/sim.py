@@ -187,8 +187,44 @@ class Simulator:
             self.m.db.set_flag("planning", "planned", self.m.nows())
 
     # ------------------------------------------------------------------
+    # how a farmer types (its own random stream per farmer and message, so the rest of the simulation is unchanged):
+    # most write carefully; some text the way people really do, lower case, short forms, a slipped letter, a Tetum
+    # greeting. Short replies (YES, NO, NEXT, a number, a code) stay as they are: those decide money and are rarely mistyped.
+    SHORT = {"pls": "please", "thx": "thank you", "u": "you", "r": "are", "wat": "what", "wen": "when", "hw": "how"}
+    FIXED = re.compile(r"^(yes|no|next|ok|cancel|deal|correct|\d+|1|2|3|[a-z]-\d{4})\b", re.I)
+
+    def typed(self, p: Person, text: str) -> str:
+        pid = p.pid
+        kind = p.traits.get("typing")
+        if kind is None:
+            x = random.Random(f"{self.seed}-typing-{pid}").random()
+            kind = p.traits["typing"] = "careful" if x < 0.6 else "casual" if x < 0.9 else "messy"
+        n = p.traits["typed_n"] = p.traits.get("typed_n", 0) + 1
+        if kind == "careful" or self.FIXED.match(text.strip()) or len(text) < 12:
+            return text
+        r = random.Random(f"{self.seed}-typed-{pid}-{n}")
+        t = text.lower().rstrip(".!")
+        rev = {v: k for k, v in self.SHORT.items()}
+        for long, short in rev.items():
+            if r.random() < 0.5:
+                t = re.sub(rf"\b{long}\b", short, t)
+        t = re.sub(r"(\d+) ?(kg|kilos?)\b", lambda mm: mm.group(1) + r.choice(["kg", "kgs", " kilo", "kg"]), t)
+        if r.random() < (0.3 if kind == "casual" else 0.6):          # one slipped letter in a longer word
+            ws = [i for i, w in enumerate(t.split()) if len(w) >= 6 and w.isalpha()]
+            if ws:
+                parts = t.split(); i = r.choice(ws); w = parts[i]; j = r.randrange(1, len(w) - 1)
+                parts[i] = r.choice([w[:j] + w[j + 1:], w[:j] + w[j] + w[j:], w[:j - 1] + w[j] + w[j - 1] + w[j + 1:]])
+                t = " ".join(parts)
+        if kind == "messy" and r.random() < 0.4:
+            t = r.choice(["bondia ", "bondia dure ", "botarde "]) + t
+        if kind == "messy" and r.random() < 0.3:
+            t += r.choice([" obrigadu", " ok", "??"])
+        return t
+
     def say(self, p: Person, text: str, delay_min: int = 0) -> None:
         ch = "sell" if p.role == "farmer" else "buy"
+        if p.role == "farmer":
+            text = self.typed(p, text)
         if p.role in ("buyer", "driver"):
             text = f"{text} #{p.traits['pin']}"
         when = self.clock.now() + timedelta(minutes=delay_min)
@@ -352,14 +388,18 @@ class Simulator:
                 "is it a good time to sell?", "how much coffee is in the pool?", "when do I get paid?", "is the road ok?",
                 "what makes grade A?", "how long can I store parchment?", "my beans got wet yesterday, what should I do?",
                 "do you think prices will go up next week?", "why did the price go down?", "how do I get a better grade?",
-                "can my son bring the coffee to pickup?", "what is my rating?", "how much did I sell this year?"],
+                "can my son bring the coffee to pickup?", "what is my rating?", "how much did I sell this year?",
+                # what farmers asked that early Small AI versions answered by making up a rule (knowledge.py has them now)
+                "can my neighbour sell his coffee with my phone?", "what happens if it rains on pickup day?",
+                "can women join dure?", "can I sell red cherries?", "what if the truck does not come?"],
         "offered": ["did you get my coffee?", "is my coffee in the lot?", "when do buyers bid?", "should I wait or sell now?"],
         "priced": ["is this a good price?", "why only this price? last week was more", "how much will I get in total?",
                    "if I say no will the price be better next week?"],
         "yes": ["when is the truck coming?", "where do I bring my sacks?", "I forgot my pickup code"],
         "inspected": ["when will the money come?", "how will you pay me?"],
         "odd": ["who won the football", "can you lend me 20 dollars", "are you a person?", "my motorbike is broken",
-                "do you buy vanilla?", "hello", "thank you dure", "good morning!", "write me a song"],
+                "do you buy vanilla?", "hello", "thank you dure", "good morning!", "write me a song",
+                "you promised 3.50 this week", "why did you cancel my coffee?"],          # false premises: nothing of the kind happened
         "complaint": ["the truck did not come, I waited all morning", "you paid me less than the message said",
                       "my coffee was grade A not B, not fair", "nobody answers my questions"],
     }
@@ -549,8 +589,24 @@ class Simulator:
         t, r, now = p.traits, p.rng, self.clock.now()
         code = l["code"]
         g = t["grade"]
-        self.truth[code] = {"moist": r.uniform(10.5, 11.4) if g != "C" else r.uniform(11.6, 12.4),
-                            "fm": r.uniform(0.1, 0.45) if g == "A" else r.uniform(0.5, 1.4),
+        # what the check finds, on its own stream per lot so the rest of the simulated week is unchanged.
+        # Most lots are what the farmer said; about one in eight slips a grade (foreign matter or wet beans). Before,
+        # grade B's foreign matter ran 0.5-1.4% across the 1.0% B limit, so half of all B coffee was checked as C and
+        # buyers were refunded 12-17% of what they paid every week.
+        q = random.Random(f"{self.seed}-truth-{code}")
+        fm = {"A": q.uniform(0.1, 0.45), "B": q.uniform(0.5, 0.95), "C": q.uniform(0.6, 1.8)}[g]
+        if g != "C" and q.random() < 0.08:
+            fm = q.uniform(1.05, 1.5)                                 # a dirty batch: one grade down
+        moist = q.uniform(10.5, 11.4) if g != "C" else q.uniform(11.6, 12.4)
+        if not t.get("dry", True):
+            # a farmer who does not dry well brings wet coffee about half the time: it slips a grade or is refused.
+            # After coffee of theirs was refused, most learn to dry it properly.
+            refused = self.m.db.val("SELECT COUNT(*) FROM lots WHERE farmer_id=? AND status='rejected'", (p.pid,))
+            if refused and q.random() < 0.7:
+                t["dry"] = True
+            elif q.random() < 0.5:
+                moist += q.uniform(0.8, 1.8)
+        self.truth[code] = {"moist": moist, "fm": fm,
                             "splits": {"A": r.uniform(1, 5), "B": r.uniform(7, 22), "C": r.uniform(25, 80)}[g],
                             "shows": t["shows_up"], "pid": p.pid}
         if t["photo"] and (self.m.grader or self.bank):

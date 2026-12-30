@@ -63,7 +63,10 @@ def check(m) -> list[str]:
     # 4. auctions: buyers never get more coffee than farmers agreed to sell, per grade pool
     for au in db.q("SELECT * FROM auctions WHERE status IN ('confirm','done')"):
         sold = {}
-        for l in db.q("SELECT * FROM lots WHERE auction_id=? AND status IN ('yes','picked','inspected','settled')", (au["id"],)):
+        # a lot refused at the intake check was still agreed and allocated: the buyer is refunded for it, but it
+        # counts as sold here (the simulation never refused coffee before its farmers could bring wet beans)
+        for l in db.q("SELECT * FROM lots WHERE auction_id=? AND status IN ('yes','picked','inspected','settled','rejected')",
+                      (au["id"],)):
             b = m.book_of(l)
             sold[b] = sold.get(b, 0) + (l["kg"] or 0)
         for a in db.q("SELECT book, SUM(kg) kg FROM allocations WHERE auction_id=? AND dropped=0 GROUP BY book", (au["id"],)):

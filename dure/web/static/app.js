@@ -124,7 +124,7 @@ const TERMS = {
   "Intake check": "The hand check at pickup. It sets the final grade and kg, and so the pay.",
 };
 const TERM_ALIAS = { "fair price": "Fair price", "fair": "Fair price", "opening": "Opening price", "opened at": "Opening price", "pool price": "Pool price",
-  "average price per kg": "Pool price", "price": "Pool price", "last call": "Last call", "minimum": "Minimum", "record": "Reputation", "reputation": "Reputation",
+  "average price per kg": "Pool price", "average price": "Pool price", "price": "Pool price", "last call": "Last call", "minimum": "Minimum", "record": "Reputation", "reputation": "Reputation",
   "share": "Share", "offers sold": "Offers sold", "escrow": "Escrow", "held in escrow now": "Escrow", "intake check": "Intake check" };
 function term(label) {
   if (typeof label !== "string") return label;
@@ -532,6 +532,9 @@ async function render(fresh) {
     const closedNow = prevNeeds === false && !!ST.needs_plan;
     prevNeeds = !!ST.needs_plan;
     if (closedNow && ROUTE[0] === "deals" && !document.querySelector(".drawer")) { history.replaceState(null, "", "#/overview"); readRoute(); fresh = true; }
+    // an address that is not a page (an old bookmark, a typo) goes to the Overview itself, so the menu, the alerts and
+    // the address agree; before, it drew the Overview with no tab lit and no Alerts column
+    if (!PAGES[ROUTE[0]]) { history.replaceState(null, "", "#/overview"); readRoute(); }
     const page = PAGES[ROUTE[0]] || PAGES.overview;
     const y = window.scrollY;
     const kept = fresh ? null : innerScroll();       // a refresh keeps every inner list where the reader left it
@@ -1517,7 +1520,7 @@ function dealView(d, tab) {
     el("div", { class: "hero dhero" }, el("div", { class: "dt" }, el("div", { class: "when" }, `Week ${s.week.replace("W", "")}${s.kind === "express" ? ", express deal" : ""}`),
       el("div", { class: "say" }, isPool ? "This week's pool" : `Deal ${s.label}`)),
       el("div", { class: "kpis" }, kpi(kg(s.kg), "offered"), kpi(n0(s.farmers), "farms"),
-        isPool ? kpi(n0(s.buyers), "buyers answered the survey") : [kpi(kg(s.sold_kg), "sold"), kpi(s.avg_price ? money(s.avg_price) : "-", "average price per kg"),
+        isPool ? kpi(n0(s.buyers), "buyers answered the survey") : [kpi(kg(s.sold_kg), "sold"), kpi(s.avg_price ? money(s.avg_price) + "/kg" : "-", "average price"),
           kpi(money(s.value), "sale value"), kpi(n0(s.bidders), "buyers bid")])),
     stepper(s.stage, isPool ? null : (t) => go("deals", s.id, t)),
     el("div", { class: "tabs", role: "tablist" }, tabs.map(([k, l]) => el("button", { role: "tab", "aria-selected": String(k === tab), onclick: () => go("deals", s.id, k) }, l))),
@@ -2526,9 +2529,9 @@ async function PAGES_money(args) {
     T.buyers_owe > 0.01 ? el("div", { class: "small muted", style: "margin-top:8px" }, `Buyers still owe ${money(T.buyers_owe)} on top.`) : null);
   const deals = el("section", { class: "card" }, el("div", { class: "ch" }, el("h3", {}, "Deals with money moving"), el("span", { class: "muted small" }, "click a deal")),
     table([{ h: "Deal", f: d => el("b", {}, d.label) }, { h: "Received", num: 1, f: d => money(d.received) },
-      { h: "To farmers", num: 1, f: d => money(d.paid_farmers) }, { h: "To drivers", num: 1, f: d => money(d.paid_drivers) },
+      { h: "Farmers", num: 1, f: d => money(d.paid_farmers) }, { h: "Drivers", num: 1, f: d => money(d.paid_drivers) },
       { h: "Refunded", num: 1, f: d => d.refunded ? money(d.refunded) : "-" }, { h: "Held", num: 1, f: d => money(d.held) },
-      { h: "Waiting", f: d => d.farmers_waiting ? tag(`${d.farmers_waiting} farmer${d.farmers_waiting > 1 ? "s" : ""}`, "warn") : d.buyers_owe > 0.01 ? tag("buyer owes", "warn") : d.refunds_due > 0.01 ? tag("refund", "") : tag("settled", "good") }],
+      { h: "Status", f: d => d.farmers_waiting ? tag(`${d.farmers_waiting} farmer${d.farmers_waiting > 1 ? "s" : ""}`, "warn") : d.buyers_owe > 0.01 ? tag("buyer owes", "warn") : d.refunds_due > 0.01 ? tag("refund", "") : tag("settled", "good") }],
       L.deals, { empty: "No deal has money yet.", click: d => go("deals", d.id, "money") }));
   // Dure's own margin: small tiles with the last weeks as a line, instead of tall charts
   const W = m.economics.weeks || [], last = W[W.length - 1] || {}, prev = W[W.length - 2] || {};
