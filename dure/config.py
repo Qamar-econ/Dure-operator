@@ -87,7 +87,10 @@ class AIConfig:
     photo_model: str = ""                   # CLIP int8 ONNX for coffee photo grading, empty = no photo grading
     n_threads: int = 0                      # 0 = let llama.cpp decide
     phrase_answers: bool = True             # answers to farmers' questions in the Small AI's words, numbers checked (dure/ai/phrase.py)
-    converse: bool = True                   # grounded answers: the Small AI answers the whole SMS from cited facts (dure/ai/converse.py)
+    # grounded answers: the Small AI answers the whole SMS from cited facts (dure/ai/converse.py). Off by default since
+    # the v9 test (12/30): its answers were still wrong or misleading about a third of the time, and invented rules
+    # slipped past both checks. Replies come from Dure's own texts; turn this on only with review_replies.
+    converse: bool = False
     # languages the Small AI may answer in: each needs dure/ai/lang/<code>.py and a passed test set (docs/LANGUAGES.md)
     converse_languages: list = field(default_factory=lambda: ["en"])
     verify_facts: bool = True                # each sentence of a grounded answer must follow from its facts (dure/ai/verify.py, when installed)

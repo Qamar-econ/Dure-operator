@@ -76,6 +76,7 @@ def main() -> None:
     ap.add_argument("--threads", type=int, default=0)
     ap.add_argument("--out", default="")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--only", default="", help="comma-separated message kinds to run (e.g. outside,premise,feeling)")
     ap.add_argument("--verifier", default="", help="folder with nli_int8.onnx and nli_tokenizer.json (tools/export_nli.py): "
                     "the second check on every answer, as in the app")
     a = ap.parse_args()
@@ -93,6 +94,8 @@ def main() -> None:
             sys.exit(f"verifier not loaded: {ver.error}")
     rows, lines = [], [f"# Grounded answers: {Path(a.model).name}" + (" + fact verifier" if ver else "") + "\n"]
     msgs = MESSAGES[:a.limit] if a.limit else MESSAGES
+    if a.only:
+        msgs = [x for x in msgs if x[0] in a.only.split(",")]
     for moment, at in MOMENTS.items():
         s = Simulator(seed=7)
         s.run_until(at)
