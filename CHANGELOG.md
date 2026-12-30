@@ -4,6 +4,10 @@ Release pages carry the operator-facing notes (`packaging/RELEASE_NOTES.md`). Th
 history for developers.
 
 ## Unreleased
+- Fact verifier: a small NLI model (int8 ONNX, from a model pack) checks that each sentence of a grounded answer follows from the facts it cites; otherwise Dure's own text is sent.
+- Rule cards for what farmers asked and early Small AI versions made up (another person's phone, anyone can join, wet coffee, rain on pickup day, a missed pickup, parchment only, other rules go to the officer).
+- Simulation: farmers type like people; checked grades match what they said most of the time; farmers who do not dry well bring wet coffee and learn after a refusal. The deal money card says why buyers got money back.
+- Screens at 1366x768: unknown addresses go to the Overview; Money table and the deal price tile fit; the first-run form fits a 768 px screen.
 - Review mode: the operator can edit the Small AI's answer before sending; the edit and the draft become a training pair.
 - Operator screens say "Reputation" everywhere (farmers still read "record" in their SMS).
 - Charts: the value scale hides the number under the last-value tag.

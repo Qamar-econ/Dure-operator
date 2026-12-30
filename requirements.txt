@@ -19,6 +19,7 @@ typing_extensions==4.16.0
 tzdata==2025.2
 # Coffee photo grader (CLIP image encoder, int8 ONNX)
 onnxruntime==1.29.0
+tokenizers==0.23.3      # the fact verifier's tokenizer (dure/ai/verify.py)
 numpy==2.5.3
 pillow==13.0.0
 flatbuffers==25.12.19

@@ -90,6 +90,7 @@ class AIConfig:
     converse: bool = True                   # grounded answers: the Small AI answers the whole SMS from cited facts (dure/ai/converse.py)
     # languages the Small AI may answer in: each needs dure/ai/lang/<code>.py and a passed test set (docs/LANGUAGES.md)
     converse_languages: list = field(default_factory=lambda: ["en"])
+    verify_facts: bool = True                # each sentence of a grounded answer must follow from its facts (dure/ai/verify.py, when installed)
     review_replies: bool = False            # pilot start: each grounded answer waits for the operator's OK before it is sent
 
 

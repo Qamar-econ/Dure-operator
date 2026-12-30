@@ -9,7 +9,7 @@ binaries, hiddenimports = [], ["dure.brain", "dure.window_api", "dure.ai.planner
 import importlib.util
 # llama_cpp is optional (Dure reads SMS by rules without it). The window stack (webview with
 # pythonnet/clr_loader) is checked after the build by `Dure.exe --check-window`.
-for pkg in ("llama_cpp", "onnxruntime", "pystray", "webview", "pythonnet", "clr_loader", "proxy_tools", "bottle"):
+for pkg in ("llama_cpp", "onnxruntime", "tokenizers", "pystray", "webview", "pythonnet", "clr_loader", "proxy_tools", "bottle"):
     if importlib.util.find_spec(pkg) is None:
         print(f"[dure] {pkg} not installed: building without it")
         continue

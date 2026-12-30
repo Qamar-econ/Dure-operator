@@ -139,3 +139,14 @@ The Small AI runs with a 512-token context (its prompt is one SMS), about 170 MB
 About 4.5 GB of memory with every model loaded (about 1 GB without the Small AI); the Small AI takes
 about two seconds per message on four cores with AVX2. 16 GB of memory minimum (the grounded answers need the Small AI loaded with a 2,048-token context),
 about 6 GB of free disk.
+
+### Fact verifier (second check on grounded answers)
+
+The first check is exact (numbers, days, names, words for actions and promises). It cannot see a sentence that adds
+a rule or a reassurance in plain words, which is how the v6 and v7 Small AI went wrong ("your neighbour can sell
+through your number", "the coffee will be kept safe"). A model pack can carry a small natural-language-inference
+model (DeBERTa-v3 base, MIT licence, int8 ONNX, about 240 MB, under a second an answer on two cores) that reads each
+sentence of a reply against the facts it cites; a sentence that does not follow makes the reply fall back to Dure's
+own text. On v7 answers with a planted invented rule, false premise or reassurance it caught 68 of 72; it also
+turns down about a third of faithful paraphrases, which then fall back (the safe side). Settings: `ai.verify_facts`.
+Build it with `tools/export_nli.py`, put it in a pack with `tools/make_pack.py --verifier`. English only for now.

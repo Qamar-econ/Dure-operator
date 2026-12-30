@@ -55,6 +55,7 @@ class Market:
         self.talk = Talk(self)
         # the Small AI (Llama 3.2 3B, loaded by app.build) reads meaning; without it the intent model does
         self.small_ai = None
+        self.verifier = None          # dure/ai/verify.py: second check on grounded answers
         self.understander = Understander(lambda: self.small_ai)
         self.understander.tetum = "tet" in settings.languages
 

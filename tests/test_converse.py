@@ -1,4 +1,5 @@
 """Grounded answers (dure/ai/converse.py): the Small AI answers the whole SMS, but only from facts it cites."""
+import re
 from types import SimpleNamespace
 
 from dure.ai import converse, knowledge
@@ -303,3 +304,39 @@ def test_rule_cards_cover_the_questions_v6_and_v7_made_up_rules_for():
         assert card in [c["id"] for c in knowledge.search(m, q)], q
     wet = next(c for c in knowledge.cards(m) if c["id"] == "wet")["text"]
     assert f"{m.s.grades.moisture['C']:g}%" in wet           # written from the settings, not a fixed number
+
+
+def test_the_fact_verifier_turns_down_a_sentence_no_fact_supports():
+    from dure.ai import verify
+
+    class Scorer(verify.FactVerifier):
+        def __init__(self):
+            self.available = True
+
+        def entail(self, premise, hypothesis):          # supported only if every content word is in the facts
+            words = set(re.findall(r"[a-z]{4,}", hypothesis.lower())) - {"farmer", "farmer's", "dure"}
+            return 0.9 if words <= set(re.findall(r"[a-z]{4,}", premise.lower())) else 0.1
+
+    v = Scorer()
+    facts = ["Farmers pay nothing to use Dure, not even the truck."]
+    assert v.check("Thank you for asking! You pay nothing to use Dure, not even the truck.", facts) is None
+    assert "do not support" in v.check("You pay nothing. Your neighbour can also sell through your number.", facts)
+    assert v.check("Grade A: $2.88-$3.42, grade C: $1.95.", facts) is None      # figures: the first check's job
+    assert verify.as_fact("Your coffee is yours, you decide.") == "the farmer's coffee is yours, the farmer decide."
+
+
+def test_grounded_answers_fall_back_when_the_verifier_objects():
+    llm = FakeConverse({"used": ["F1"], "reply": "Good news Ana, your neighbour can sell through your number too.",
+                        "answered": True, "unknown": ""})
+    rt = market_with(llm)
+
+    class No:
+        available = True
+
+        def check(self, reply, facts):
+            return "a sentence the facts do not support"
+
+    rt.market.verifier = No()
+    say(rt, rt.gateway, "+67077000001", "can my neighbour sell with my phone?")
+    assert "neighbour can sell" not in rt.gateway.inbox_of["+67077000001"][-1]
+    assert "do not support" in (rt.market.last_converse_fail or "")

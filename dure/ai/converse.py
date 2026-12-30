@@ -338,6 +338,10 @@ def answer(m, p, text: str, topics: list[str] | tuple = (), extra: list[str] | t
         reply = clean_reply(out.get("reply"))
         used = [u for u in (out.get("used") or []) if isinstance(u, str)]
         why = check(reply, used, facts, text, lang)
+        ver = getattr(m, "verifier", None)
+        if why is None and ver is not None and getattr(ver, "available", False) and lang_pack(lang) is EN \
+                and getattr(m.s.ai, "verify_facts", True):
+            why = ver.check(reply, [facts[u] for u in used])      # second check: does each sentence follow from them
         if why is None:
             answered = bool(out.get("answered", True))
             return {"text": reply, "answered": answered, "lang": lang, "unknown": str(out.get("unknown") or "")[:120],

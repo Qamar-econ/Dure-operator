@@ -148,6 +148,24 @@ def small_ai_ctx(path: str) -> int:
     return 2048
 
 
+def load_verifier(settings: Settings):
+    """The fact verifier (dure/ai/verify.py) from a model pack: an int8 ONNX model and its tokenizer. None if absent;
+    grounded answers then rely on the first check alone."""
+    if os.environ.get("DURE_NO_SMALL_AI"):
+        return None
+    from .ai import packs
+    found = packs.installed(*model_dirs())
+    mp, ms, _ = packs.choose(found, "verifier", settings.ai.pack)
+    tp, ts, _ = packs.choose(found, "verifier_tokenizer", settings.ai.pack)
+    if not mp or not tp:
+        return None
+    key = ("verifier", mp)
+    if key not in _LOADED:
+        from .ai.verify import FactVerifier
+        _LOADED[key] = FactVerifier(mp, ms, tp, ts, settings.ai.n_threads)
+    return _LOADED[key]
+
+
 def load_small_ai(settings: Settings):
     """The Small AI that reads meaning (Llama 3.2 3B with Dure's fine-tune v5.1), from a model pack or the models
     folder. Loaded once and shared by the live market and the simulation. None if absent."""
@@ -191,6 +209,7 @@ def build(settings: Settings, db_path: str | Path, clock: Clock, gateway: Gatewa
                                                          coffee_model=coffee_model, crop=settings.crop))
     market.grader = grader
     market.small_ai = load_small_ai(settings)
+    market.verifier = load_verifier(settings)
     market.photo_dir = Path(db_path).parent / "photos"
     op = Operator(market, Brain(brain_llm))
     return Runtime(settings, db, clock, gateway, market, op, reader_llm, brain_llm)

@@ -2,7 +2,8 @@
 
 A pack is a .durepack file (a zip) with:
   manifest.json   {"pack": "models-2026.11.1", "created": ..., "min_app": "0.2.0",
-                   "models": [{"role": "reader"|"photo"|"small_ai", "file": "...", "sha256": "...", "bytes": n}],
+                   "models": [{"role": "reader"|"photo"|"small_ai"|"verifier"|"verifier_tokenizer"|"verifier_labels",
+                               "file": "...", "sha256": "...", "bytes": n}],
                    "checks": {"reader": [{"expect": "none", "msg": "...", "label": {...}}], "reader_min": 0.8,
                               "photo": [{"file": "sample_A.jpg", "grade": "A"}],
                               "small_ai": [["ctx", "message", {"act": ..., "kg": ...}]], "small_ai_min": 0.85},
@@ -31,7 +32,7 @@ class PackError(Exception):
     pass
 
 
-ROLES = ("reader", "photo", "small_ai")
+ROLES = ("reader", "photo", "small_ai", "verifier", "verifier_tokenizer", "verifier_labels")
 
 def read_manifest(path: Path) -> dict:
     if path.stat().st_size > MAX_PACK:

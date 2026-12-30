@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ap = argparse.ArgumentParser()
 ap.add_argument("pack"); ap.add_argument("out")
 ap.add_argument("--reader"); ap.add_argument("--photo"); ap.add_argument("--small-ai"); ap.add_argument("--notes", default="")
+ap.add_argument("--verifier", help="folder from tools/export_nli.py (nli_int8.onnx, nli_tokenizer.json, nli_labels.json)")
 ap.add_argument("--reader-min", type=float, default=0.75); ap.add_argument("--min-app", default="0.2.0")
 a = ap.parse_args()
 
@@ -33,6 +34,10 @@ if a.small_ai:
     models.append({"role": "small_ai", "file": Path(a.small_ai).name, "sha256": sha(a.small_ai), "bytes": os.path.getsize(a.small_ai), "src": a.small_ai})
 if a.photo:
     models.append({"role": "photo", "file": Path(a.photo).name, "sha256": sha(a.photo), "bytes": os.path.getsize(a.photo), "src": a.photo})
+if a.verifier:
+    for role, f in (("verifier", "nli_int8.onnx"), ("verifier_tokenizer", "nli_tokenizer.json"), ("verifier_labels", "nli_labels.json")):
+        src = str(Path(a.verifier) / f)
+        models.append({"role": role, "file": f, "sha256": sha(src), "bytes": os.path.getsize(src), "src": src})
 checks = {"reader_min": a.reader_min}
 if a.reader:
     checks["reader"] = json.loads((ROOT / "tools" / "pack_checks.json").read_text())
