@@ -114,7 +114,61 @@ def cards(m) -> list[dict]:
          "Dure keeps farmers' names off the pickup lists and buyers never see them. Payment to another number needs "
          "the Dure officer to confirm it with the farmer by phone first."),
     ]
-    return [{"id": i, "keys": words(k + " " + t), "text": t} for i, k, t in c]
+    say = {        # the same rules said to the farmer ("you"), sent word for word in Dure's assembled answers (answers.py)
+        "join": "To join, text REG with your name and village, e.g. 'REG Ana Belo, Hatugau'. Joining is free, and you "
+                "can still sell elsewhere any week.",
+        "sell": f"To sell, text how much coffee you have, e.g. '150 kg', and add a lowest price if you like, e.g. "
+                f"'min 2.80'. I read it back and save it after you reply YES. A sack is {bag:g} kg.",
+        "minimum": "Your minimum is the lowest price per kg you accept. A price at or above it counts as YES without "
+                   "another text. With no minimum, any price the auction reaches is fine.",
+        "auction": "Dure does not set the price: buyers bid for each grade in sealed bids, and the highest bids buy "
+                   "first. Everyone with the same grade in a pool gets the same price per kg.",
+        "turns": f"If buyers take less than the pool, everyone's first share sells before anyone's second, so small "
+                 f"farmers are not pushed out. A share is between {unit:g} kg and one sack.",
+        "newcomer": f"Farmers with fewer than {g.newcomer_sales} sales go first within each turn, because their record "
+                    f"is still short.",
+        "record": f"Your record starts at 50/100. It goes up when your coffee matches what you said and you hand it over "
+                  f"as agreed, and down for a no-show or a grade that does not match. Below {g.poor_reputation:g} you "
+                  f"sell last within a turn. Farm size does not count.",
+        "change_mind": f"You can turn an automatic YES into NO within {hrs}, at a cost of {g.change_mind_penalty:g} "
+                       f"points of your record. After that the buyer is counting on the coffee; if something is really "
+                       f"wrong, the Dure officer helps.",
+        "withdraw": "You can take your coffee out of the pool for free until the auction starts: text 'cancel'.",
+        "unsold": "Coffee that did not sell is still yours. Text NEXT to move it to the next pool once, with the same "
+                  "amount and minimum, one turn ahead.",
+        "second_chance": f"When some farmers say NO, their share goes to unsold coffee in the same order, in up to "
+                         f"{g.backfill_rounds} short rounds.",
+        "grade": "A photo gives only a first-look grade. At pickup an inspector weighs your sacks and checks a sample: "
+                 "that check decides your pay, and a sealed sample is kept in case you disagree.",
+        "dispute": "If you disagree with your checked grade, tell me what is wrong: the sealed sample can be re-tested, "
+                   "and the Dure officer handles it.",
+        "pickup": "After a sale a truck collects your coffee at your pickup point. Show the driver your 4-digit pickup "
+                  "code; anyone with the code can hand over your sacks, so keep it private.",
+        "payment": "Dure pays after the intake check, by mobile money or in cash through the driver. I text you when "
+                   "the money is sent.",
+        "fees": f"You pay nothing to use Dure, not even the truck. Buyers pay the transport and a {fee:g}% service fee.",
+        "weekend": "Dure is closed on Saturday and Sunday. Messages sent at the weekend are answered on Monday morning.",
+        "officer": "The Dure officer is a person who answers what I can't and calls back about complaints. Text HELP to "
+                   "see what I can answer myself.",
+        "scope": "Dure only sells coffee: it does not lend money or sell seeds or fertiliser. For tree health, pests or "
+                 "fertiliser, the agriculture extension officer can advise.",
+        "phone": "Dure knows each farmer by their phone number: coffee offered from your phone is sold in your name and "
+                 "paid to you. Someone else who wants to sell joins with their own phone, texting REG with their name "
+                 "and village.",
+        "anyone": "Any coffee farmer can join Dure, woman or man, with a little coffee or a lot. Farm size does not "
+                  "change the price or your turn.",
+        "wet": f"At pickup your coffee is checked for moisture, foreign matter and defects. Coffee wetter than "
+               f"{m.s.grades.moisture['C']:g}% moisture is not accepted and stays yours. Keep the sacks off the floor and "
+               f"covered, and dry wet coffee again before pickup.",
+        "rain_pickup": "Rain does not move a pickup by itself. If your pickup day or place changes, I will text you.",
+        "missed_pickup": "If your coffee is not picked up as planned, the Dure officer sees it the next working day and "
+                         "follows up. You are paid once the coffee is handed over and checked.",
+        "parchment": "Dure sells dry parchment coffee, not cherries. Buyers collect it at your pickup point; you don't "
+                     "take it to them.",
+        "privacy": "Buyers never see farmers' names, and names are kept off the pickup lists. Payment to another number "
+                   "needs the Dure officer to confirm it with you by phone first.",
+    }
+    return [{"id": i, "keys": words(k + " " + t), "text": t, "say": say.get(i, "")} for i, k, t in c]
 
 
 def search(m, text: str, k: int = 3) -> list[dict]:
