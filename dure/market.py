@@ -56,6 +56,7 @@ class Market:
         # the Small AI (Llama 3.2 3B, loaded by app.build) reads meaning; without it the intent model does
         self.small_ai = None
         self.verifier = None          # dure/ai/verify.py: second check on grounded answers
+        self.drafts: list[dict] = []  # operator drafts waiting for the Small AI (write_drafts, outside the lock)
         self.understander = Understander(lambda: self.small_ai)
         self.understander.tetum = "tet" in settings.languages
 
@@ -908,6 +909,8 @@ class Market:
             # what they do not answer goes to the officer, as before
             if self._converse(p, state.get("_text", ""), []):
                 return
+            if self._answer(p, state.get("_text", ""), [], need_pick=True):
+                return
             return self._handoff(p, state.get("_text", ""))
         if i == "carry":
             return self._carry(p)
@@ -922,6 +925,10 @@ class Market:
                 self.set_convo(ph, {k: v for k, v in state.items() if k not in ("choices", "_text")})
             if self._converse(p, state.get("_text", ""), it.fields.get("topics") or []):
                 return
+            if self._answer(p, state.get("_text", ""), it.fields.get("topics") or []):
+                return
+            if (it.fields.get("topics") or ["other"])[0] == "other":
+                return self._handoff(p, state.get("_text", ""))     # no answer of Dure's fits: a person, not a guess
             return self._questions(p, it.fields.get("topics") or ["help"], state.get("_text", ""))
         if i == "complaint":
             return self._complaint(p, it.fields.get("topic"), state.get("_text", ""))
@@ -1071,9 +1078,13 @@ class Market:
         if not qs:
             return
         q = " ".join(qs)[:240]
-        self._converse(p, q, [], hand_off=True, focus=(
-            f"The farmer's {it.intent.replace('_', ' ')} request in the same SMS (\"{' '.join(text.split())[:160]}\") "
-            "was already handled by another message. Answer only the question below, in one or two sentences."))
+        if self._converse(p, q, [], hand_off=True, focus=(
+                f"The farmer's {it.intent.replace('_', ' ')} request in the same SMS (\"{' '.join(text.split())[:160]}\") "
+                "was already handled by another message. Answer only the question below, in one or two sentences.")):
+            return
+        if len(q) >= 0.8 * len(" ".join(text.split())):
+            return                  # the question is the whole message, already read as the action: nothing to add
+        self._answer(p, q, [], need_pick=True, skip=self.ABOUT_ACTION)
 
     def _converse(self, p, text: str, topics: list, extra: list | tuple = (), focus: str = "", hand_off: bool = True) -> bool:
         """A grounded answer in the Small AI's own words (dure/ai/converse.py). False when no model may answer or no
@@ -1097,6 +1108,86 @@ class Market:
         self._send_ai(p, msg, text, f"answer: {r['how']}, facts {' '.join(r['used']) or '-'}"
                       + ("" if r["answered"] else ", rest to officer"))
         return True
+
+    # answers that only repeat what the action's own reply says (left out of a side answer)
+    ABOUT_ACTION = ("my_offer", "sell", "withdraw", "change_mind", "minimum", "unsold")
+
+    def _answer(self, p, text: str, topics: list, need_pick: bool = False, skip: tuple = ()) -> bool:
+        """Dure's assembled answer (dure/ai/answers.py): the Small AI (or the rules) picks which of Dure's answers the
+        SMS needs, and Dure's own sentences say them, in one SMS. A part no answer covers goes to the officer, as a
+        task with a draft reply the Small AI writes for the officer to check. False when nothing was picked (with
+        need_pick) or nothing could be said: the caller then answers as before."""
+        from .ai import answers
+        if not text or not text.strip():
+            return False
+        picked = answers.pick(self, text, [] if need_pick else topics)
+        picked["answers"] = [a for a in picked["answers"] if a not in skip]
+        if need_pick and not picked["answers"]:
+            return False
+        body = answers.compose(self, p, picked, text)
+        if not body:
+            return False
+        how = f"answer: Dure, picked by {picked['by']} ({', '.join(picked['answers'])})"
+        if picked.get("other"):
+            from .ai import converse
+            body += "\n" + converse.handoff_tail(self.lang_of(p) if hasattr(self, "lang_of") else "en")
+            self._followup(p, text, f"Dure answered what its own texts cover ({', '.join(picked['answers'])}); the rest "
+                                    "needs you.")
+            how += ", rest to officer"
+        self.set_convo(p["phone"], {"menu": 1})
+        self.send(p["phone"], body)
+        self.db.x("UPDATE messages SET parser=? WHERE id=(SELECT MAX(id) FROM messages WHERE phone=? AND direction='out')",
+                  (how, p["phone"]))
+        return True
+
+    def _followup(self, p, text: str, note: str) -> None:
+        """An officer task for a question Dure could not fully answer, with a Small AI draft once one is written."""
+        if not self.operator:
+            return
+        aid = self.operator.request_approval("farmer_followup", {"farmer_id": p["id"], "topic": "question", "at": self.nows()},
+                                             f"{p['name']} asked: \u201c{text[:200]}\u201d {note} Reply or call them, and "
+                                             "note what you did.")
+        self.queue_draft(aid, p, text)
+
+    def queue_draft(self, approval_id: int | None, p, text: str) -> None:
+        """Ask the Small AI for a draft reply to a question that went to the officer (settings: ai.drafts). The draft
+        is written later, outside the market's lock (write_drafts), and only ever shown to the officer."""
+        if not approval_id or not getattr(self.s.ai, "drafts", True) or self.understander.fast:
+            return
+        from .ai import converse
+        try:
+            job = converse.draft_job(self, p, text)
+        except Exception:
+            job = None
+        if job:
+            self.drafts.append(dict(job, approval_id=approval_id, farmer_id=p["id"]))
+            del self.drafts[:-20]                        # never a backlog: the newest twenty at most
+
+    def write_drafts(self, lock=None, limit: int = 1) -> int:
+        """Write waiting drafts: the model outside `lock`, the task update inside it. A draft turns the officer's task
+        into "Check Dure's answer": Send it (as written or fixed) or reply in your own words."""
+        from .ai import converse
+        n = 0
+        while self.drafts and n < limit:
+            job = self.drafts.pop(0)
+            try:
+                d = converse.write_draft(self, job)
+            except Exception:
+                d = None
+            n += 1
+            if not d:
+                continue
+            ctx = lock if lock is not None else __import__("contextlib").nullcontext()
+            with ctx:
+                a = self.db.one("SELECT * FROM approvals WHERE id=? AND status='pending' AND action='farmer_followup'",
+                                (job["approval_id"],))
+                if not a:
+                    continue                             # the officer already handled it
+                params = dict(json.loads(a["params"]), text=d["text"], asked=job["text"][:300], draft=True)
+                self.db.x("UPDATE approvals SET action='review_reply', params=?, reason=? WHERE id=?",
+                          (json.dumps(params, sort_keys=True), a["reason"] + f" The Small AI wrote a draft: read it, fix "
+                           f"it if needed, and send it, or reply in your own words. Draft: \u201c{d['text']}\u201d", a["id"]))
+        return n
 
     def _send_ai(self, p, msg: str, asked: str, parser: str) -> None:
         """Send an answer the Small AI wrote, or in review mode (settings: ai.review_replies) hand it to the operator
@@ -1146,10 +1237,7 @@ class Market:
     def _handoff(self, p, text: str) -> None:
         """A message about coffee or Dure that Dure cannot answer from its own records goes to a person, word for word.
         Dure does not guess an answer; it says who will reply and what it can answer by itself (HELP)."""
-        if self.operator:
-            self.operator.request_approval("farmer_followup", {"farmer_id": p["id"], "topic": "question", "at": self.nows()},
-                                           f"{p['name']} asked: \u201c{text[:200]}\u201d Dure could not answer this by itself. "
-                                           "Reply or call them, and note what you did.")
+        self._followup(p, text, "Dure could not answer this by itself.")
         self.set_convo(p["phone"], {"menu": 1})
         self.send(p["phone"], self.tr(p, "handoff"))
 

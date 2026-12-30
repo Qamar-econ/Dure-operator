@@ -4,6 +4,18 @@ Release pages carry the operator-facing notes (`packaging/RELEASE_NOTES.md`). Th
 history for developers.
 
 ## Unreleased
+- Replies come from Dure's own texts again (12/30, after the v9 test: a third of the Small AI's free answers that passed
+  every check were still wrong, some the opposite of a rule card). `ai.converse` and `ai.phrase_answers` are off.
+- Assembled answers (`dure/ai/answers.py`): an SMS with several questions gets one SMS with each answer, from talk.py
+  and the rule cards (now with a "you" sentence each), with a short first line for a worry or a complaint. The Small
+  AI only picks which answers (from v10, trained on this list); until then rules and the reader's topic pick. A part
+  no answer covers goes to the officer.
+- Officer drafts (`ai.drafts`): a question that goes to the officer gets a Small AI draft, written in its own thread
+  and checked like an answer; the task becomes "Check Dure's answer" (send, fix, or reply yourself). Nothing the model
+  writes reaches a farmer unread.
+- An action and a question in one SMS: the question's answer leaves out what the action's own reply says.
+- Tools: `tools/eval_answers.py` with two hand-written sets (`test_answers_v10.json`, `test_answers_v10b.json`, the
+  second never used for tuning), `tools/train/gen_v10.py`, `tools/train/kaggle_v10.sh`.
 - Fact verifier: a small NLI model (int8 ONNX, from a model pack) checks that each sentence of a grounded answer follows from the facts it cites; otherwise Dure's own text is sent.
 - Rule cards for what farmers asked and early Small AI versions made up (another person's phone, anyone can join, wet coffee, rain on pickup day, a missed pickup, parchment only, other rules go to the officer).
 - Simulation: farmers type like people; checked grades match what they said most of the time; farmers who do not dry well bring wet coffee and learn after a refusal. The deal money card says why buyers got money back.

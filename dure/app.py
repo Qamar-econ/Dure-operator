@@ -51,6 +51,12 @@ class Runtime:
         with self.lock:
             self.operator.tick(brain_props)
             self.market.pump_outbox()
+        # drafts for the officer (Small AI): written in their own thread, outside the lock, so SMS handling never waits
+        t = getattr(self, "_drafter", None)
+        if self.market.drafts and not (t and t.is_alive()):
+            self._drafter = threading.Thread(target=self.market.write_drafts, args=(self.lock, 5), daemon=True,
+                                             name="drafts")
+            self._drafter.start()
         # After a cycle closes, its brief is written once and kept (checked numbers; the brain may polish the summary).
         closed = self.db.val("SELECT COUNT(*) FROM weeks WHERE phase='closed'")
         if closed != getattr(self, "_closed_seen", None):

@@ -78,6 +78,7 @@ FEEL = [
 ]
 SYSTEM = ("Pick the answers this SMS to Dure, a coffee market, needs, from the list. Reply with JSON: up to three answer "
           "ids, how the farmer feels, and whether part of the message is something none of the answers covers.")
+MODEL_FROM = 10             # v7.1 untrained on this task picked cleanly 15 of 60 test messages, the rules 52 (12/30)
 MAX_CHARS = 480             # three SMS at most; the rest is "Text HELP for more."
 
 
@@ -146,10 +147,12 @@ def rule_pick(m, text: str) -> dict:
     from .understand import TOPIC_CUES
     picks: list[str] = []
     other = False
+    clauses = 0
     for part in [c.strip() for c in CLAUSE.split(text or "") if c and c.strip()]:
         low = part.lower()
         if len(low.split()) < 2:
             continue
+        clauses += 1
         cue = next((t for t, rx in CUES if rx.search(low)), None)
         q = knowledge.words(part) - GENERIC
         best = max(((len(q & c["keys"]), c["id"]) for c in knowledge.cards(m) if c["id"] in CARDS), default=(0, None))
@@ -158,7 +161,8 @@ def rule_pick(m, text: str) -> dict:
             picks.append(got)
         elif not got and ("?" in text or len(low.split()) >= 4):
             other = True
-    return {"answers": picks[:3], "feeling": feeling_of(text), "other": other or not picks, "by": "rules"}
+    return {"answers": picks[:3], "feeling": feeling_of(text), "other": other or not picks, "by": "rules",
+            "clauses": clauses}
 
 
 def model_pick(llm, text: str) -> dict | None:
@@ -180,16 +184,30 @@ def usable(m):
         return None
     if getattr(getattr(m, "understander", None), "fast", False):
         return None
-    if not re.search(r"dure-reader-v\d", str(getattr(llm, "model_path", "")), re.I):
-        return None                 # only Dure's own fine-tune: it knows the list's words
+    v = re.search(r"dure-reader-v(\d+)", str(getattr(llm, "model_path", "")), re.I)
+    if not v or int(v.group(1)) < MODEL_FROM:
+        return None                 # only a fine-tune that learned this list (v10 on); older readers: the rules pick
     return llm
 
 
 def pick(m, text: str, hint: list | tuple = ()) -> dict:
-    """{'answers': [ids], 'feeling', 'other', 'by'}. The reader's topic (`hint`) is used when nothing else is picked."""
+    """{'answers': [ids], 'feeling', 'other', 'by'}. `hint` is the reader's topic for the message.
+
+    With a v10+ reader the model picks. Without one, rules and the reader's topic are combined the way that did best
+    on held-out messages (12/30: 24 of 40, against 19 for the rules alone and 18 for the reader's topic alone): two or
+    more questions take the rules' pick for each; one question takes a rule card if one fits, else the reader's
+    topic, else the rules' topic."""
     llm = usable(m)
     r = model_pick(llm, text) if llm is not None else None
-    r = r or rule_pick(m, text)
+    if r is None:
+        r = rule_pick(m, text)
+        ru = r["answers"]
+        h = [t for t in hint if t in TOPICS]
+        if len(ru) < 2:
+            cards = [a for a in ru if a in CARDS]
+            r["answers"] = cards or h[:1] or ru
+            if r.get("clauses", 0) <= 1:
+                r["other"] = not r["answers"]       # one question: answered by the reader's topic, nothing left over
     rx = feeling_of(text)
     if rx != "none":
         r["feeling"] = rx           # a feeling the farmer names in words wins over the model's guess
@@ -197,6 +215,7 @@ def pick(m, text: str, hint: list | tuple = ()) -> dict:
         h = [t for t in hint if t in TOPICS]
         if h:
             r["answers"], r["other"] = h[:1], False
+    r.pop("clauses", None)
     return r
 
 

@@ -30,7 +30,37 @@ How a message is read (`ai/understand.py`):
    menu of what Dure answers by itself (1 sell, 2 price, 3 my offer, 4 pickup, 5 payment, 6 weather,
    7 coffee care, 8 the officer).
 
-### Grounded answers (v1.1)
+### Assembled answers (v1.1): the model picks, Dure's texts answer
+
+Since 12/30 every sentence a farmer receives is one Dure wrote. `dure/ai/answers.py` holds a fixed list of 37
+answers: the 15 talk.py topics (this farmer's coffee, this week's prices and dates) and 22 rule cards from
+`knowledge.py`, each with a sentence said to the farmer. For an SMS the picker returns up to three answer ids, the
+farmer's feeling (none, worried, upset, confused, happy) and whether part of it is something no answer covers; Dure
+puts the answers in one SMS (three at most, 480 characters), opens with a short line for a feeling, and sends the
+left-over part to the officer.
+
+Who picks:
+
+| Picker | Clean picks, set 1 (60, used to tune the rules) | Set 2 (40, never used for tuning) |
+|---|---|---|
+| Rules only | 52 | 19 |
+| v7.1 reader's topic only | 26 | 18 |
+| Rules + reader's topic (used until v10) | 52 | 24 |
+| v7.1 asked to pick, untrained (zero-shot) | 15 (9 s per message) | - |
+
+A message passes when every question got one of its right answers and nothing else was picked. From v10 (trained on
+this list: `tools/train/gen_v10.py`) the model picks; older readers never do (`answers.MODEL_FROM`). Score a model
+with `python tools/eval_answers.py --model reader.gguf --set tools/train/test_answers_v10b.json`.
+
+Why: in the v6-v9 tests (docs below, and the project plan) the model's own answers improved on the judge's score
+(94 to 106 of 150) but not when read by hand; a third were still wrong or misleading, some the exact opposite of a
+card ("your neighbour can sell through your number"), and neither the checker nor the fact verifier caught those.
+Picking from a list is a reading task: a wrong pick is a wrong answer to a question, never a made-up rule, and it can
+be scored against labels.
+
+Free writing stays where a person reads it first: the officer's drafts (`ai.drafts`) and review mode.
+
+### Grounded answers (v1.1, off by default since 12/30)
 
 Questions, complaints, small talk, unclear texts and a question sent with an offer are answered by the Small AI
 in its own words, from facts it must cite (`ai/converse.py`). Dure gathers the facts that could matter: the

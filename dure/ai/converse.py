@@ -318,6 +318,41 @@ def clean_reply(text: str) -> str:
     return r
 
 
+def draft_job(m, p, text: str, topics: list[str] | tuple = (), lang: str | None = None) -> dict | None:
+    """What the model needs to write a draft for the operator, read from the market now (under the market's lock)."""
+    llm = getattr(m, "small_ai", None)
+    if llm is None or not getattr(llm, "available", False) or not supported(llm) or not (text or "").strip():
+        return None
+    lang = lang or (m.lang_of(p) if hasattr(m, "lang_of") else "en")
+    if _lang.pack(lang) is None:
+        return None
+    user, facts, schema = build(m, p, text, topics, (), "The Dure officer will read this draft and fix it before "
+                                                        "anything is sent.")
+    return {"user": user, "facts": facts, "schema": schema, "text": text, "lang": lang,
+            "seed": int(hashlib.sha256(f"{p['id']}:{text}".encode()).hexdigest()[:8], 16)}
+
+
+def write_draft(m, job: dict) -> dict | None:
+    """The draft itself: the model only, no database, so it runs outside the market's lock. The same checks as an
+    answer; a draft that fails them all is not offered."""
+    llm = getattr(m, "small_ai", None)
+    if llm is None or not getattr(llm, "available", False):
+        return None
+    for i, temp in enumerate((0.4, 0.7)):
+        out = generate(llm, job["user"], job["schema"], temp, job["seed"] + i, job["lang"])
+        if not isinstance(out, dict):
+            continue
+        reply = clean_reply(out.get("reply"))
+        used = [u for u in (out.get("used") or []) if isinstance(u, str)]
+        why = check(reply, used, job["facts"], job["text"], job["lang"])
+        ver = getattr(m, "verifier", None)
+        if why is None and ver is not None and getattr(ver, "available", False) and lang_pack(job["lang"]) is EN:
+            why = ver.check(reply, [job["facts"][u] for u in used])
+        if why is None:
+            return {"text": reply, "used": used, "answered": bool(out.get("answered", True))}
+    return None
+
+
 def answer(m, p, text: str, topics: list[str] | tuple = (), extra: list[str] | tuple = (), focus: str = "",
            llm=None, lang: str | None = None) -> dict | None:
     """{'text', 'answered', 'unknown', 'used', 'how', 'tries'} or None when no model may answer (the caller then uses
